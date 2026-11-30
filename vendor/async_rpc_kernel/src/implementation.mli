@@ -21,6 +21,13 @@ module Expert : sig
   type implementation_result =
     | Replied
     | Delayed_response of unit Deferred.t
+
+  module Query_info : sig
+    type t [@@deriving sexp_of]
+
+    val of_query : _ Query.Validated.t -> t
+    val metadata : t -> Rpc_metadata.V2.t or_null
+  end
 end
 
 module F : sig
@@ -47,6 +54,20 @@ module F : sig
     ; here : Source_code_position.t
     }
 
+  module Streaming_rpc_expert : sig
+    type 'connection_state t =
+      { impl :
+          'connection_state
+          -> query_info:Expert.Query_info.t
+          -> Nothing.t Implementation_types.Direct_stream_writer.t
+          -> Bigstring.t @ local
+          -> pos:int
+          -> len:int
+          -> Streaming_initial_response.t Or_not_authorized.t Or_error.t Deferred.t
+      ; here : Source_code_position.t
+      }
+  end
+
   type 'connection_state t =
     | One_way :
         'msg Bin_prot.Type_class.reader
@@ -55,6 +76,7 @@ module F : sig
         -> 'connection_state t
     | One_way_expert :
         ('connection_state
+         -> query_info:Expert.Query_info.t
          -> Bigstring.t
          -> pos:int
          -> len:int
@@ -70,6 +92,7 @@ module F : sig
         -> 'connection_state t
     | Rpc_expert :
         ('connection_state
+         -> query_info:Expert.Query_info.t
          -> Expert.Responder.t
          -> Bigstring.t
          -> pos:int
@@ -80,7 +103,10 @@ module F : sig
     | Streaming_rpc :
         ('connection_state, 'query, 'init, 'update) streaming_rpc
         -> 'connection_state t
-    | Menu_rpc : Menu.Stable.V3.response Lazy.t -> 'connection_state t
+    | Streaming_rpc_expert :
+        'connection_state Streaming_rpc_expert.t
+        -> 'connection_state t
+    | Menu_rpc : Menu.With_kinds.t Lazy.t -> 'connection_state t
 
   val lift : 'a t -> f:('b -> 'a Or_not_authorized.t Or_error.t) -> 'b t
 
@@ -102,6 +128,7 @@ type 'connection_state t =
 val description : _ t -> Description.t
 val shapes : _ t -> Rpc_shapes.t
 val digests : _ t -> Rpc_shapes.Just_digests.t
+val kind : _ t -> Rpc_kind.t
 val lift : 'a t -> f:('b -> 'a) -> 'b t
 val lift_deferred : 'a t -> f:('b -> 'a Deferred.t) -> 'b t
 val try_lift : 'a t -> f:('b -> 'a Or_error.t) -> 'b t

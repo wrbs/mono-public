@@ -42,22 +42,24 @@ module Row = struct
   let ancestors { me_and_ancestors; _ } = List.drop me_and_ancestors 1
   let ancestor_count { me_and_ancestors; _ } = List.length me_and_ancestors - 1
 
-  let sort_override compare_key compare =
-    let lifted =
-      Comparable.lexicographic
-        [ Comparable.lift compare ~f:(fun (key, data) ->
-            ( key
-            , { key
-              ; data
-              ; me_and_ancestors = []
-              ; me_and_ancestors_reversed = Lazy.from_val []
-              } ))
-        ; Comparable.lift compare_key ~f:(fun (key, _) -> key)
-        ]
+  let compare_by_path ~compare_key ~compare_element =
+    let compare_element_with_tiebreak ((key1, _) as element1) ((key2, _) as element2) =
+      let c = compare_element element1 element2 in
+      if c <> 0 then c else compare_key key1 key2
     in
-    Comparable.lift
-      (List.compare lifted)
-      ~f:(fun (_, { me_and_ancestors_reversed = (lazy a); _ }) -> a)
+    fun { me_and_ancestors_reversed = (lazy a); _ }
+      { me_and_ancestors_reversed = (lazy b); _ } ->
+      List.compare compare_element_with_tiebreak a b
+  ;;
+
+  let sort_override compare_key compare =
+    let compare_element (key1, data1) (key2, data2) =
+      compare
+        (key1, create ~key:key1 ~data:data1 ~ancestors:[])
+        (key2, create ~key:key2 ~data:data2 ~ancestors:[])
+    in
+    let compare_rows = compare_by_path ~compare_key ~compare_element in
+    fun (_, row1) (_, row2) -> compare_rows row1 row2
   ;;
 
   let map_data { key; data; me_and_ancestors; me_and_ancestors_reversed = _ } ~f =

@@ -5,3 +5,8 @@
    bonsai_test core expect_test_helpers_core expectable notty-community)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai ppx_quick_test)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

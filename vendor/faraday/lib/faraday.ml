@@ -41,7 +41,11 @@ type 'a iovec =
 
 exception Dequeue_empty
 
-module Deque(T:sig type t val sentinel : t end) : sig
+module Deque(T:sig @@ portable
+    type t
+
+    val sentinel : unit -> t
+  end) : sig @@ portable
   type elem = T.t
 
   type t
@@ -51,22 +55,27 @@ module Deque(T:sig type t val sentinel : t end) : sig
   val is_empty : t -> bool
 
   val enqueue : elem -> t -> unit
+
   val dequeue_exn : t -> elem
+  (** [dequeue_exn t] raises [Dequeue_empty] if [is_empty t] *)
+
   val enqueue_front : elem -> t -> unit
 
   val map_to_list : t -> f:(elem -> 'b) -> 'b list
 end = struct
+
   type elem = T.t
 
   type t =
     { mutable elements : elem array
     ; mutable front    : int
-    ; mutable back     : int }
-
-  let sentinel = T.sentinel
+    ; mutable back     : int
+    ; sentinel         : elem
+    }
 
   let create size =
-    { elements = Array.make size sentinel; front = 0; back = 0 }
+    let sentinel = T.sentinel () in
+    { elements = Array.make size sentinel; front = 0; back = 0 ; sentinel }
 
   let is_empty t =
     t.front = t.back
@@ -78,10 +87,10 @@ end = struct
         (* Shift everything to the front of the array and then clear out
          * dangling pointers to elements from their previous locations. *)
         Array.blit t.elements t.front t.elements 0 len;
-        Array.fill t.elements len t.front sentinel
+        Array.fill t.elements len t.front t.sentinel
       end else begin
         let old  = t.elements in
-        let new_ = Array.(make (2 * length old) sentinel) in
+        let new_ = Array.(make (2 * length old) t.sentinel) in
         Array.blit old t.front new_ 0 len;
         t.elements <- new_
       end;
@@ -99,7 +108,7 @@ end = struct
       raise_notrace Dequeue_empty
     else
       let result = Array.unsafe_get t.elements t.front in
-      Array.unsafe_set t.elements t.front sentinel;
+      Array.unsafe_set t.elements t.front t.sentinel;
       t.front <- t.front + 1;
       result
 
@@ -146,16 +155,17 @@ end
 
 module Buffers = Deque(struct
   type t = bigstring iovec
-  let sentinel =
+
+  let sentinel () =
     let deadbeef = "\222\173\190\239" in
     let len      = String.length deadbeef in
     let buffer   = Bigstringaf.create len in
-    String.iteri (Bigstringaf.unsafe_set buffer) deadbeef;
+    String.iteri (fun i c -> Bigstringaf.unsafe_set buffer i c) deadbeef;
     { buffer; off = 0; len }
 end)
 module Flushes = Deque(struct
   type t = int * (Flushed_reason.t -> unit)
-  let sentinel = 0, fun _ -> ()
+  let sentinel () = 0, fun _ -> ()
 end)
 
 type t =
@@ -176,12 +186,33 @@ type operation = [
   | `Close
   ]
 
+(* This value is odd since it's only useful when [> 1] if there's a bigstring
+   scheduled at some point. For the bytes written before and after,
+   that's [3] entries in the queue. *)
+let initial_scheduled_buffers_size = 3
+
+(* This value has been chosen under the assumption that in almost all use cases,
+   there will only be one thread of control writing to [t], and therefore only one
+   flush registered at any given time, which results in no [shift] calls. *)
+let initial_flushed_queue_size = 1
+
 let of_bigstring buffer =
+  (* There are three ranges of the buffer that the code manipulates:
+
+     - [0, schedule_pos): bytes that are present as an iovec in [scheduled]. When bytes
+     are moved into [scheduled], [scheduled_pos] is updated to be [write_pos], while
+     [write_pos] remains unchanged.
+
+     - [scheduled_pos, write_pos): bytes that have not yet added to [scheduled].
+     Subsequent writes will start at [write_pos] and increment [write_pos] by the size of
+     the write.
+
+     - [write_pos, length buffer]: free bytes that can be used to store writes. *)
   { buffer
   ; write_pos       = 0
   ; scheduled_pos   = 0
-  ; scheduled       = Buffers.create 4
-  ; flushed         = Flushes.create 1
+  ; scheduled       = Buffers.create initial_scheduled_buffers_size
+  ; flushed         = Flushes.create initial_flushed_queue_size
   ; bytes_received  = 0
   ; bytes_written   = 0
   ; closed          = false
@@ -236,7 +267,7 @@ let ensure_space t len =
     t.scheduled_pos <- 0
   end
 
-let write_gen t ~length ~blit ?(off=0) ?len a =
+let write_gen t ~length ~blit ?(off=0) ?len (a @ local) =
   writable_exn t;
   let len =
     match len with
@@ -250,17 +281,17 @@ let write_gen t ~length ~blit ?(off=0) ?len a =
 let write_string =
   let length   = String.length in
   let blit     = Bigstringaf.unsafe_blit_from_string in
-  fun t ?off ?len a -> write_gen t ~length ~blit ?off ?len a
+  fun t ?off ?len (a @ local) -> write_gen t ~length ~blit ?off ?len a
 
 let write_bytes =
   let length = Bytes.length in
   let blit   = Bigstringaf.unsafe_blit_from_bytes in
-  fun t ?off ?len a -> write_gen t ~length ~blit ?off ?len a
+  fun t ?off ?len (a @ local) -> write_gen t ~length ~blit ?off ?len a
 
 let write_bigstring =
   let length = Bigstringaf.length in
   let blit   = Bigstringaf.unsafe_blit in
-  fun t ?off ?len a -> write_gen t ~length ~blit ?off ?len a
+  fun t ?off ?len (a @ local) -> write_gen t ~length ~blit ?off ?len a
 
 let write_char t c =
   writable_exn t;
@@ -364,7 +395,9 @@ let is_closed t =
   t.closed
 
 let pending_bytes t =
-  (t.write_pos - t.scheduled_pos) + (t.bytes_received - t.bytes_written)
+  let unqueued_bytes = t.write_pos - t.scheduled_pos in
+  let queued_bytes   = t.bytes_received - t.bytes_written in
+  unqueued_bytes + queued_bytes
 
 let has_pending_output t =
   pending_bytes t <> 0

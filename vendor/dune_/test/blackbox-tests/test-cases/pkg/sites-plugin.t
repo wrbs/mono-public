@@ -1,6 +1,5 @@
 Test sites plugins from another package
 
-  $ . ./helpers.sh
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -150,7 +149,7 @@ We should observe the same behaviour that when running test above.
   >   (run app)))
   > EOF
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - app.0.0.1
   - plugin1.0.0.1

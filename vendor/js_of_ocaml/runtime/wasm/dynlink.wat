@@ -28,7 +28,6 @@
       (func $load_wasmo (param anyref)))
    (import "bindings" "register_fragments"
       (func $register_fragments (param anyref) (param anyref)))
-   (import "fail" "caml_failwith" (func $caml_failwith (param (ref eq))))
    (import "fail" "javascript_exception"
       (tag $javascript_exception (param externref)))
    (import "stdlib" "link_info"
@@ -37,6 +36,8 @@
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
 
+(@if (not $wasi)
+(@then
    (func (export "caml_wasm_load_module")
       (param $str (ref eq)) (result (ref eq))
       (call $wrap
@@ -57,13 +58,14 @@
          (call $unwrap (call $caml_jsstring_of_string (local.get $unit_name)))
          (call $unwrap (call $caml_jsstring_of_string (local.get $source))))
       (ref.i31 (i32.const 0)))
+))
 
    ;; Field index for prim_count in link_info (must match stdlib.wat)
    (global $LINK_INFO_PRIM_COUNT i32 (i32.const 3))
 
    ;; Standard OCaml dynlink primitives
 
-(@if (and (>= ocaml_version (5 1 0)) (not oxcaml))
+(@if (>= $ocaml_version (5 1 0))
 (@then
    (func (export "caml_dynlink_open_lib")
       (param (ref eq)) (result (ref eq))
@@ -87,10 +89,13 @@
       (param (ref eq)) (result (ref eq))
       (local $idx i32)
       (local.set $idx
+         ;; Field of the runtime's own link info; always an [i31].
+         ;; lint-ignore-start manual-portability-handling-unsafe
          (i31.get_u
             (ref.cast (ref i31)
                (array.get $block (global.get $link_info)
                   (global.get $LINK_INFO_PRIM_COUNT)))))
+         ;; lint-ignore-end manual-portability-handling-unsafe
       (array.set $block (global.get $link_info)
          (global.get $LINK_INFO_PRIM_COUNT)
          (ref.i31 (i32.add (local.get $idx) (i32.const 1))))
@@ -100,7 +105,7 @@
       (param (ref eq)) (result (ref eq))
       (array.new_fixed $block 1 (ref.i31 (i32.const 0))))
 
-(@if (>= ocaml_version (5 5 0))
+(@if (>= $ocaml_version (5 5 0))
 (@then
    (func (export "caml_dynlink_parse_ld_conf")
       (param (ref eq)) (result (ref eq))

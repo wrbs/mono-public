@@ -67,19 +67,19 @@ let%expect_test "basic_memory" =
   [%expect
     {|
     t=0 read_data=00000001
-    t=10 read_data=00000010
-    t=20 read_data=00000011
-    t=30 read_data=00000100
-    t=40 read_data=00000101
-    t=50 read_data=00000110
-    t=60 read_data=00000111
-    t=70 read_data=00001000
-    t=80 read_data=00001001
-    t=90 read_data=11000001
-    t=100 read_data=00001011
-    t=110 read_data=00001100
-    t=120 read_data=00001101
-    t=130 read_data=00001110
-    t=140 read_data=00001111
+    t=0 read_data=00000010
+    t=10 read_data=00000011
+    t=20 read_data=00000100
+    t=30 read_data=00000101
+    t=40 read_data=00000110
+    t=50 read_data=00000111
+    t=60 read_data=00001000
+    t=70 read_data=00001001
+    t=80 read_data=11000001
+    t=90 read_data=00001011
+    t=100 read_data=00001100
+    t=110 read_data=00001101
+    t=120 read_data=00001110
+    t=130 read_data=00001111
     |}]
 ;;

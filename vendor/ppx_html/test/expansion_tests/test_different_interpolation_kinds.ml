@@ -546,8 +546,8 @@ module%test [@name "Test attr quoted string with interpolation"] _ = struct
       |xxx}]
   ;;
 
-  let%expect_test "style attr with %{ }" =
-    test {html|<div style="empty-%{{|id|}}"></div>|html};
+  let%expect_test "css attr with %{ }" =
+    test {html|<div css="empty-%{{|id|}}"></div>|html};
     [%expect
       {xxx|
       Difference between ppx_html and ppx_html_kernel
@@ -560,13 +560,13 @@ module%test [@name "Test attr quoted string with interpolation"] _ = struct
       === DIFF HUNK ===
         Html_syntax.Node.div
       -|  ~attrs:[([%css "empty-%{({|id|})};"] : Virtual_dom.Vdom.Attr.t)] []
-      +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
+      +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
       +|            ([%string "empty-%{({|id|})}"])] []
       |xxx}]
   ;;
 
-  let%expect_test "style attr with %{ } + module path" =
-    test {html|<div style="empty-%{{|value#Css_gen.Length|}}"></div>|html};
+  let%expect_test "css attr with %{ } + module path" =
+    test {html|<div css="empty-%{{|value#Css_gen.Length|}}"></div>|html};
     [%expect
       {xxx|
       Difference between ppx_html and ppx_html_kernel
@@ -581,131 +581,87 @@ module%test [@name "Test attr quoted string with interpolation"] _ = struct
         Html_syntax.Node.div
       -|  ~attrs:[([%css "empty-%{({|value#Css_gen.Length|})};"] : Virtual_dom.Vdom.Attr.t)]
       -|  []
-      +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
+      +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
       +|            ([%string "empty-%{({|value#Css_gen.Length|})}"])] []
       |xxx}]
   ;;
 
-  let%expect_test "style attr with #{ }" =
-    test {html|<div style="empty-#{{|id|}}"></div>|html};
+  let%expect_test "css attr with #{ }" =
+    test {html|<div css="empty-#{{|id|}}"></div>|html};
     [%expect
       {xxx|
       Difference between ppx_html and ppx_html_kernel
 
       PPX_HTML:
       Html_syntax.Node.div
-        ~attrs:[([%css "empty-#{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
+        ~attrs:[([%css "empty-#{({|id|})};"] : Virtual_dom.Vdom.Attr.t)] []
 
       PPX_HTML_KERNEL (diff):
       === DIFF HUNK ===
         Html_syntax.Node.div
-      -|  ~attrs:[([%css "empty-#{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
-      +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ]) "empty-#{{|id|}}"] []
+      -|  ~attrs:[([%css "empty-#{({|id|})};"] : Virtual_dom.Vdom.Attr.t)] []
+      +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
+      +|            ([%string "empty-#{({|id|})}"])] []
       |xxx}]
   ;;
 
-  let%expect_test "style attr with *{ }" =
-    test {html|<div style="empty-*{{|id|}}"></div>|html};
+  let%expect_test "css attr with *{ }" =
+    test_raise {html|<div css="empty-*{{|id|}}"></div>|html};
     [%expect
       {xxx|
-      Difference between ppx_html and ppx_html_kernel
-
-      PPX_HTML:
-      Html_syntax.Node.div
-        ~attrs:[([%css "empty-*{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
-
-      PPX_HTML_KERNEL (diff):
-      === DIFF HUNK ===
-        Html_syntax.Node.div
-      -|  ~attrs:[([%css "empty-*{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
-      +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ]) "empty-*{{|id|}}"] []
+      list (*{}) interpolation is not allowed here, only [%{}], [#{}] interpolations are allowed in this context.
+        |
+      0 | <div css="empty-*{{|id|}}"></div>
+        |                 ^^^^^^^^^ invalid interpolation here
+        |
       |xxx}]
   ;;
 
-  let%expect_test "style attr with ?{ }" =
-    test {html|<div style="empty-?{{|id|}}"></div>|html};
+  let%expect_test "css attr with ?{ }" =
+    test_raise {html|<div css="empty-?{{|id|}}"></div>|html};
     [%expect
       {xxx|
-      Difference between ppx_html and ppx_html_kernel
-
-      PPX_HTML:
-      Html_syntax.Node.div
-        ~attrs:[([%css "empty-?{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
-
-      PPX_HTML_KERNEL (diff):
-      === DIFF HUNK ===
-        Html_syntax.Node.div
-      -|  ~attrs:[([%css "empty-?{{|id|}};"] : Virtual_dom.Vdom.Attr.t)] []
-      +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ]) "empty-?{{|id|}}"] []
+      option (?{}) interpolation is not allowed here, only [%{}], [#{}] interpolations are allowed in this context.
+        |
+      0 | <div css="empty-?{{|id|}}"></div>
+        |                 ^^^^^^^^^ invalid interpolation here
+        |
       |xxx}]
   ;;
 
   let%expect_test "string with #{ }" =
-    test {html|<div data-test-id="empty-#{{|id|}}"></div>|html};
+    test_raise {html|<div data-test-id="empty-#{{|id|}}"></div>|html};
     [%expect
       {xxx|
-      Difference between ppx_html and ppx_html_kernel
-
-      PPX_HTML:
-      Html_syntax.Node.div
-        ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-                   [@merlin.focus ]) "empty-#{{|id|}}" : Virtual_dom.Vdom.Attr.t)]
-        []
-
-      PPX_HTML_KERNEL (diff):
-      === DIFF HUNK ===
-        Html_syntax.Node.div
-      -|  ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-      +|  ~attrs:[((Html_syntax.Attr.Primitives.create "data-test-id")
-      -|             [@merlin.focus ]) "empty-#{{|id|}}" : Virtual_dom.Vdom.Attr.t)]
-      -|  []
-      +|            [@merlin.focus ]) "empty-#{{|id|}}"] []
+      string (#{}) interpolation is not allowed here, only [%{}] interpolation is allowed in this context.
+        |
+      0 | <div data-test-id="empty-#{{|id|}}"></div>
+        |                          ^^^^^^^^^ invalid interpolation here
+        |
       |xxx}]
   ;;
 
   let%expect_test "string with *{ }" =
-    test {html|<div data-test-id="empty-*{[ {|id|} ]}"></div>|html};
+    test_raise {html|<div data-test-id="empty-*{[ {|id|} ]}"></div>|html};
     [%expect
       {xxx|
-      Difference between ppx_html and ppx_html_kernel
-
-      PPX_HTML:
-      Html_syntax.Node.div
-        ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-                   [@merlin.focus ]) "empty-*{[ {|id|} ]}" : Virtual_dom.Vdom.Attr.t)]
-        []
-
-      PPX_HTML_KERNEL (diff):
-      === DIFF HUNK ===
-        Html_syntax.Node.div
-      -|  ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-      +|  ~attrs:[((Html_syntax.Attr.Primitives.create "data-test-id")
-      -|             [@merlin.focus ]) "empty-*{[ {|id|} ]}" : Virtual_dom.Vdom.Attr.t)]
-      -|  []
-      +|            [@merlin.focus ]) "empty-*{[ {|id|} ]}"] []
+      list (*{}) interpolation is not allowed here, only [%{}] interpolation is allowed in this context.
+        |
+      0 | <div data-test-id="empty-*{[ {|id|} ]}"></div>
+        |                          ^^^^^^^^^^^^^ invalid interpolation here
+        |
       |xxx}]
   ;;
 
   let%expect_test "string with ?{ }" =
-    test {html|<div data-test-id="empty-?{Some {|hd|}}"></div>|html};
+    test_raise {html|<div data-test-id="empty-?{Some {|hd|}}"></div>|html};
     [%expect
       {xxx|
-      Difference between ppx_html and ppx_html_kernel
-
-      PPX_HTML:
-      Html_syntax.Node.div
-        ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-                   [@merlin.focus ]) "empty-?{Some {|hd|}}" : Virtual_dom.Vdom.Attr.t)]
-        []
-
-      PPX_HTML_KERNEL (diff):
-      === DIFF HUNK ===
-        Html_syntax.Node.div
-      -|  ~attrs:[(((Html_syntax.Attr.Primitives.create "data-test-id")
-      +|  ~attrs:[((Html_syntax.Attr.Primitives.create "data-test-id")
-      -|             [@merlin.focus ]) "empty-?{Some {|hd|}}" : Virtual_dom.Vdom.Attr.t)]
-      -|  []
-      +|            [@merlin.focus ]) "empty-?{Some {|hd|}}"] []
+      option (?{}) interpolation is not allowed here, only [%{}] interpolation is allowed in this context.
+        |
+      0 | <div data-test-id="empty-?{Some {|hd|}}"></div>
+        |                          ^^^^^^^^^^^^^^ invalid interpolation here
+        |
       |xxx}]
   ;;
 end

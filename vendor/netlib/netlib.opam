@@ -12,15 +12,20 @@ build: [
 ]
 depends: [
   "ocaml" {>= "5.2.0"}
+  "async"
+  "base"
   "core"
+  "core_kernel"
+  "core_unix"
+  "ppx_int63_literal"
   "ppx_jane"
-  "dune"     {>= "3.17.0"}
+  "dune"              {>= "3.17.0"}
 ]
 available: arch != "x86_32"
 conflicts: [
   "oxcaml-compiler" {< "5.2.0minus39"}
 ]
-synopsis: "Functions for working with and formatting 48-bit MAC addresses."
+synopsis: "A collection of libraries relating to networking."
 description: "
-Functions for working with and formatting 48-bit MAC addresses.
+A collection of libraries relating to networking.
 "

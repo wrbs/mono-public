@@ -7,7 +7,8 @@ module Paths = struct
 
   let library_native_dir ~obj_dir = Path.Build.relative obj_dir "native"
   let library_byte_dir ~obj_dir = Path.Build.relative obj_dir "byte"
-  let library_jsoo_dir ~obj_dir = Path.Build.relative obj_dir "jsoo"
+  let jsoo_dirname = "jsoo"
+  let library_jsoo_dir ~obj_dir = Path.Build.relative obj_dir jsoo_dirname
   let library_melange_dir ~obj_dir = Path.Build.relative obj_dir "melange"
   let library_public_cmi_ocaml_dir ~obj_dir = Path.Build.relative obj_dir "public_cmi"
 
@@ -30,84 +31,81 @@ end
 
 module External = struct
   type t =
-    { public_dir : Path.t
-    ; private_dir : Path.t option
-    ; public_cmi_ocaml_dir : Path.t option
-    ; public_cmi_melange_dir : Path.t option
-    ; melange_dir : Path.t
+    { public_dir : Path.t Compilation_mode.By_mode.t
+    ; private_dir : Path.t option Compilation_mode.By_mode.t
+    ; public_cmi_dir : Path.t option Compilation_mode.By_mode.t
     }
 
   let equal : t -> t -> bool = Poly.equal
 
   let make ~dir ~has_private_modules ~private_lib =
+    let public_dir =
+      { Compilation_mode.By_mode.ocaml = dir
+      ; melange = Path.relative dir Melange.Install.dir
+      }
+    in
     let private_dir =
-      if has_private_modules then Some (Path.relative dir ".private") else None
+      match has_private_modules with
+      | false -> Compilation_mode.By_mode.both None
+      | true ->
+        Compilation_mode.By_mode.map public_dir ~f:(fun ~for_:_ public_dir ->
+          Some (Path.relative public_dir ".private"))
     in
-    let public_cmi_ocaml_dir =
-      if private_lib then Some (Path.relative dir ".public_cmi") else None
+    let public_cmi_dir =
+      match private_lib with
+      | false -> Compilation_mode.By_mode.both None
+      | true ->
+        Compilation_mode.By_mode.map public_dir ~f:(fun ~for_ public_dir ->
+          let segment =
+            match for_ with
+            | Ocaml -> ".public_cmi"
+            | Melange -> ".public_cmi_melange"
+          in
+          Some (Path.relative public_dir segment))
     in
-    let melange_dir = Path.relative dir Melange.Install.dir in
-    let public_cmi_melange_dir =
-      if private_lib then Some (Path.relative melange_dir ".public_cmi_melange") else None
-    in
-    { public_dir = dir
-    ; private_dir
-    ; public_cmi_ocaml_dir
-    ; public_cmi_melange_dir
-    ; melange_dir
-    }
+    { public_dir; private_dir; public_cmi_dir }
   ;;
 
-  let public_cmi_ocaml_dir t = Option.value ~default:t.public_dir t.public_cmi_ocaml_dir
+  let public_cmi_ocaml_dir t =
+    Option.value ~default:t.public_dir.ocaml t.public_cmi_dir.ocaml
+  ;;
 
   let public_cmi_melange_dir t =
-    Option.value ~default:t.melange_dir t.public_cmi_melange_dir
+    Option.value ~default:t.public_dir.melange t.public_cmi_dir.melange
   ;;
 
-  let to_dyn
-        { public_dir
-        ; private_dir
-        ; public_cmi_ocaml_dir
-        ; melange_dir
-        ; public_cmi_melange_dir
-        }
-    =
+  let to_dyn { public_dir; private_dir; public_cmi_dir } =
     let open Dyn in
     record
-      [ "public_dir", Path.to_dyn public_dir
-      ; "private_dir", option Path.to_dyn private_dir
-      ; "public_cmi_ocaml_dir", option Path.to_dyn public_cmi_ocaml_dir
-      ; "melange_dir", Path.to_dyn melange_dir
-      ; "public_cmi_melange_dir", option Path.to_dyn public_cmi_melange_dir
+      [ "public_dir", Compilation_mode.By_mode.to_dyn Path.to_dyn public_dir
+      ; "private_dir", Compilation_mode.By_mode.to_dyn (option Path.to_dyn) private_dir
+      ; ( "public_cmi_dir"
+        , Compilation_mode.By_mode.to_dyn (option Path.to_dyn) public_cmi_dir )
       ]
   ;;
 
   let cm_dir t (cm_kind : Lib_mode.Cm_kind.t) (visibility : Visibility.t) =
     match cm_kind, visibility, t.private_dir with
-    | (Ocaml Cmi | Melange Cmi), Private, Some p -> p
-    | (Ocaml Cmi | Melange Cmi), Private, None ->
+    | Ocaml Cmi, Private, { Compilation_mode.By_mode.ocaml = Some p; melange = _ } -> p
+    | Ocaml Cmi, Private, { Compilation_mode.By_mode.ocaml = None; melange = _ } ->
+      Code_error.raise "External.cm_dir" [ "t", to_dyn t ]
+    | Melange Cmi, Private, { Compilation_mode.By_mode.melange = Some p; ocaml = _ } -> p
+    | Melange Cmi, Private, { Compilation_mode.By_mode.melange = None; ocaml = _ } ->
       Code_error.raise "External.cm_dir" [ "t", to_dyn t ]
     | Ocaml Cmi, Public, _ -> public_cmi_ocaml_dir t
     | Melange Cmi, Public, _ -> public_cmi_melange_dir t
-    | Melange Cmj, _, _ -> t.melange_dir
-    | Ocaml (Cmo | Cmx), _, _ -> t.public_dir
+    | Melange Cmj, _, _ -> t.public_dir.melange
+    | Ocaml (Cmo | Cmx), _, _ -> t.public_dir.ocaml
   ;;
 
-  let encode
-        { public_dir
-        ; private_dir
-        ; public_cmi_ocaml_dir
-        ; public_cmi_melange_dir
-        ; melange_dir = _
-        }
-    =
+  let encode { public_dir; private_dir; public_cmi_dir } =
     let open Dune_lang.Encoder in
     let extract d =
-      Path.descendant ~of_:public_dir d |> Option.value_exn |> Path.to_string
+      Path.descendant ~of_:public_dir.ocaml d |> Option.value_exn |> Path.to_string
     in
-    let private_dir = Option.map ~f:extract private_dir in
-    let public_cmi_ocaml_dir = Option.map ~f:extract public_cmi_ocaml_dir in
-    let public_cmi_melange_dir = Option.map ~f:extract public_cmi_melange_dir in
+    let private_dir = Option.map ~f:extract private_dir.ocaml in
+    let public_cmi_ocaml_dir = Option.map ~f:extract public_cmi_dir.ocaml in
+    let public_cmi_melange_dir = Option.map ~f:extract public_cmi_dir.melange in
     record_fields
       [ field_o "private_dir" string private_dir
       ; field_o "public_cmi_ocaml_dir" string public_cmi_ocaml_dir
@@ -116,48 +114,52 @@ module External = struct
   ;;
 
   let decode ~dir =
-    let public_dir = dir in
+    let public_dir =
+      { Compilation_mode.By_mode.ocaml = dir
+      ; melange = Path.relative dir Melange.Install.dir
+      }
+    in
     let open Dune_lang.Decoder in
     fields
       (let+ private_dir = field_o "private_dir" string
        and+ public_cmi_ocaml_dir = field_o "public_cmi_ocaml_dir" string
        and+ public_cmi_melange_dir = field_o "public_cmi_melange_dir" string in
-       let private_dir = Option.map ~f:(Path.relative dir) private_dir in
+       let private_dir =
+         { Compilation_mode.By_mode.ocaml = Option.map ~f:(Path.relative dir) private_dir
+         ; melange =
+             Option.map
+               ~f:(fun _ -> Path.relative public_dir.melange ".private")
+               private_dir
+         }
+       in
        let public_cmi_ocaml_dir =
          Option.map ~f:(Path.relative dir) public_cmi_ocaml_dir
        in
        let public_cmi_melange_dir =
          Option.map ~f:(Path.relative dir) public_cmi_melange_dir
        in
-       { public_dir
-       ; private_dir
-       ; melange_dir = Path.relative dir Melange.Install.dir
-       ; public_cmi_ocaml_dir
-       ; public_cmi_melange_dir
-       })
+       let public_cmi_dir =
+         { Compilation_mode.By_mode.ocaml = public_cmi_ocaml_dir
+         ; melange = public_cmi_melange_dir
+         }
+       in
+       { public_dir; private_dir; public_cmi_dir })
   ;;
 
-  let byte_dir t = t.public_dir
-  let jsoo_dir t = t.public_dir
-  let native_dir t = t.public_dir
-  let melange_dir t = t.melange_dir
-  let dir t = t.public_dir
-  let obj_dir t = t.public_dir
-  let odoc_dir t = t.public_dir
-  let all_obj_dirs t ~mode:_ = [ t.public_dir ]
+  let byte_dir t = t.public_dir.ocaml
+  let jsoo_dir t = t.public_dir.ocaml
+  let native_dir t = t.public_dir.ocaml
+  let melange_dir t = t.public_dir.melange
+  let dir t = t.public_dir.ocaml
+  let obj_dir t = t.public_dir.ocaml
+  let odoc_dir t = t.public_dir.ocaml
+  let all_obj_dirs t ~mode:_ = [ t.public_dir.ocaml ]
 
-  let all_cmis
-        { public_dir
-        ; melange_dir = _
-        ; private_dir
-        ; public_cmi_ocaml_dir
-        ; public_cmi_melange_dir = _
-        }
-    =
+  let all_cmis { public_dir; private_dir; public_cmi_dir } =
     List.filter_opt
-      [ Some public_dir
-      ; private_dir
-      ; public_cmi_ocaml_dir
+      [ Some public_dir.ocaml
+      ; private_dir.ocaml
+      ; public_cmi_dir.ocaml
         (* TODO: might need to pass mode to conditionally include public_cmi_melange_dir *)
       ]
   ;;
@@ -399,6 +401,7 @@ let public_cmi_melange_dir =
 ;;
 
 let byte_dir = get_path ~l:Local.byte_dir ~e:External.byte_dir
+let is_jsoo_dirname s = String.equal s Paths.jsoo_dirname
 let jsoo_dir = get_path ~l:Local.jsoo_dir ~e:External.jsoo_dir
 let native_dir = get_path ~l:Local.native_dir ~e:External.native_dir
 let melange_dir = get_path ~l:Local.melange_dir ~e:External.melange_dir
@@ -413,10 +416,9 @@ let to_dyn (type path) (t : path t) =
   | External e -> variant "External" [ External.to_dyn e ]
 ;;
 
-let convert_to_external (t : Path.Build.t t) ~dir =
+let convert_to_external (t : Path.Build.t t) ~dir ~has_private_modules =
   match t with
   | Local e ->
-    let has_private_modules = Local.need_dedicated_public_dir e in
     External (External.make ~dir ~has_private_modules ~private_lib:e.private_lib)
   | _ -> assert false
 ;;
@@ -504,11 +506,14 @@ module Module = struct
     | External _ -> dir
   ;;
 
-  let obj_file (type path) (t : path t) m ~kind ~ext : path =
-    let visibility = Module.visibility m in
-    let obj_name = Module_name.Unique.artifact_filename (Module.obj_name m) ~ext in
+  let obj_file_of_name (type path) (t : path t) m ~kind ~ext ~visibility : path =
+    let obj_name = Module_name.Unique.artifact_filename m ~ext in
     let dir = cm_dir t kind visibility in
     relative t dir obj_name
+  ;;
+
+  let obj_file (type path) (t : path t) m ~kind ~ext : path =
+    obj_file_of_name t (Module.obj_name m) ~kind ~ext ~visibility:(Module.visibility m)
   ;;
 
   let has_impl_if_needed m ~(kind : Lib_mode.Cm_kind.t) =
@@ -557,10 +562,12 @@ module Module = struct
     | (Ocaml (Cmx | Cmo) | Melange Cmj) when not has_impl -> None
     | (Ocaml Cmi | Melange Cmi) when is_private -> None
     | _ ->
-      let ext = Lib_mode.Cm_kind.ext kind in
       let base = cm_public_dir t kind in
       let obj_name = Module.obj_name m in
-      let fname = Module_name.Unique.artifact_filename obj_name ~ext in
+      let fname =
+        let ext = Lib_mode.Cm_kind.ext kind in
+        Module_name.Unique.artifact_filename obj_name ~ext
+      in
       Some (relative t base fname)
   ;;
 
@@ -591,9 +598,22 @@ module Module = struct
     obj_file t m ~kind:cmi_kind ~ext
   ;;
 
+  let cms_file t m ~(ml_kind : Ml_kind.t) ~cm_kind =
+    let file = Module.file m ~ml_kind in
+    let ext = Ml_kind.cms_ext ml_kind in
+    (* The .cms files are stored alongside .cmi files (in [byte_dir] for OCaml).
+       [Lib_mode.Cm_kind.cmi] ensures we look in the right directory:
+       - [Ocaml Cmi] -> [Ocaml Cmi] -> [byte_dir]
+       - [Ocaml Cmx] -> [Ocaml Cmi] -> [byte_dir] *)
+    let cmi_kind = Lib_mode.Cm_kind.cmi cm_kind in
+    Option.map file ~f:(fun _ -> obj_file t m ~kind:cmi_kind ~ext)
+  ;;
+
   let odoc t m =
     let obj_name = Module.obj_name m in
-    let basename = Module_name.Unique.artifact_filename obj_name ~ext:".odoc" in
+    let basename =
+      Module_name.Unique.artifact_filename obj_name ~ext:Filename.Extension.odoc
+    in
     relative t (odoc_dir t) basename
   ;;
 
@@ -603,24 +623,31 @@ module Module = struct
       | Transitive of Module.t * Ml_kind.t
 
     let make_name m kind ext =
-      let ext = sprintf ".%s.%s" (Ml_kind.to_string kind) ext in
+      let ext =
+        sprintf ".%s%s" (Ml_kind.to_string kind) (Filename.Extension.to_string ext)
+        |> Filename.Extension.of_string_exn
+      in
       let obj = Module.obj_name m in
       Module_name.Unique.artifact_filename obj ~ext
     ;;
 
     let basename = function
-      | Immediate (m, kind) -> make_name m kind "d"
-      | Transitive (m, kind) -> make_name m kind "all-deps"
+      | Immediate (m, kind) -> make_name m kind Filename.Extension.d
+      | Transitive (m, kind) -> make_name m kind Filename.Extension.all_deps
     ;;
   end
 
-  let dep t dep =
+  let dep t dep ~for_ =
     match (dep : Dep.t) with
     | Immediate (m, _) | Transitive (m, _) ->
       (match Module.kind m with
-       | Module.Kind.Alias _ -> None
+       | Module.Kind.Alias _ | Root -> None
        | _ ->
-         let dir = obj_dir t in
+         let dir =
+           match for_ with
+           | Compilation_mode.Ocaml -> obj_dir t
+           | Melange -> obj_dir t
+         in
          let name = Dep.basename dep in
          Some (Path.Build.relative dir name))
   ;;

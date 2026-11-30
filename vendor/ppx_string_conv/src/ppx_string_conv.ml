@@ -1,8 +1,9 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 module A = Ast_builder.Default
 
 let ppx_name = "ppx_string_conv"
+let sprintf = Printf.sprintf
 
 let error_ext ~loc message : extension =
   Location.error_extensionf ~loc "%s: %s" ppx_name message
@@ -15,6 +16,7 @@ module Nested_type = struct
         ; arguments : t Loc.t list
         }
     | Type_variable of string
+    | Poly_variant of core_type * row_field list
 
   let rec of_core_type (type_ : core_type) =
     let loc = type_.ptyp_loc in
@@ -23,8 +25,10 @@ module Nested_type = struct
       let%map.Result arguments = List.map arguments ~f:of_core_type |> Result.all in
       { loc; txt = Identifier { name = name.txt; arguments } }
     | Ptyp_var (name, _) -> Ok { loc; txt = Type_variable name }
+    | Ptyp_variant (row_fields, Closed, None) ->
+      Ok { loc; txt = Poly_variant (type_, row_fields) }
     | Ptyp_variant _ ->
-      Error (error_ext ~loc "polymorphic variants are only supported for named types")
+      Error (error_ext ~loc "only closed polymorphic variants are supported")
     | _ -> Error (error_ext ~loc "type not supported")
   ;;
 end
@@ -46,8 +50,8 @@ module Fn_name = struct
 
   let for_type_variable t ~name =
     match t with
-    | To_string -> [%string "__string_of_'%{name}__"]
-    | Of_string -> [%string "__'%{name}_of_string__"]
+    | To_string -> sprintf "__string_of_'%s__" name
+    | Of_string -> sprintf "__'%s_of_string__" name
   ;;
 
   let for_type t ~type_name =
@@ -55,11 +59,11 @@ module Fn_name = struct
     | To_string, "t" -> "to_string"
     | Of_string, "t" -> "of_string"
     (* to work with things like [int_of_string] and [string_of_int] *)
-    | To_string, _ -> [%string "string_of_%{type_name}"]
-    | Of_string, _ -> [%string "%{type_name}_of_string"]
+    | To_string, _ -> sprintf "string_of_%s" type_name
+    | Of_string, _ -> sprintf "%s_of_string" type_name
   ;;
 
-  let rec call' t ~type_:{ loc; txt } ~(arg : expression option) =
+  let rec call' t ~poly_variant ~type_:{ loc; txt } ~(arg : expression option) =
     match (txt : Nested_type.t) with
     | Identifier { name = Lident "string"; arguments = [] } ->
       (* Special case for the type 'string' -- there's no 'string_of_string' function, so
@@ -73,15 +77,17 @@ module Fn_name = struct
         { loc; txt = name }
         ~loc
         ~f:(fun type_name -> for_type t ~type_name)
-        (List.map ~f:(fun type_ -> call' t ~arg:None ~type_) arguments
+        (List.map ~f:(fun type_ -> call' t ~poly_variant ~arg:None ~type_) arguments
          @ Option.to_list arg)
     | Type_variable name ->
       let expression = for_type_variable t ~name |> A.evar ~loc in
       A.eapply ~loc expression (Option.to_list arg)
+    | Poly_variant (base_type, row_fields) ->
+      A.eapply ~loc (poly_variant ~fn_name:t ~base_type ~row_fields) (Option.to_list arg)
   ;;
 
-  let call t arg ~type_ = call' t ~type_ ~arg:(Some arg)
-  let get_function t ~type_ = call' t ~type_ ~arg:None
+  let call t arg ~poly_variant ~type_ = call' t ~poly_variant ~type_ ~arg:(Some arg)
+  let get_function t ~poly_variant ~type_ = call' t ~poly_variant ~type_ ~arg:None
 end
 
 module What_to_generate = struct
@@ -104,6 +110,7 @@ let value_binding_item ~loc ~portable pat expr =
     ~pat
     ~modes:(if portable then [ { loc; txt = Mode "portable" } ] else [])
     ~expr
+    ~constraint_:None
     ~loc
 ;;
 
@@ -126,12 +133,6 @@ module String_literal_or_variable = struct
     match t with
     | Literal s -> A.estring ~loc:s.loc s.txt
     | Variable expr -> expr
-  ;;
-
-  let length_expression t ~loc =
-    match t with
-    | Literal s -> A.eint ~loc (String.length s.txt)
-    | Variable expr -> [%expr Ppx_string_conv_runtime.String.length [%e expr]]
   ;;
 end
 
@@ -304,32 +305,27 @@ let generate_auto_prefix ~capitalization ~variant_name ~nested_separator =
     (Loc.map transformed_name ~f:(fun name -> name ^ separator))
 ;;
 
-let build_value_binding_impl ~loc ~decl ~fn_name ~type_variables ~body ~portable =
+let build_value_binding_impl ~loc ~decl ~fn_name ~body ~portable =
   let fn_name_pattern =
     A.pvar ~loc (Fn_name.for_type fn_name ~type_name:decl.ptype_name.txt)
   in
   let variables =
-    List.map type_variables ~f:(fun { txt = name; loc } ->
-      let pattern = Fn_name.for_type_variable fn_name ~name |> A.pvar ~loc in
-      let base_type = A.ptyp_var ~loc name in
-      let arg = Fn_name.arg_type fn_name ~loc ~base_type in
-      let ret = Fn_name.return_type fn_name ~loc ~base_type in
-      [%pat? ([%p pattern] : [%t arg] -> [%t ret])])
+    Ppx_helpers.type_param_conv_pats
+      ~param_name:(fun name -> Fn_name.for_type_variable fn_name ~name)
+      ~param_type:(fun ~loc base_type ->
+        let arg = Fn_name.arg_type fn_name ~loc ~base_type in
+        let ret = Fn_name.return_type fn_name ~loc ~base_type in
+        [%type: [%t arg] -> [%t ret]])
+      decl
   in
   let body = A.eabstract variables body ~loc in
   value_binding_item ~loc ~portable fn_name_pattern body
 ;;
 
-let build_function ~loc ~decl ~fn_name ~type_variables ~arg_name ~match_ ~cases ~portable =
-  (* builds [let [fn_name] ([arg_name] : [arg]): [ret] = match [match_] with [cases]] *)
-  let base_type = type_of_decl decl in
+let build_function ~loc ~base_type ~fn_name ~arg_name ~match_ ~cases =
   let arg = Fn_name.arg_type fn_name ~loc ~base_type in
   let ret = Fn_name.return_type fn_name ~loc ~base_type in
-  let body =
-    [%expr
-      fun ([%p arg_name] : [%t arg]) : [%t ret] -> [%e A.pexp_match ~loc match_ cases]]
-  in
-  build_value_binding_impl ~loc ~decl ~fn_name ~type_variables ~body ~portable
+  [%expr fun ([%p arg_name] : [%t arg]) : [%t ret] -> [%e A.pexp_match ~loc match_ cases]]
 ;;
 
 module Generic_variant_renderer = struct
@@ -347,6 +343,7 @@ module Generic_variant_renderer = struct
       ; expression_of_x : expression
       ; nested_type : Nested_type.t Loc.t
       ; prefix : String_literal_or_variable.t option
+      ; case_identifier : string
       }
   end
 
@@ -360,17 +357,14 @@ module Generic_variant_renderer = struct
 
   type t =
     { loc : Location.t
-    ; code_path : Code_path.t
+    ; of_string_name : string
     ; case_insensitive : bool
-    ; capitalization : Capitalization_ppx_configuration.t option
-    ; decl : type_declaration
+    ; base_type : core_type
     ; errors : extension list
     ; basic_cases : Basic_case.t list
     ; nested_cases : Nested_case.t list
     ; maybe_fallback_case : Fallback_case.t option
     ; list_options_on_error : bool
-    ; portable : bool
-    ; type_variables : string Loc.t list
     }
 
   let maybe_error_wildcard ~loc ~errors =
@@ -386,18 +380,16 @@ module Generic_variant_renderer = struct
 
   let render_to_string
     { loc
-    ; code_path = _
+    ; of_string_name = _
     ; case_insensitive = _
-    ; capitalization = _
-    ; decl
+    ; base_type
     ; errors
     ; basic_cases
     ; nested_cases
     ; maybe_fallback_case
     ; list_options_on_error = _
-    ; portable
-    ; type_variables
     }
+    ~poly_variant
     =
     let build_case ~pattern ~expr = A.case ~lhs:pattern ~guard:None ~rhs:expr in
     let build_basic ({ pattern; string; expression = _ } : Basic_case.t) =
@@ -406,7 +398,9 @@ module Generic_variant_renderer = struct
     in
     let build_nested_or_fallback ~pattern_with_x ~nested_type ~prefix =
       let body =
-        let unprefixed = Fn_name.call ~type_:nested_type To_string [%expr x] in
+        let unprefixed =
+          Fn_name.call ~poly_variant ~type_:nested_type To_string [%expr x]
+        in
         match prefix with
         | None -> unprefixed
         | Some prefix ->
@@ -418,7 +412,8 @@ module Generic_variant_renderer = struct
       build_case ~pattern:pattern_with_x ~expr:body
     in
     let build_nested
-      ({ pattern_with_x; nested_type; prefix; expression_of_x = _ } : Nested_case.t)
+      ({ pattern_with_x; nested_type; prefix; expression_of_x = _; case_identifier = _ } :
+        Nested_case.t)
       =
       build_nested_or_fallback ~pattern_with_x ~nested_type ~prefix
     in
@@ -437,29 +432,25 @@ module Generic_variant_renderer = struct
     in
     build_function
       ~loc
-      ~decl
+      ~base_type
       ~fn_name:To_string
       ~arg_name:[%pat? t]
       ~match_:[%expr t]
       ~cases
-      ~portable
-      ~type_variables
   ;;
 
   let render_of_string
     { loc
-    ; code_path
+    ; of_string_name
     ; case_insensitive
-    ; capitalization = _
-    ; decl
+    ; base_type
     ; errors = _
     ; basic_cases
     ; nested_cases
     ; maybe_fallback_case
     ; list_options_on_error
-    ; portable
-    ; type_variables
     }
+    ~poly_variant
     =
     let build_basic ({ expression; string; pattern = _ } : Basic_case.t) =
       (* Builds case for [ | "text" -> Constr]
@@ -474,91 +465,81 @@ module Generic_variant_renderer = struct
       A.case ~lhs:string_pat ~guard:None ~rhs:expression
     in
     let call_nested ~expression_of_x ~nested_type expr =
-      let x = Fn_name.call ~type_:nested_type Of_string expr in
+      let x = Fn_name.call ~poly_variant ~type_:nested_type Of_string expr in
       [%expr
         let x = [%e x] in
         [%e expression_of_x]]
     in
-    let raise_or_fallback expr =
+    let raise_or_fallback expr ~nested_parse_failures =
       match maybe_fallback_case with
       | None ->
-        let fn_name = Fn_name.for_type Of_string ~type_name:decl.ptype_name.txt in
-        let path = Code_path.fully_qualified_path code_path in
-        let message = A.estring ~loc [%string "%{path}.%{fn_name}: invalid string"] in
-        (match list_options_on_error with
-         | false ->
-           [%expr
-             Ppx_string_conv_runtime.raise_s
-               (List [ Atom [%e message]; List [ Atom "value"; Atom [%e expr] ] ])]
-         | true ->
-           (match nested_cases with
-            | _ :: _ ->
-              pexp_error
-                ~loc:expr.pexp_loc
-                "Using [list_options_on_error] is incompatible with [nested]."
-            | [] ->
-              let valid_strings =
+        let message = A.estring ~loc (sprintf "%s: invalid string" of_string_name) in
+        let valid_options =
+          match list_options_on_error with
+          | false -> [%expr Null]
+          | true ->
+            let options =
+              match nested_cases with
+              | _ :: _ ->
+                pexp_error
+                  ~loc:expr.pexp_loc
+                  "Using [list_options_on_error] is incompatible with [nested]."
+              | [] ->
                 A.elist
                   ~loc
                   (List.map basic_cases ~f:(fun basic_case ->
-                     [%expr Atom [%e A.estring ~loc basic_case.string.txt]]))
-              in
-              [%expr
-                Ppx_string_conv_runtime.raise_s
-                  (List
-                     [ Atom [%e message]
-                     ; List [ Atom "value"; Atom [%e expr] ]
-                     ; List [ Atom "valid_options"; List [%e valid_strings] ]
-                     ])]))
+                     A.estring ~loc basic_case.string.txt))
+            in
+            [%expr This [%e options]]
+        in
+        let nested_parse_failures =
+          List.map nested_parse_failures ~f:(fun (variant, exn_or_null) ->
+            [%expr [%e A.estring variant ~loc], [%e exn_or_null]])
+          |> A.elist ~loc
+        in
+        [%expr
+          Ppx_string_conv_runtime.Helpers.raise_failed_to_parse
+            ~error_message:[%e message]
+            ~value:[%e expr]
+            ~valid_options:[%e valid_options]
+            ~nested_parse_failures:[%e nested_parse_failures]]
       | Some ({ expression_of_x; nested_type; pattern_with_x = _ } : Fallback_case.t) ->
         call_nested ~expression_of_x ~nested_type expr
     in
-    let build_nested_unprefixed ~expression_of_x ~nested_type ~expr ~or_else =
-      (* Handler for [| Constr of nested_type [@nested]] *)
-      [%expr
-        try [%e call_nested ~expression_of_x ~nested_type expr] with
-        | _ -> [%e or_else]]
-    in
-    let build_nested_prefixed ~expression_of_x ~nested_type ~expr:s ~or_else ~prefix =
-      (* Handler for [| Constr of nested_type [@nested "prefix"]] *)
-      let prefix_expr = String_literal_or_variable.to_expression prefix in
-      match case_insensitive with
-      | false ->
-        [%expr
-          match
-            Ppx_string_conv_runtime.String.chop_prefix [%e s] ~prefix:[%e prefix_expr]
-          with
-          | Some x -> [%e call_nested ~expression_of_x ~nested_type [%expr x]]
-          | None -> [%e or_else]]
-      | true ->
-        (* There's no [Ppx_string_conv_runtime.String.Caseless.chop_prefix] but we can
-           make one ourselves with [is_prefix] and [drop_prefix]. *)
-        let prefix_length = String_literal_or_variable.length_expression prefix ~loc in
-        [%expr
-          match
-            Ppx_string_conv_runtime.String.Caseless.is_prefix
-              [%e s]
-              ~prefix:[%e prefix_expr]
-          with
-          | true ->
-            [%e
-              call_nested
-                ~expression_of_x
-                ~nested_type
-                [%expr
-                  Ppx_string_conv_runtime.String.drop_prefix [%e s] [%e prefix_length]]]
-          | false -> [%e or_else]]
-    in
     let build_nested
-      ({ expression_of_x; nested_type; prefix; pattern_with_x = _ } : Nested_case.t)
+      ({ expression_of_x; nested_type; prefix; pattern_with_x = _; case_identifier } :
+        Nested_case.t)
       ~or_else
       expr
+      ~nested_parse_failures_rev
       =
-      (* General handler for [@nested] *)
-      match prefix with
-      | None -> build_nested_unprefixed ~expression_of_x ~nested_type ~expr ~or_else
-      | Some prefix ->
-        build_nested_prefixed ~expression_of_x ~nested_type ~expr ~or_else ~prefix
+      let of_string_error_symbol = gen_symbol ~prefix:"_nested_of_string_error_" () in
+      let error_expression = case_identifier, A.evar ~loc of_string_error_symbol in
+      let error_pattern = A.pvar of_string_error_symbol ~loc in
+      let or_else =
+        or_else ~nested_parse_failures_rev:(error_expression :: nested_parse_failures_rev)
+      in
+      let parse_result =
+        match prefix with
+        | None ->
+          [%expr
+            Ppx_string_conv_runtime.Helpers.parse_unprefixed_nested
+              [%e expr]
+              ~parse_argument:(fun x ->
+                [%e call_nested ~expression_of_x ~nested_type [%expr x]])]
+        | Some prefix ->
+          [%expr
+            Ppx_string_conv_runtime.Helpers.parse_nested
+              [%e expr]
+              ~prefix:[%e String_literal_or_variable.to_expression prefix]
+              ~prefix_case_insensitive:[%e A.ebool ~loc case_insensitive]
+              ~parse_argument:(fun x ->
+                [%e call_nested ~expression_of_x ~nested_type [%expr x]])]
+      in
+      [%expr
+        match [%e parse_result] with
+        | Ok x -> x
+        | Error [%p error_pattern] -> [%e or_else]]
     in
     let fallback_case_body expr =
       (* The body of the fallback case -- it's the final fallback at the end, followed by
@@ -567,10 +548,14 @@ module Generic_variant_renderer = struct
          That's done by a [List.fold_right] with each nested case falling back to cases
          after it in the list, with the final one falling back to the fallback case or
          raise. *)
-      List.fold_right
-        nested_cases
-        ~f:(fun nested_case or_else -> build_nested nested_case ~or_else expr)
-        ~init:(raise_or_fallback expr)
+      (List.fold_right
+         nested_cases
+         ~f:(fun nested_case or_else -> build_nested nested_case ~or_else expr)
+         ~init:(fun ~nested_parse_failures_rev ->
+           raise_or_fallback
+             expr
+             ~nested_parse_failures:(List.rev nested_parse_failures_rev)))
+        ~nested_parse_failures_rev:[]
     in
     let match_ =
       match case_insensitive with
@@ -588,28 +573,23 @@ module Generic_variant_renderer = struct
        [String.Lowercase] call if case-insensitive passed to line up with the
        pre-lowercased base string matches *)
       ~loc
-      ~decl
+      ~base_type
       ~fn_name:Of_string
-      ~type_variables
       ~arg_name:[%pat? s]
       ~match_
       ~cases
-      ~portable
   ;;
 
   let render_errors
     { loc
-    ; code_path = _
+    ; of_string_name = _
     ; case_insensitive = _
-    ; capitalization = _
-    ; decl = _
+    ; base_type = _
     ; errors
     ; basic_cases = _
     ; nested_cases = _
     ; maybe_fallback_case = _
     ; list_options_on_error = _
-    ; portable = _
-    ; type_variables = _
     }
     =
     (* Renders errors, specifically of bad settings on constructors. Note despite their
@@ -619,11 +599,11 @@ module Generic_variant_renderer = struct
     List.map errors ~f:(fun error -> A.pstr_extension ~loc error [])
   ;;
 
-  let render t ~fn_name =
+  let render t ~fn_name ~poly_variant =
     let generated =
       match (fn_name : Fn_name.t) with
-      | To_string -> render_to_string t
-      | Of_string -> render_of_string t
+      | To_string -> render_to_string t ~poly_variant
+      | Of_string -> render_of_string t ~poly_variant
     in
     generated, render_errors t
   ;;
@@ -635,7 +615,7 @@ module Variant_impl = struct
 
   type t =
     { loc : Location.t
-    ; code_path : Code_path.t
+    ; of_string_name : string
     ; case_insensitive : bool
     ; capitalization : Capitalization_ppx_configuration.t option
     ; nested_separator : string option
@@ -649,8 +629,6 @@ module Variant_impl = struct
     ; mutable fallback_variant : (constructor_declaration * Nested_type.t Loc.t) option
     ; errors : extension Queue.t
     ; list_options_on_error : bool
-    ; portable : bool
-    ; type_variables : string Loc.t list
     }
 
   let parse_base_string t ~constr ~name =
@@ -682,7 +660,7 @@ module Variant_impl = struct
       Error
         (error_ext
            ~loc:constr.pcd_loc
-           [%string "expected exactly one argument ([| %{constr.pcd_name.txt} of ...])"])
+           (sprintf "expected exactly one argument ([| %s of ...])" constr.pcd_name.txt))
   ;;
 
   let add_variant t constr =
@@ -715,19 +693,17 @@ module Variant_impl = struct
 
   let create
     ~loc
-    ~code_path
+    ~of_string_name
     ~case_insensitive
     ~capitalization
     ~list_options_on_error
     ~nested_separator
     ~decl
     ~constructors
-    ~portable
-    ~type_variables
     =
     let t =
       { loc
-      ; code_path
+      ; of_string_name
       ; case_insensitive
       ; capitalization
       ; nested_separator
@@ -737,8 +713,6 @@ module Variant_impl = struct
       ; fallback_variant = None
       ; errors = Queue.create ()
       ; list_options_on_error
-      ; portable
-      ; type_variables
       }
     in
     List.iter constructors ~f:(fun constructor ->
@@ -750,9 +724,9 @@ module Variant_impl = struct
 
   let render
     { loc
-    ; code_path
+    ; of_string_name
     ; case_insensitive
-    ; capitalization
+    ; capitalization = _
     ; nested_separator = _
     ; decl
     ; base_string_variants
@@ -760,9 +734,8 @@ module Variant_impl = struct
     ; fallback_variant
     ; errors
     ; list_options_on_error
-    ; portable
-    ; type_variables
     }
+    ~poly_variant
     ~fn_name
     =
     let errors = Queue.to_list errors in
@@ -778,7 +751,12 @@ module Variant_impl = struct
       |> List.map ~f:(fun (constr, nested_type, prefix) ->
         let expression_of_x = A.econstruct constr (Some [%expr x]) in
         let pattern_with_x = A.pconstruct constr (Some [%pat? x]) in
-        ({ expression_of_x; pattern_with_x; nested_type; prefix }
+        ({ expression_of_x
+         ; pattern_with_x
+         ; nested_type
+         ; prefix
+         ; case_identifier = constr.pcd_name.txt
+         }
          : Generic_variant_renderer.Nested_case.t))
     in
     let maybe_fallback_case =
@@ -790,26 +768,23 @@ module Variant_impl = struct
     in
     let gvr : Generic_variant_renderer.t =
       { loc
-      ; code_path
+      ; of_string_name
       ; case_insensitive
-      ; capitalization
-      ; decl
+      ; base_type = type_of_decl decl
       ; errors
       ; basic_cases
       ; nested_cases
       ; maybe_fallback_case
       ; list_options_on_error
-      ; portable
-      ; type_variables
       }
     in
-    Generic_variant_renderer.render gvr ~fn_name
+    Generic_variant_renderer.render gvr ~fn_name ~poly_variant
   ;;
 end
 
 module Poly_variant_impl = struct
-  let parse_row_field ~loc ~capitalization ~nested_separator ~decl (rtag : row_field) =
-    let this_type = type_of_decl decl in
+  let parse_row_field ~loc ~capitalization ~nested_separator ~base_type (rtag : row_field)
+    =
     let%bind.Result constructor_kind = Constructor_kind.get_poly rtag in
     let error txt = Error (error_ext ~loc txt) in
     let make_basic ~name ~original_name =
@@ -830,7 +805,12 @@ module Poly_variant_impl = struct
       let expression_of_x = A.pexp_variant ~loc:name.loc name.txt (Some [%expr x]) in
       let pattern_with_x = A.ppat_variant ~loc:name.loc name.txt (Some [%pat? x]) in
       let case =
-        ({ expression_of_x; pattern_with_x; nested_type; prefix }
+        ({ expression_of_x
+         ; pattern_with_x
+         ; nested_type
+         ; prefix
+         ; case_identifier = name.txt
+         }
          : Generic_variant_renderer.Nested_case.t)
       in
       Ok (`nested_case case)
@@ -868,6 +848,8 @@ module Poly_variant_impl = struct
              ]}
           *)
           Ok { nested_type with txt = name }
+        | Poly_variant _ ->
+          Error (error_ext ~loc "polymorphic variant inheritance requires a named type")
         | Type_variable _ ->
           (* This is actually (currently) a type error *)
           Error
@@ -879,9 +861,14 @@ module Poly_variant_impl = struct
         let type_constraint = Ast_helper.Pat.type_ ~loc nested_type_name in
         Ast_helper.Pat.alias type_constraint { txt = "x"; loc }
       in
-      let expression_of_x = [%expr (x :> [%t this_type])] in
+      let expression_of_x = [%expr (x :> [%t base_type])] in
       let case =
-        ({ pattern_with_x; expression_of_x; nested_type; prefix }
+        ({ pattern_with_x
+         ; expression_of_x
+         ; nested_type
+         ; prefix
+         ; case_identifier = Longident.name nested_type_name.txt
+         }
          : Generic_variant_renderer.Nested_case.t)
       in
       Ok (`nested_case case)
@@ -894,9 +881,9 @@ module Poly_variant_impl = struct
     | Rinherit subvariant, Nested { prefix } -> make_subvariant ~prefix subvariant
     | Rinherit _, Nested_auto_prefix ->
       error
-        [%string
-          "You used [@nested] on a polymorphic subvariant; most likely you will achieve \
-           the desired behavior by dropping it."]
+        (sprintf
+           "You used [@nested] on a polymorphic subvariant; most likely you will achieve \
+            the desired behavior by dropping it.")
     | Rtag (name, false, [ inner_type ]), Nested { prefix } ->
       make_nested ~prefix ~name ~inner_type
     | Rtag (name, false, [ inner_type ]), Nested_auto_prefix ->
@@ -907,22 +894,24 @@ module Poly_variant_impl = struct
     | Rtag (name, false, [ inner_type ]), Fallback -> make_fallback ~name ~inner_type
     | Rtag (name, false, [ _ ]), Base_string _ ->
       error
-        [%string
-          "expected poly variant with no inner types: [%{name.txt}]; maybe you forgot \
-           [@nested] or [@fallback]?"]
+        (sprintf
+           "expected poly variant with no inner types: [%s]; maybe you forgot [@nested] \
+            or [@fallback]?"
+           name.txt)
     | Rtag (name, false, []), _ ->
       error
-        [%string
-          "invalid state: no empty constructor, no non-empty constructors: [%{name.txt}]"]
+        (sprintf
+           "invalid state: no empty constructor, no non-empty constructors: [%s]"
+           name.txt)
     | Rtag (name, true, []), Fallback ->
-      error [%string "can't use [@fallback] on a regular case: [%{name.txt}]"]
+      error (sprintf "can't use [@fallback] on a regular case: [%s]" name.txt)
     | Rtag (name, true, []), (Nested _ | Nested_auto_prefix) ->
-      error [%string "can't use [@nested] on a regular case: [%{name.txt}]"]
+      error (sprintf "can't use [@nested] on a regular case: [%s]" name.txt)
     | Rtag (name, true, _ :: _), _ | Rtag (name, false, _ :: _ :: _), _ ->
       error
-        [%string
-          "can't handle poly variant with same name and multiple inner types: \
-           [%{name.txt}]"]
+        (sprintf
+           "can't handle poly variant with same name and multiple inner types: [%s]"
+           name.txt)
     | Rinherit _, Base_string { name = Some _ } ->
       error "can't use [@rename] on a subvariant of polymorphic variant"
     | Rinherit _, Fallback ->
@@ -931,19 +920,19 @@ module Poly_variant_impl = struct
 
   let parse
     ~loc
-    ~code_path
+    ~of_string_name
     ~case_insensitive
     ~capitalization
     ~list_options_on_error
     ~nested_separator
-    ~decl
+    ~base_type
     ~row_fields
-    ~portable
-    ~type_variables
     =
     let cases, errors =
       List.fold_right row_fields ~init:([], []) ~f:(fun row_field (rows, errors) ->
-        match parse_row_field ~loc ~capitalization ~nested_separator ~decl row_field with
+        match
+          parse_row_field ~loc ~capitalization ~nested_separator ~base_type row_field
+        with
         | Ok row -> row :: rows, errors
         | Error error -> rows, error :: errors)
     in
@@ -961,17 +950,14 @@ module Poly_variant_impl = struct
     in
     Ok
       ({ loc
-       ; code_path
+       ; of_string_name
        ; case_insensitive
-       ; capitalization
-       ; decl
+       ; base_type
        ; errors
        ; basic_cases
        ; nested_cases
        ; maybe_fallback_case
        ; list_options_on_error
-       ; portable
-       ; type_variables
        }
        : Generic_variant_renderer.t)
   ;;
@@ -986,70 +972,100 @@ end
 
 let build_variant_impl
   ~loc
-  ~code_path
+  ~of_string_name
   ~case_insensitive
   ~capitalization
   ~list_options_on_error
   ~nested_separator
   ~fn_name
-  ~type_variables
   ~decl
   ~constructors
-  ~portable
+  ~poly_variant
   =
   Variant_impl.create
     ~loc
-    ~code_path
+    ~of_string_name
     ~case_insensitive
     ~capitalization
     ~list_options_on_error
     ~nested_separator
     ~decl
     ~constructors
-    ~type_variables
-    ~portable
-  |> Variant_impl.render ~fn_name
+  |> Variant_impl.render ~fn_name ~poly_variant
 ;;
 
-let build_poly_variant_impl
+let rec build_poly_variant_impl
   ~loc
-  ~code_path
+  ~of_string_name
   ~case_insensitive
   ~capitalization
   ~list_options_on_error
   ~nested_separator
   ~fn_name
-  ~type_variables
-  ~decl
+  ~base_type
   ~row_fields
-  ~portable
   =
   let%map.Result gvr =
     Poly_variant_impl.parse
       ~loc
-      ~code_path
+      ~of_string_name
       ~case_insensitive
       ~capitalization
       ~list_options_on_error
       ~nested_separator
-      ~type_variables
-      ~decl
+      ~base_type
       ~row_fields
-      ~portable
   in
-  Generic_variant_renderer.render gvr ~fn_name
+  let poly_variant =
+    build_poly_variant_function
+      ~of_string_name
+      ~case_insensitive
+      ~capitalization
+      ~list_options_on_error
+      ~nested_separator
+  in
+  Generic_variant_renderer.render gvr ~fn_name ~poly_variant
+
+and build_poly_variant_function
+  ~of_string_name
+  ~case_insensitive
+  ~capitalization
+  ~list_options_on_error
+  ~nested_separator
+  ~fn_name
+  ~base_type
+  ~row_fields
+  =
+  let loc = base_type.ptyp_loc in
+  match
+    build_poly_variant_impl
+      ~loc
+      ~of_string_name
+      ~case_insensitive
+      ~capitalization
+      ~list_options_on_error
+      ~nested_separator
+      ~fn_name
+      ~base_type
+      ~row_fields
+  with
+  | Error message -> pexp_error ~loc message
+  | Ok (body, []) -> body
+  | Ok (_, errors) ->
+    A.pexp_letmodule
+      ~loc
+      { loc; txt = None }
+      (A.pmod_structure ~loc errors)
+      [%expr assert false]
 ;;
 
 let build_alias_impl
-  ~loc
   ~case_insensitive
   ~capitalization
   ~nested_separator
   ~fn_name
-  ~decl
   ~alias_to
-  ~portable
-  ~type_variables
+  ~poly_variant
   =
   let invalid_argument_names =
     [ Option.some_if case_insensitive Argument_names.case_insensitive
@@ -1064,22 +1080,15 @@ let build_alias_impl
     | invalid_argument_names ->
       let invalid_argument_names =
         List.map invalid_argument_names ~f:(fun invalid_argument_name ->
-          [%string "[%{invalid_argument_name}]"])
+          sprintf "[%s]" invalid_argument_name)
         |> String.concat ~sep:", "
       in
       Error
-        [%string
-          "following arguments not supported when used with abstract type aliases: \
-           %{invalid_argument_names}"]
+        (sprintf
+           "following arguments not supported when used with abstract type aliases: %s"
+           invalid_argument_names)
   in
-  Ok
-    (build_value_binding_impl
-       ~loc
-       ~decl
-       ~fn_name
-       ~type_variables
-       ~body:(Fn_name.get_function fn_name ~type_:alias_to)
-       ~portable)
+  Ok (Fn_name.get_function fn_name ~poly_variant ~type_:alias_to)
 ;;
 
 let build_impl_or_error
@@ -1097,62 +1106,74 @@ let build_impl_or_error
     name_type_params_in_td_res decl
     |> Result.map_error ~f:(fun (error, _) -> Location.Error.to_extension error)
   in
-  let type_variables = List.map decl.ptype_params ~f:get_type_param_name in
-  match Ppxlib_jane.Shim.Type_kind.of_parsetree decl.ptype_kind, decl.ptype_manifest with
-  | Ptype_record _, _ -> Error (error_ext ~loc "records not supported")
-  | Ptype_record_unboxed_product _, _ ->
-    Error (error_ext ~loc "unboxed records not supported")
-  | Ptype_abstract, None -> Error (error_ext ~loc "abstract types not supported")
-  | Ptype_open, _ ->
-    (* [type t = ..] *) Error (error_ext ~loc "extensible variants not supported")
-  | Ptype_variant constructors, _ ->
-    (* [t] is a normal variant *)
-    Ok
-      (build_variant_impl
-         ~loc
-         ~code_path
-         ~case_insensitive
-         ~capitalization
-         ~list_options_on_error
-         ~type_variables
-         ~nested_separator
-         ~fn_name
-         ~decl
-         ~constructors
-         ~portable)
-  | Ptype_abstract, Some type_ ->
-    (match type_.ptyp_desc with
-     | Ptyp_variant (row_fields, Closed, None) ->
-       (* [t] is a polymorphic variant *)
-       build_poly_variant_impl
-         ~loc
-         ~code_path
-         ~case_insensitive
-         ~capitalization
-         ~list_options_on_error
-         ~type_variables
-         ~nested_separator
-         ~fn_name
-         ~decl
-         ~row_fields
-         ~portable
-       |> Result.map_error ~f:(error_ext ~loc)
-     | _ ->
-       let result =
-         let%bind.Result alias_to = Nested_type.of_core_type type_ in
-         build_alias_impl
+  let of_string_name =
+    sprintf
+      "%s.%s"
+      (Code_path.fully_qualified_path code_path)
+      (Fn_name.for_type Of_string ~type_name:decl.ptype_name.txt)
+  in
+  let poly_variant =
+    build_poly_variant_function
+      ~of_string_name
+      ~case_insensitive
+      ~capitalization
+      ~list_options_on_error
+      ~nested_separator
+  in
+  let%map.Result body, errors =
+    match
+      Ppxlib_jane.Shim.Type_kind.of_parsetree decl.ptype_kind, decl.ptype_manifest
+    with
+    | Ptype_record _, _ -> Error (error_ext ~loc "records not supported")
+    | Ptype_record_unboxed_product _, _ ->
+      Error (error_ext ~loc "unboxed records not supported")
+    | Ptype_abstract, None -> Error (error_ext ~loc "abstract types not supported")
+    | Ptype_open, _ ->
+      (* [type t = ..] *) Error (error_ext ~loc "extensible variants not supported")
+    | Ptype_variant constructors, _ ->
+      (* [t] is a normal variant *)
+      Ok
+        (build_variant_impl
            ~loc
+           ~of_string_name
            ~case_insensitive
            ~capitalization
+           ~list_options_on_error
            ~nested_separator
-           ~type_variables
            ~fn_name
            ~decl
-           ~alias_to
-           ~portable
+           ~constructors
+           ~poly_variant)
+    | Ptype_abstract, Some type_ ->
+      (match type_.ptyp_desc with
+       | Ptyp_variant (row_fields, Closed, None) ->
+         (* [t] is a polymorphic variant *)
+         build_poly_variant_impl
+           ~loc
+           ~of_string_name
+           ~case_insensitive
+           ~capitalization
+           ~list_options_on_error
+           ~nested_separator
+           ~fn_name
+           ~base_type:(type_of_decl decl)
+           ~row_fields
          |> Result.map_error ~f:(error_ext ~loc)
-       in
-       Result.map result ~f:(fun bindings -> bindings, []))
+       | _ ->
+         let result =
+           let%bind.Result alias_to = Nested_type.of_core_type type_ in
+           build_alias_impl
+             ~case_insensitive
+             ~capitalization
+             ~nested_separator
+             ~fn_name
+             ~alias_to
+             ~poly_variant
+           |> Result.map_error ~f:(error_ext ~loc)
+         in
+         Result.map result ~f:(fun body -> body, []))
+  in
+  build_value_binding_impl ~loc ~decl ~fn_name ~body ~portable, errors
 ;;
 
 let build_impl
@@ -1178,9 +1199,9 @@ let build_impl
             ~loc
             (error_ext
                ~loc
-               [%string
-                 "[%{Argument_names.list_options_on_error}] is not meaningful when only \
-                  deriving [to_string]"])
+               (sprintf
+                  "[%s] is not meaningful when only deriving [to_string]"
+                  Argument_names.list_options_on_error))
             []
         ]
       else []
@@ -1250,11 +1271,19 @@ class ghostify_locs =
 
 let ghostify_locs = new ghostify_locs
 
-let generate_extension ~fn_name ~loc ~path:_ core_type =
+let generate_extension ~fn_name ~loc ~path core_type =
   let loc = ghostify_locs#location loc in
   let core_type = ghostify_locs#core_type core_type in
+  let poly_variant =
+    build_poly_variant_function
+      ~of_string_name:(sprintf "%s.of_string" path)
+      ~case_insensitive:false
+      ~capitalization:None
+      ~list_options_on_error:false
+      ~nested_separator:None
+  in
   match Nested_type.of_core_type core_type with
-  | Ok type_ -> Fn_name.get_function fn_name ~type_
+  | Ok type_ -> Fn_name.get_function fn_name ~poly_variant ~type_
   | Error error -> A.pexp_extension ~loc error
 ;;
 

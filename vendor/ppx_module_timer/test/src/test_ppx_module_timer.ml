@@ -17,10 +17,19 @@ let executables =
   ]
 ;;
 
+let sanitize_gc_stats output =
+  String.split_lines output
+  |> List.map ~f:(fun line ->
+    match String.substr_index line ~pattern:"; GC:" with
+    | None -> line
+    | Some index -> String.prefix line index ^ "; GC: <unstable GC stats>")
+  |> String.concat_lines
+;;
+
 let run ?extend_env string =
   match String.split string ~on:' ' with
   | [] -> assert false
-  | prog :: args -> run prog args ?extend_env
+  | prog :: args -> run prog args ?extend_env ~postprocess:sanitize_gc_stats
 ;;
 
 let%expect_test "without output" =
@@ -85,7 +94,7 @@ let%expect_test "with deterministic output" =
 
     Hello, world.
     ppx_module_timer: overriding time measurements for testing
-     300ns Ppx_module_timer_example_lib__Lib_dependency_constant; GC: 1 minor collections
+     300ns Ppx_module_timer_example_lib__Lib_dependency_constant; GC: <unstable GC stats>
      600ns Ppx_module_timer_example_lib__Lib_dependency_io
      900ns Ppx_module_timer_example_lib__Lib_dependency_command
          300ns File "lib_dependency_command.ml", line 1, characters 0-0
@@ -107,41 +116,41 @@ let%expect_test "with deterministic output" =
     Hello, world.
     ppx_module_timer: overriding time measurements for testing
      0.900us Fake__Dependency_1
-     1.800us Fake__Dependency_2; GC: 1 minor collections
+     1.800us Fake__Dependency_2; GC: <unstable GC stats>
      2.700us Fake__Dependency_3
-     3.600us Fake__Dependency_4; GC: 1 minor collections, 1 major collections
+     3.600us Fake__Dependency_4; GC: <unstable GC stats>
         0.900us Line 1
-        1.800us Line 2; GC: 1 minor collections
+        1.800us Line 2; GC: <unstable GC stats>
         2.700us Line 3
-        3.600us Line 4; GC: 1 minor collections, 1 major collections
+        3.600us Line 4; GC: <unstable GC stats>
      4.500us Fake__Dependency_5
-     5.400us Fake__Dependency_6; GC: 1 minor collections
+     5.400us Fake__Dependency_6; GC: <unstable GC stats>
      6.300us Fake__Dependency_7
-     7.200us Fake__Dependency_8; GC: 1 minor collections, 1 major collections, 1 compactions
+     7.200us Fake__Dependency_8; GC: <unstable GC stats>
         0.900us Line 1
-        1.800us Line 2; GC: 1 minor collections
+        1.800us Line 2; GC: <unstable GC stats>
         2.700us Line 3
-        3.600us Line 4; GC: 1 minor collections, 1 major collections
+        3.600us Line 4; GC: <unstable GC stats>
         4.500us Line 5
-        5.400us Line 6; GC: 1 minor collections
+        5.400us Line 6; GC: <unstable GC stats>
         6.300us Line 7
-        7.200us Line 8; GC: 1 minor collections, 1 major collections, 1 compactions
+        7.200us Line 8; GC: <unstable GC stats>
      8.100us Fake__Dependency_9
-     9.000us Fake__Dependency_10; GC: 1 minor collections
+     9.000us Fake__Dependency_10; GC: <unstable GC stats>
      9.900us Fake__Dependency_11
-    10.800us Fake__Dependency_12; GC: 1 minor collections, 1 major collections
+    10.800us Fake__Dependency_12; GC: <unstable GC stats>
          0.900us Line 1
-         1.800us Line 2; GC: 1 minor collections
+         1.800us Line 2; GC: <unstable GC stats>
          2.700us Line 3
-         3.600us Line 4; GC: 1 minor collections, 1 major collections
+         3.600us Line 4; GC: <unstable GC stats>
          4.500us Line 5
-         5.400us Line 6; GC: 1 minor collections
+         5.400us Line 6; GC: <unstable GC stats>
          6.300us Line 7
-         7.200us Line 8; GC: 1 minor collections, 1 major collections, 1 compactions
+         7.200us Line 8; GC: <unstable GC stats>
          8.100us Line 9
-         9.000us Line 10; GC: 1 minor collections
+         9.000us Line 10; GC: <unstable GC stats>
          9.900us Line 11
-        10.800us Line 12; GC: 1 minor collections, 1 major collections
+        10.800us Line 12; GC: <unstable GC stats>
 
     $ ../examples/lib/inline_tests_runner -list-partitions
 
@@ -167,7 +176,7 @@ let%expect_test "with deterministic output" =
         5100ns File "ppx_module_timer_example_lib_via_jbuild_flag.ml", line 29, characters 2-13
         5400ns File "ppx_module_timer_example_lib_via_jbuild_flag.ml", line 30, characters 2-13
         5700ns File "ppx_module_timer_example_lib_via_jbuild_flag.ml", line 33, characters 0-23
-     600ns Ppx_module_timer_example_lib__Lib_dependency_constant; GC: 1 minor collections
+     600ns Ppx_module_timer_example_lib__Lib_dependency_constant; GC: <unstable GC stats>
      900ns Ppx_module_timer_example_lib__Lib_dependency_io
     1200ns Ppx_module_timer_example_lib__Lib_dependency_command
          300ns File "lib_dependency_command.ml", line 1, characters 0-0
@@ -198,41 +207,41 @@ let%expect_test "with deterministic output" =
 
     ppx_module_timer: overriding time measurements for testing
      0.900us Fake__Dependency_1
-     1.800us Fake__Dependency_2; GC: 1 minor collections
+     1.800us Fake__Dependency_2; GC: <unstable GC stats>
      2.700us Fake__Dependency_3
-     3.600us Fake__Dependency_4; GC: 1 minor collections, 1 major collections
+     3.600us Fake__Dependency_4; GC: <unstable GC stats>
         0.900us Line 1
-        1.800us Line 2; GC: 1 minor collections
+        1.800us Line 2; GC: <unstable GC stats>
         2.700us Line 3
-        3.600us Line 4; GC: 1 minor collections, 1 major collections
+        3.600us Line 4; GC: <unstable GC stats>
      4.500us Fake__Dependency_5
-     5.400us Fake__Dependency_6; GC: 1 minor collections
+     5.400us Fake__Dependency_6; GC: <unstable GC stats>
      6.300us Fake__Dependency_7
-     7.200us Fake__Dependency_8; GC: 1 minor collections, 1 major collections, 1 compactions
+     7.200us Fake__Dependency_8; GC: <unstable GC stats>
         0.900us Line 1
-        1.800us Line 2; GC: 1 minor collections
+        1.800us Line 2; GC: <unstable GC stats>
         2.700us Line 3
-        3.600us Line 4; GC: 1 minor collections, 1 major collections
+        3.600us Line 4; GC: <unstable GC stats>
         4.500us Line 5
-        5.400us Line 6; GC: 1 minor collections
+        5.400us Line 6; GC: <unstable GC stats>
         6.300us Line 7
-        7.200us Line 8; GC: 1 minor collections, 1 major collections, 1 compactions
+        7.200us Line 8; GC: <unstable GC stats>
      8.100us Fake__Dependency_9
-     9.000us Fake__Dependency_10; GC: 1 minor collections
+     9.000us Fake__Dependency_10; GC: <unstable GC stats>
      9.900us Fake__Dependency_11
-    10.800us Fake__Dependency_12; GC: 1 minor collections, 1 major collections
+    10.800us Fake__Dependency_12; GC: <unstable GC stats>
          0.900us Line 1
-         1.800us Line 2; GC: 1 minor collections
+         1.800us Line 2; GC: <unstable GC stats>
          2.700us Line 3
-         3.600us Line 4; GC: 1 minor collections, 1 major collections
+         3.600us Line 4; GC: <unstable GC stats>
          4.500us Line 5
-         5.400us Line 6; GC: 1 minor collections
+         5.400us Line 6; GC: <unstable GC stats>
          6.300us Line 7
-         7.200us Line 8; GC: 1 minor collections, 1 major collections, 1 compactions
+         7.200us Line 8; GC: <unstable GC stats>
          8.100us Line 9
-         9.000us Line 10; GC: 1 minor collections
+         9.000us Line 10; GC: <unstable GC stats>
          9.900us Line 11
-        10.800us Line 12; GC: 1 minor collections, 1 major collections
+        10.800us Line 12; GC: <unstable GC stats>
     |}];
   return ()
 ;;

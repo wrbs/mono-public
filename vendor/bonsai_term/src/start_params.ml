@@ -12,8 +12,10 @@ type ('result, 'exit, 'incoming, 'runtime_start_params) t =
   ; app :
       exit:('exit -> unit Effect.t)
       -> dimensions:Geom.Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> 'result Bonsai.t
+  ; instrumentation : Bonsai_driver.Instrumentation.Packed.t option
+  (** [None] means "use the default devtools introspection instrumentation". *)
   }
 
 let sanity_check_exn
@@ -24,6 +26,7 @@ let sanity_check_exn
   ; get_view_and_handler = _
   ; handle_incoming = _
   ; app = _
+  ; instrumentation = _
   }
   =
   let smallest_fps_allowed = 0.001 in
@@ -45,6 +48,7 @@ let create_exn
   ~get_view_and_handler
   ~handle_incoming
   ~app
+  ~instrumentation
   =
   let optimize = Option.value ~default:true optimize
   and target_frames_per_second = Option.value ~default:60.0 target_frames_per_second
@@ -57,6 +61,7 @@ let create_exn
     ; get_view_and_handler
     ; handle_incoming
     ; app
+    ; instrumentation
     }
   in
   sanity_check_exn out;

@@ -13,8 +13,13 @@ build: [
 depends: [
   "ocaml" {>= "5.1.0"}
   "async"
+  "async_log"
+  "async_rpc_kernel"
   "bonsai"
+  "bonsai_concrete"
+  "bonsai_web"
   "core"
+  "core_kernel"
   "notty_async"
   "ppx_jane"
   "unboxed_datatypes"

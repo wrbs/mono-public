@@ -1,13 +1,13 @@
 open! Core
 module Xml = Simple_xml
 
-module Of_xml = struct
+module%template [@mode m = (local, global)] Of_xml = struct
   module Namespace = struct
     type t =
       | Do_not_care
       | Assert_no_namespace
       | Assert_equals of string
-    [@@deriving sexp_of, compare]
+    [@@deriving sexp_of, (compare [@mode.explicit m])]
 
     let namespace_matches t namespace =
       match t with

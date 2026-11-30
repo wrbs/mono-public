@@ -28,6 +28,24 @@ module Cursor = struct
   [@@deriving sexp_of]
 end
 
+let socket_basename_prefix = "ocaml-tmux."
+
+let spawner_pid_of_socket_basename basename =
+  let is_decimal text =
+    (not (String.is_empty text)) && String.for_all text ~f:Char.is_digit
+  in
+  match String.chop_prefix basename ~prefix:socket_basename_prefix with
+  | None -> None
+  | Some suffix ->
+    (match String.split suffix ~on:'.' with
+     | [ pid; counter ] when is_decimal pid && is_decimal counter ->
+       Option.try_with (fun () -> Int.of_string pid)
+       |> Option.bind ~f:(fun pid -> if pid > 0 then Some (Pid.of_int pid) else None)
+     | _ -> None)
+;;
+
+let session_end_output_path_for_socket socket_path = socket_path ^ ".session-end-output"
+
 (** A [Name] is used as the "-S" argument to tmux, in order to partition tmux sessions via
     unix socket. This ensures that if the machine has running tmux sessions, or if there
     are multiple simultaneous tests, they will not interfere. From the man page:
@@ -48,7 +66,12 @@ end = struct
 
   let create ~rundir =
     (* Use the calling process and an incrementing number to avoid collisions *)
-    rundir ^/ sprintf !"ocaml-tmux.%{Pid}.%{Counter}" (Unix.getpid ()) (Counter.create ())
+    rundir
+    ^/ sprintf
+         !"%s%{Pid}.%{Counter}"
+         socket_basename_prefix
+         (Unix.getpid ())
+         (Counter.create ())
   ;;
 end
 
@@ -95,7 +118,7 @@ end
 
 let session_id t = { Session_id.name = t.name; prog = t.prog; extra_args = t.extra_args }
 let socket_path t = (t.name :> string)
-let session_end_output_path t = (t.name :> string) ^ ".session-end-output"
+let session_end_output_path t = session_end_output_path_for_socket (t.name :> string)
 
 let last_screen t =
   Deferred.Or_error.try_with ~run:`Schedule ~rest:`Log (fun () ->
@@ -104,6 +127,22 @@ let last_screen t =
 
 let gen_args t ~command = t.extra_args @ [ "-S"; socket_path t ] @ command
 let prog ~support_hyperlinks:_ = Deferred.return "tmux"
+
+let socket_rundir () =
+  let base =
+    match Sys.getenv "XDG_RUNTIME_DIR", Sys.getenv "TMPDIR" with
+    | Some path, _ -> path
+    | None, Some path -> path
+    | None, None -> "/tmp"
+  in
+  base ^/ "tmux"
+;;
+
+let kill_server ~socket_path =
+  let%bind prog = prog ~support_hyperlinks:true in
+  Process.run_expect_no_stdout ~prog ~args:[ "-S"; socket_path; "kill-server" ] ()
+;;
+
 let looping_pause_time = sec 0.1
 
 let wait_for_socket_existence t ~timeout =
@@ -324,15 +363,7 @@ let create
   =
   let open Deferred.Or_error.Let_syntax in
   let%bind.Deferred prog = prog ~support_hyperlinks in
-  let rundir =
-    let base =
-      match Sys.getenv "XDG_RUNTIME_DIR", Sys.getenv "TMPDIR" with
-      | Some x, _ -> x
-      | _, Some x -> x
-      | None, None -> "/tmp"
-    in
-    base ^/ "tmux"
-  in
+  let rundir = socket_rundir () in
   Core_unix.mkdir_p rundir;
   let t =
     { name =

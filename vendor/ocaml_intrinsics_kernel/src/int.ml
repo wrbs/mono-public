@@ -37,31 +37,31 @@ module Stubs = struct
 end
 
 let[@inline always] count_leading_zeros n =
-  match Common.available with
+  match Common.available #() with
   | true -> Stubs.count_leading_zeros n
   | false -> Emu.Int.count_leading_zeros n
 ;;
 
 let[@inline always] count_leading_zeros2 n =
-  match Common.available with
+  match Common.available #() with
   | true -> Stubs.count_leading_zeros2 n
   | false -> Emu.Int.count_leading_zeros n
 ;;
 
 let[@inline always] count_set_bits2 n =
-  match Common.available with
+  match Common.available #() with
   | true -> Stubs.count_set_bits2 n
   | false -> Emu.Int.count_set_bits n
 ;;
 
 let[@inline always] count_trailing_zeros n =
-  match Common.available with
+  match Common.available #() with
   | true -> Stubs.count_trailing_zeros n
   | false -> Emu.Int.count_trailing_zeros n
 ;;
 
 let[@inline always] count_set_bits n =
-  match Common.available with
+  match Common.available #() with
   | true -> Stubs.count_set_bits n
   | false -> Emu.Int.count_set_bits n
 ;;

@@ -1,11 +1,12 @@
 [@@@disable_unused_warnings]
 
 module Stable = struct
-  open! Core.Core_stable
+  open Core.Core_stable
   open Base_quickcheck
 
   module V1 = struct
-    type t = { value : int } [@@deriving bin_io, equal, sexp_grammar, sexp]
+    type t = { value : int }
+    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
 
     let%expect_test "bin_and_sexp_digest" =
       print_endline [%bin_and_sexp_digest: t];

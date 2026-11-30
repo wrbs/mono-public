@@ -1,4 +1,4 @@
-open! Base
+open! Stdppx
 open Ppxlib
 
 (** Excludes attribute with name [exclude] from the list of attributes. *)

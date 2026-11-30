@@ -232,8 +232,8 @@ let assert_am_running_expect_test ~(here : [%call_pos]) () =
 ;;
 
 let wrap f =
-  (Staged.stage [@mode portable]) (fun ?hide_positions string ->
-    f (maybe_hide_positions_in_string ~hide_positions ~hide_paths:None string))
+  (Staged.stage [@mode portable]) (fun ?hide_positions ?hide_paths string ->
+    f (maybe_hide_positions_in_string ~hide_positions ~hide_paths string))
 ;;
 
 let rec smash_sexp sexp ~f =
@@ -282,6 +282,18 @@ let print_s_internal ~hide_positions ~hide_paths ?sexp_style sexp =
 ;;
 
 let on_print_cr = Dynamic.make (fun string -> print_endline string)
+
+let does_print_cr f =
+  let enclosing_on_print_cr = Dynamic.get on_print_cr in
+  let did_print_cr = Atomic.make false in
+  Dynamic.with_temporarily
+    on_print_cr
+    (fun string ->
+      Atomic.set did_print_cr true;
+      enclosing_on_print_cr string)
+    ~f;
+  Atomic.get did_print_cr
+;;
 
 let print_cr_with_optional_message
   ?(cr = CR.CR)
@@ -981,24 +993,27 @@ let quickcheck_m
   (module M : Base_quickcheck.Test.S with type t = a)
   ~f
   =
+  assert_am_running_expect_test ();
   Base_quickcheck.Test.result ?config ?examples (module M) ~f:(fun elt ->
-    let crs = Atomic.make [] in
-    (* We set [on_print_cr] to accumulate CRs in [crs]; it affects both [f elt] as well as
-       our call to [require_does_not_raise]. *)
-    Dynamic.with_temporarily
-      on_print_cr
-      (fun cr -> Atomic.update crs ~pure_f:(fun crs -> cr :: crs))
-      ~f:(fun () ->
-        require_does_not_raise ~here ?cr ?hide_positions ?sexp_style (fun () -> f elt));
-    let crs = Atomic.get crs |> List.rev in
-    if List.is_empty crs then Ok () else Error crs)
+    (* Output from a failing iteration, including any CRs, is set aside so that we can
+       print it after the failing input. [does_print_cr] observes CRs from both [f elt]
+       and our call to [require_does_not_raise]. *)
+    with_empty_expect_test_output ~here (fun () ->
+      match
+        does_print_cr (fun () ->
+          require_does_not_raise ~here ?cr ?hide_positions ?sexp_style (fun () -> f elt)
+          [@nontail])
+      with
+      | false -> Ok ()
+      | true -> Error (expect_test_output ~here ()))
+    [@nontail])
   |> Result.iter_error ~f:(fun (input, output) ->
     print_s_internal
       ~hide_positions
       ~hide_paths:None
       ?sexp_style
       [%message "quickcheck: test failed" (input : M.t)];
-    List.iter output ~f:print_endline)
+    print_string output)
 ;;
 
 let quickcheck

@@ -36,7 +36,8 @@ val compute_frame
   -> [ `Frame_painted of [ `Frame_finished of 'exit Frame_outcome.t ] Deferred.t ]
        Deferred.t
 
-(** Calls [Term.release] - needs to get called for cleanup purposes. *)
+(** Calls [Term.release] and invalidates incremental observers - needs to get called for
+    cleanup purposes. *)
 val release : _ t -> unit Deferred.t
 
 (** [prev_view] returns the previous view that was drawn to the screen. Useful for expect

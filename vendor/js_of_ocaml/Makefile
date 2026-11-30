@@ -18,16 +18,20 @@ tests-quickjs:
 test-babel-downlevel:
 	JSOO_ROOT=$(CURDIR) dune build @runtest-babel-downlevel
 
+# Regression test for #2300: MD5 of a >2 GiB input. Off by default because it
+# digests a 2 GiB sparse file (~40s in JS), so it is not part of `make tests`.
+test-md5-large:
+	JSOO_TEST_MD5_LARGE=true dune build @runtest @runtest-js
+	JSOO_TEST_MD5_LARGE=true WASM_OF_OCAML=true dune build @runtest-wasm
+
 test runtest runtests: tests
 
+# Build the API + manual (odoc) and the interactive examples. @doc compiles the
+# manual/*.mld and the API into _build/default/_doc/_html/; @doc-manual builds the
+# examples into _build/default/manual/files/. The themed ocsigen.org site is then
+# produced by `wodoc build` (see doc/README.md), which the CI runs and deploys.
 doc:
-	rm -rf doc-dev
-	mkdir doc-dev
 	dune build @doc @doc-manual
-	rsync -av --delete _build/default/_doc/_html/ doc-dev/api
-	rsync -av --delete --exclude=".*" --exclude="dune*" --exclude="gen_dune_inc.*" _build/default/manual/ doc-dev/manual
-	find doc-dev/ -name dune -delete
-	find doc-dev/ -name "*.exe" -delete
 
 promote:
 	dune promote
@@ -45,11 +49,7 @@ lint-js:
 clean:
 	dune clean
 
-installdoc:
-	if [ -d _wikidoc ]; then git fetch origin wikidoc && git -C _wikidoc checkout origin/wikidoc; else git worktree add _wikidoc origin/wikidoc; fi
-	rsync -av doc-dev/ _wikidoc/doc/dev/
-
 bench:
 	$(MAKE) -C benchmarks bench
 
-.PHONY: all tests tests-wasm tests-quickjs test runtest runtests doc clean installdoc bench
+.PHONY: all tests tests-wasm tests-quickjs test runtest runtests doc clean bench

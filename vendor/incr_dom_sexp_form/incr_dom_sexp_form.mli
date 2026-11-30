@@ -213,7 +213,7 @@ module Primitives : sig
             | A
             | B of int
             | C of int * string
-          [@@deriving variants, sexp_of, compare]
+          [@@deriving variants ~fold, sexp_of, compare]
         end
 
         let foo : Foo.t Sexp_form.t =
@@ -295,7 +295,7 @@ module Primitives : sig
           type t =
             | Nil
             | Cons of int * t
-          [@@deriving variants]
+          [@@deriving variants ~fold]
         end
 
         let my_list_editor : MyList.t Sexp_form.t =

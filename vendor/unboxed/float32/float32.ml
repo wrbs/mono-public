@@ -4,7 +4,7 @@ open Printf
 let raise_s = Error.raise_s
 
 external float32_of_string
-  :  local_ string
+  :  string @ local
   -> float32
   @@ portable
   = "caml_float32_of_string"
@@ -26,12 +26,12 @@ external to_bits
 module Util = struct
   external format_float32
     :  string
-    -> local_ float32
+    -> float32 @ local
     -> string
     @@ portable
     = "caml_format_float32"
 
-  external globalize_float32 : local_ float32 -> float32 @@ portable = "%obj_dup"
+  external globalize_float32 : float32 @ local -> float32 @@ portable = "%obj_dup"
 
   let hash_float32 = Hashtbl.hash
   let hash_fold_float32 state t = hash_fold_int32 state (to_bits t)
@@ -151,6 +151,7 @@ module Util = struct
     ;;
 
     let bin_writer_float32 = [%bin_writer: float32]
+    let bin_writer_float32__local = [%bin_writer_local: float32]
     let bin_reader_float32 = [%bin_reader: float32]
     let bin_float32 = [%bin_type_class: float32]
   end
@@ -219,12 +220,12 @@ let neg_infinity = Stdlib_stable.Float32.neg_infinity
 let max_finite_value = Stdlib_stable.Float32.max_float
 let epsilon_float = Stdlib_stable.Float32.epsilon
 
-external add : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%addfloat32"
-external sub : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%subfloat32"
-external mul : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%mulfloat32"
-external div : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%divfloat32"
-external neg : local_ t -> (t[@local_opt]) @@ portable = "%negfloat32"
-external abs : local_ t -> (t[@local_opt]) @@ portable = "%absfloat32"
+external add : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%addfloat32"
+external sub : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%subfloat32"
+external mul : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%mulfloat32"
+external div : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%divfloat32"
+external neg : t @ local -> (t[@local_opt]) @@ portable = "%negfloat32"
+external abs : t @ local -> (t[@local_opt]) @@ portable = "%absfloat32"
 
 let%template[@mode m = (global, local)] square x = mul x x
 let is_inf x = div 1.s x = 0.s
@@ -232,14 +233,14 @@ let is_finite x = sub x x = 0.s
 let is_nan x = x <> x
 
 external pow
-  :  local_ t
-  -> local_ t
+  :  t @ local
+  -> t @ local
   -> t
   @@ portable
   = "caml_power_float32_bytecode" "powf"
 [@@unboxed] [@@noalloc]
 
-external trunc : local_ t -> t @@ portable = "caml_trunc_float32_bytecode" "truncf"
+external trunc : t @ local -> t @@ portable = "caml_trunc_float32_bytecode" "truncf"
 [@@unboxed] [@@noalloc]
 
 let is_integer x = x = trunc x && is_finite x
@@ -274,14 +275,14 @@ let one_ulp dir t =
 ;;
 
 external mod_float
-  :  local_ t
-  -> local_ t
+  :  t @ local
+  -> t @ local
   -> t
   @@ portable
   = "caml_fmod_float32_bytecode" "fmodf"
 [@@unboxed] [@@noalloc]
 
-external frexp : local_ t -> t * int @@ portable = "caml_frexp_float32"
+external frexp : t @ local -> t * int @@ portable = "caml_frexp_float32"
 
 external ldexp
   :  (t[@unboxed] [@local_opt])
@@ -291,85 +292,85 @@ external ldexp
   = "caml_ldexp_float32_bytecode" "caml_ldexp_float32"
 [@@noalloc]
 
-external log10 : local_ t -> t @@ portable = "caml_log10_float32_bytecode" "log10f"
+external log10 : t @ local -> t @@ portable = "caml_log10_float32_bytecode" "log10f"
 [@@unboxed] [@@noalloc]
 
-external log2 : local_ t -> t @@ portable = "caml_log2_float32_bytecode" "log2f"
+external log2 : t @ local -> t @@ portable = "caml_log2_float32_bytecode" "log2f"
 [@@unboxed] [@@noalloc]
 
-external expm1 : local_ t -> t @@ portable = "caml_expm1_float32_bytecode" "expm1f"
+external expm1 : t @ local -> t @@ portable = "caml_expm1_float32_bytecode" "expm1f"
 [@@unboxed] [@@noalloc]
 
-external log1p : local_ t -> t @@ portable = "caml_log1p_float32_bytecode" "log1pf"
+external log1p : t @ local -> t @@ portable = "caml_log1p_float32_bytecode" "log1pf"
 [@@unboxed] [@@noalloc]
 
-external cos : local_ t -> t @@ portable = "caml_cos_float32_bytecode" "cosf"
+external cos : t @ local -> t @@ portable = "caml_cos_float32_bytecode" "cosf"
 [@@unboxed] [@@noalloc]
 
-external sin : local_ t -> t @@ portable = "caml_sin_float32_bytecode" "sinf"
+external sin : t @ local -> t @@ portable = "caml_sin_float32_bytecode" "sinf"
 [@@unboxed] [@@noalloc]
 
-external tan : local_ t -> t @@ portable = "caml_tan_float32_bytecode" "tanf"
+external tan : t @ local -> t @@ portable = "caml_tan_float32_bytecode" "tanf"
 [@@unboxed] [@@noalloc]
 
-external acos : local_ t -> t @@ portable = "caml_acos_float32_bytecode" "acosf"
+external acos : t @ local -> t @@ portable = "caml_acos_float32_bytecode" "acosf"
 [@@unboxed] [@@noalloc]
 
-external asin : local_ t -> t @@ portable = "caml_asin_float32_bytecode" "asinf"
+external asin : t @ local -> t @@ portable = "caml_asin_float32_bytecode" "asinf"
 [@@unboxed] [@@noalloc]
 
-external atan : local_ t -> t @@ portable = "caml_atan_float32_bytecode" "atanf"
+external atan : t @ local -> t @@ portable = "caml_atan_float32_bytecode" "atanf"
 [@@unboxed] [@@noalloc]
 
 external atan2
-  :  local_ t
-  -> local_ t
+  :  t @ local
+  -> t @ local
   -> t
   @@ portable
   = "caml_atan2_float32_bytecode" "atan2f"
 [@@unboxed] [@@noalloc]
 
 external hypot
-  :  local_ t
-  -> local_ t
+  :  t @ local
+  -> t @ local
   -> t
   @@ portable
   = "caml_hypot_float32_bytecode" "hypotf"
 [@@unboxed] [@@noalloc]
 
-external cosh : local_ t -> t @@ portable = "caml_cosh_float32_bytecode" "coshf"
+external cosh : t @ local -> t @@ portable = "caml_cosh_float32_bytecode" "coshf"
 [@@unboxed] [@@noalloc]
 
-external sinh : local_ t -> t @@ portable = "caml_sinh_float32_bytecode" "sinhf"
+external sinh : t @ local -> t @@ portable = "caml_sinh_float32_bytecode" "sinhf"
 [@@unboxed] [@@noalloc]
 
-external tanh : local_ t -> t @@ portable = "caml_tanh_float32_bytecode" "tanhf"
+external tanh : t @ local -> t @@ portable = "caml_tanh_float32_bytecode" "tanhf"
 [@@unboxed] [@@noalloc]
 
-external acosh : local_ t -> t @@ portable = "caml_acosh_float32_bytecode" "acoshf"
+external acosh : t @ local -> t @@ portable = "caml_acosh_float32_bytecode" "acoshf"
 [@@unboxed] [@@noalloc]
 
-external asinh : local_ t -> t @@ portable = "caml_asinh_float32_bytecode" "asinhf"
+external asinh : t @ local -> t @@ portable = "caml_asinh_float32_bytecode" "asinhf"
 [@@unboxed] [@@noalloc]
 
-external atanh : local_ t -> t @@ portable = "caml_atanh_float32_bytecode" "atanhf"
+external atanh : t @ local -> t @@ portable = "caml_atanh_float32_bytecode" "atanhf"
 [@@unboxed] [@@noalloc]
 
-external sqrt : local_ t -> t @@ portable = "caml_sqrt_float32_bytecode" "sqrtf"
+external sqrt : t @ local -> t @@ portable = "caml_sqrt_float32_bytecode" "sqrtf"
 [@@unboxed] [@@noalloc] [@@builtin]
 
-external cbrt : local_ t -> t @@ portable = "caml_cbrt_float32_bytecode" "cbrtf"
+external cbrt : t @ local -> t @@ portable = "caml_cbrt_float32_bytecode" "cbrtf"
 [@@unboxed] [@@noalloc]
 
-external exp : local_ t -> t @@ portable = "caml_exp_float32_bytecode" "expf"
+external exp : t @ local -> t @@ portable = "caml_exp_float32_bytecode" "expf"
 [@@unboxed] [@@noalloc]
 
-external log : local_ t -> t @@ portable = "caml_log_float32_bytecode" "logf"
+external log : t @ local -> t @@ portable = "caml_log_float32_bytecode" "logf"
 [@@unboxed] [@@noalloc]
 
 external copysign
-  :  local_ t
-  -> local_ t
+  :  t @ local
+  -> t @ local
   -> t
   @@ portable
   = "caml_copysign_float32_bytecode" "copysignf"
@@ -465,10 +466,10 @@ external to_int64
 let iround_lbound = lower_bound_for_int Int.num_bits
 let iround_ubound = upper_bound_for_int Int.num_bits
 
-external of_float : local_ float -> (t[@local_opt]) @@ portable = "%float32offloat"
-external to_float : local_ t -> (float[@local_opt]) @@ portable = "%floatoffloat32"
+external of_float : float @ local -> (t[@local_opt]) @@ portable = "%float32offloat"
+external to_float : t @ local -> (float[@local_opt]) @@ portable = "%floatoffloat32"
 external of_int : int -> (t[@local_opt]) @@ portable = "%float32ofint"
-external to_int_unchecked : local_ t -> int @@ portable = "%intoffloat32"
+external to_int_unchecked : t @ local -> int @@ portable = "%intoffloat32"
 
 let to_int f =
   if f >= iround_lbound && f <= iround_ubound
@@ -706,7 +707,7 @@ end = struct
   let integral t = snd t
 end
 
-external modf : local_ t -> Parts.t @@ portable = "caml_modf_float32"
+external modf : t @ local -> Parts.t @@ portable = "caml_modf_float32"
 
 let round_nearest_half_to_even' t =
   if t <= round_nearest_lb || t >= round_nearest_ub
@@ -987,11 +988,11 @@ let clamp t ~min ~max =
          [ "min", T.sexp_of_t min; "max", T.sexp_of_t max ])
 ;;
 
-external ( + ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%addfloat32"
-external ( - ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%subfloat32"
-external ( * ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%mulfloat32"
-external ( / ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%divfloat32"
-external ( ~- ) : local_ t -> (t[@local_opt]) @@ portable = "%negfloat32"
+external ( + ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%addfloat32"
+external ( - ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%subfloat32"
+external ( * ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%mulfloat32"
+external ( / ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%divfloat32"
+external ( ~- ) : t @ local -> (t[@local_opt]) @@ portable = "%negfloat32"
 
 let ( % ) x y =
   if y < 0.s
@@ -1100,32 +1101,32 @@ include%template Pretty_printer.Register [@modality portable] (struct
   end)
 
 module O = struct
-  external ( + ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%addfloat32"
-  external ( - ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%subfloat32"
-  external ( * ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%mulfloat32"
-  external ( / ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%divfloat32"
-  external ( ~- ) : local_ t -> (t[@local_opt]) @@ portable = "%negfloat32"
+  external ( + ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%addfloat32"
+  external ( - ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%subfloat32"
+  external ( * ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%mulfloat32"
+  external ( / ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%divfloat32"
+  external ( ~- ) : t @ local -> (t[@local_opt]) @@ portable = "%negfloat32"
 
   let ( % ) = ( % )
   let ( ** ) = ( ** )
 
   include Util.Float32_replace_polymorphic_compare
 
-  external abs : local_ t -> (t[@local_opt]) @@ portable = "%absfloat32"
-  external neg : local_ t -> (t[@local_opt]) @@ portable = "%negfloat32"
+  external abs : t @ local -> (t[@local_opt]) @@ portable = "%absfloat32"
+  external neg : t @ local -> (t[@local_opt]) @@ portable = "%negfloat32"
 
   let zero = zero
 
   external of_int : int -> (t[@local_opt]) @@ portable = "%float32ofint"
-  external of_float : local_ float -> (t[@local_opt]) @@ portable = "%float32offloat"
+  external of_float : float @ local -> (t[@local_opt]) @@ portable = "%float32offloat"
 end
 
 module O_dot = struct
-  external ( +. ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%addfloat32"
-  external ( -. ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%subfloat32"
-  external ( *. ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%mulfloat32"
-  external ( /. ) : local_ t -> local_ t -> (t[@local_opt]) @@ portable = "%divfloat32"
-  external ( ~-. ) : local_ t -> (t[@local_opt]) @@ portable = "%negfloat32"
+  external ( +. ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%addfloat32"
+  external ( -. ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%subfloat32"
+  external ( *. ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%mulfloat32"
+  external ( /. ) : t @ local -> t @ local -> (t[@local_opt]) @@ portable = "%divfloat32"
+  external ( ~-. ) : t @ local -> (t[@local_opt]) @@ portable = "%negfloat32"
 
   let ( %. ) = ( % )
   let ( **. ) = ( ** )

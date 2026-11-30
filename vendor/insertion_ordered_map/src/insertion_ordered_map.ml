@@ -262,7 +262,8 @@ let of_alist_exn comparator_s alist =
 let of_map map = of_alist_exn (Map.comparator_s map) (Map.to_alist map)
 
 module%template.portable
-  [@modality p] [@mode m = (local, global)] Make_common (Key : sig
+  [@modality p] [@mode m = (local, global)]
+  Make_common (Key : sig
     type t [@@deriving (compare [@mode.explicit m]), sexp_of]
 
     include Comparable.S_plain [@modality p] with type t := t
@@ -319,7 +320,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Provide_of_sexp (Key : sig
+  [@modality p]
+  Provide_of_sexp (Key : sig
     type t [@@deriving of_sexp]
 
     include Comparator.S [@modality p] with type t := t
@@ -364,7 +366,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] [@mode m = (local, global)] Make_plain (Key : sig
+  [@modality p] [@mode m = (local, global)]
+  Make_plain (Key : sig
     type t [@@deriving (compare [@mode.explicit m]), sexp_of]
 
     include Comparator.S [@modality p] with type t := t
@@ -377,7 +380,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] [@mode m = (local, global)] Make (Key : sig
+  [@modality p] [@mode m = (local, global)]
+  Make (Key : sig
     type t [@@deriving (compare [@mode.explicit m]), sexp]
 
     include Comparator.S [@modality p] with type t := t
@@ -392,7 +396,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] [@mode m = (local, global)] Make_binable (Key : sig
+  [@modality p] [@mode m = (local, global)]
+  Make_binable (Key : sig
     type t [@@deriving bin_io, (compare [@mode.explicit m]), sexp]
 
     include Comparator.S [@modality p] with type t := t

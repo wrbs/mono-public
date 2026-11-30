@@ -6,7 +6,55 @@ module Style = struct
   let border_bottom =
     {%css|
       /* We use inset borders so that the height of Tabs is exactly the same as Buttons. */
-      box-shadow: inset 0 -1px 0 0 %{Colors.Border.default#Css_gen.Color};
+      box-shadow: inset 0 -1px 0 0 %{Colors.Css_values.Border.default};
+    |}
+  ;;
+
+  let container size =
+    let height =
+      match size with
+      | `Xs | `Sm -> `Px 1
+      | `Md | `Lg -> `Px 2
+    in
+    (* Tuned by eye: slower animation at large sizes, faster at small sizes. Trying to
+       achieve something feeling like "constant speed" at all sizes. *)
+    let duration : Css_values.Transition_duration.t =
+      match size with
+      | `Xs -> `Milliseconds 70.
+      | `Sm -> `Milliseconds 85.
+      | `Md -> `Milliseconds 100.
+      | `Lg -> `Milliseconds 120.
+    in
+    (* The [&::after] pseudo-element is the keyline: a single indicator under the active
+       tab, positioned/animated via CSS anchor positioning. *)
+    {%css|
+      /* Positions the keyline relative to this container. */
+      position: relative;
+      /* Scopes the keyline's anchor name to this Tabs instance, so that multiple Tabs on
+         the same page don't interfere with each other. */
+      anchor-scope: --skyline-tabs-active-tab;
+
+      &::after {
+        content: "";
+        position: absolute;
+        position-anchor: --skyline-tabs-active-tab;
+        left: anchor(left);
+        right: anchor(right);
+        bottom: 0;
+        height: #{height#Css_gen.Length};
+        background: %{Colors.Css_values.Border.primary};
+        pointer-events: none;
+
+        @media not (prefers-reduced-motion: reduce) {
+          transition-property: left, right;
+          transition-duration: #{duration#Css_values.Transition_duration};
+          transition-timing-function: ease-in-out;
+        }
+
+        @supports not (anchor-name: --a) {
+          display: none;
+        }
+      }
     |}
   ;;
 
@@ -17,8 +65,15 @@ module Style = struct
       | `Md | `Lg -> `Px (-2)
     in
     {%css|
-      box-shadow: inset 0 %{height#Css_gen.Length} 0 0
-        %{Colors.Border.primary#Css_gen.Color};
+      /* The active tab anchors the sliding keyline element below. */
+      anchor-name: --skyline-tabs-active-tab;
+
+      /* Fallback for browsers without CSS anchor positioning: draw the keyline directly
+         on the active tab (no slide animation). */
+      @supports not (anchor-name: --a) {
+        box-shadow: inset 0 #{height#Css_gen.Length} 0 0
+          %{Colors.Css_values.Border.primary};
+      }
     |}
   ;;
 end
@@ -48,19 +103,22 @@ module Item = struct
     in
     {%html|
       <div
+        role="presentation"
         ?{selected_attr}
-        style="
+        css="
           /* prevent inline elements from inheriting line height and being too tall */
           line-height: 0;
         "
       >
         <Button.view
-          ~type_attr:%{Submit}
-          style="
+          ~type_attr:%{Button}
+          css="
             /* We apply border-radius: 0 to opt out of the default rounded corners for
                hover/active/focus states. */
             border-radius: 0;
           "
+          role="tab"
+          %{Vdom.Attr.create "aria-selected" (Bool.to_string is_selected)}
           *{attrs}
           ?test_selector
           ~disabled:%{is_disabled}
@@ -68,7 +126,9 @@ module Item = struct
           ~variant:%{Ghost}
           ~size
           ~on_click
-          >*{children}</>
+        >
+          *{children}
+        </>
       </div>
     |}
   ;;
@@ -78,7 +138,7 @@ let view
   ?test_selectors
   ?(attrs = [])
   ?(item_attrs = Fn.const [])
-  ?(size = `Md)
+  ?(size = `Sm)
   ?(is_disabled = Fn.const false)
   items
   ~equal
@@ -98,14 +158,17 @@ let view
       let on_click = set_value item in
       let item_label = label item in
       {%html|
-        <Item.view ?test_selector ~attrs ~size ~is_selected ~is_disabled ~on_click
-          >%{item_label}</>
+        <Item.view ?test_selector ~attrs ~size ~is_selected ~is_disabled ~on_click>
+          %{item_label}
+        </>
       |})
   in
   {%html|
     <div
-      *{Classes.[flex]}
+      role="tablist"
+      *{Classes.[ flex ]}
       %{Style.border_bottom}
+      %{Style.container size}
       *{attrs}
       %{Classes.data_skyline_component "tabs"}
     >

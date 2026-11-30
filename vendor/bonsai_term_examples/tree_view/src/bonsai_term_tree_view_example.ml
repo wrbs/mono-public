@@ -58,7 +58,7 @@ let app ~dimensions:_ ~paths (local_ _graph) =
     let%arr paths_in_tree in
     paths_in_tree |> Tree.to_tree_view |> Tree_view.render ~layout_attrs:[ Attr.fg grey ]
   in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -82,5 +82,5 @@ e.g. [./main.exe <(find ../ -type f)]
           Bonsai.Expert.Var.update paths_var ~f:(fun paths -> line :: paths))
         |> Deferred.ok)
     in
-    Bonsai_term.start (app ~paths:(Bonsai.Expert.Var.value paths_var))
+    Bonsai_term_devtools_kernel.start (app ~paths:(Bonsai.Expert.Var.value paths_var))
 ;;

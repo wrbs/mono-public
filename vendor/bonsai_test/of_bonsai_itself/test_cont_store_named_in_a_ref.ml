@@ -13,14 +13,14 @@ let%expect_test "store named in a ref" =
     | false ->
       let a, _ = Bonsai.state 5 graph in
       name_ref := Some a;
-      let%map a
+      let%arr a
       and branch = Bonsai_proc.Var.value branch in
       sprintf "%d %b" a branch
     | true ->
       (Bonsai_proc.lazy_ [@alert "-deprecated"])
         (lazy
           (fun _graph ->
-            let%map a = Option.value_exn !name_ref
+            let%arr a = Option.value_exn !name_ref
             and branch = Bonsai_proc.Var.value branch in
             sprintf "%d %b" a branch))
         graph

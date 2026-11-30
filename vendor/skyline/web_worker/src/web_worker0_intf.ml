@@ -38,7 +38,8 @@ module type S = sig
     val create_message_event_handler
       :  (from_worker_t -> unit)
       -> ( t Js_of_ocaml.Js.t
-           , from_worker_message #Js_of_ocaml.Worker.messageEvent Js_of_ocaml.Js.t )
+           , (t, from_worker_message) Js_of_ocaml.Dom_html.messageEvent Js_of_ocaml.Js.t
+           )
            Js_of_ocaml.Dom.event_listener
   end
 end

@@ -1,5 +1,5 @@
 (* Represents the contents of a module which implements Diffable.Diff.S_plain *)
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 module Functions : sig

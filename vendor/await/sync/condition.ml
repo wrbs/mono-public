@@ -4,13 +4,15 @@ include Condition_intf
 
 module Make (Lock : Arg) = struct
   module Wait = struct
-    type 'k t =
+    type 'k inner =
       { lock : 'k Lock.t
       ; mutable lock_is_held : bool
       ; await : Await.t
       }
 
-    let%template[@inline] release_temporarily cw k ~f =
+    type 'k t = 'k inner aliased
+
+    let%template[@inline] release_temporarily { aliased = cw } k ~f =
       (let { lock; await; _ } = cw in
        Lock.unsafe_release lock;
        cw.lock_is_held <- false;
@@ -24,23 +26,26 @@ module Make (Lock : Arg) = struct
          (* We only set this to true here once we know we haven't been terminated, and
             hence can return the lock back to the user *)
          cw.lock_is_held <- true;
-         #(res, k)))
+         #(res, Capsule.Key.globalize_unique k)))
       [@exclave_if_local l ~reasons:[ May_return_local ]]
     [@@mode l = (global, local)]
     ;;
   end
 
-  let lock_is_held { Wait.lock_is_held; _ } = lock_is_held
+  let lock_is_held { aliased = { Wait.lock_is_held; _ } } = lock_is_held
 
   let%template[@inline] with_wait await lock (key : _ Capsule.Key.t) f =
     f
-      { Wait.lock
-      ; await
-      ; lock_is_held =
-          (* We know the lock is held; we take the key as an argument to prove it *)
-          true
+      { aliased =
+          { Wait.lock
+          ; await
+          ; lock_is_held =
+              (* We know the lock is held; we take the key as an argument to prove it *)
+              true
+          }
       }
-      key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
+      (Capsule.Key.globalize_unique key)
+    [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   [@@mode l = (global, local)]
   ;;
 
@@ -48,11 +53,11 @@ module Make (Lock : Arg) = struct
 
   let create ?padded () = Awaitable.make ?padded true
 
-  let[@inline] wait cw t k =
+  let[@inline] wait { aliased = cw } t k =
     let { Wait.lock; await; _ } = cw in
     let trigger = Trigger.create () in
     let awaiter =
-      (Awaitable.Awaiter.(create_and_add [@mode local]) t)
+      ((Awaitable.Awaiter.create_and_add [@mode local]) t)
         (Trigger.source trigger)
         ~until_phys_unequal_to:false
     in
@@ -78,7 +83,7 @@ module Make (Lock : Arg) = struct
          | (_ : Nothing.t) -> .)
       | () ->
         cw.lock_is_held <- true;
-        k)
+        Capsule.Key.globalize_unique k)
   ;;
 
   let signal = Awaitable.signal

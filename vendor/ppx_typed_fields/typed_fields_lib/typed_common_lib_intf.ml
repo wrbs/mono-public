@@ -59,7 +59,7 @@ module type %{this n "S"} = sig @@ portable
     [@@deriving compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : (%{each n "'t%i,"} 'a) field @ m -> t @ m
     [@@mode m = (local, global)]
@@ -77,7 +77,7 @@ module type %{this n "S"} = sig @@ portable
     [@@deriving compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -125,7 +125,7 @@ module type S = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : 'a field @ m -> t @ m [@@mode m = (local, global)]
   end
@@ -142,7 +142,7 @@ module type S = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -184,7 +184,7 @@ module type S1 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : ('t1, 'a) field @ m -> t @ m [@@mode m = (local, global)]
   end
@@ -202,7 +202,7 @@ module type S1 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -246,7 +246,7 @@ module type S2 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : ('t1, 't2, 'a) field @ m -> t @ m [@@mode m = (local, global)]
   end
@@ -264,7 +264,7 @@ module type S2 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -310,7 +310,7 @@ module type S3 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : ('t1, 't2, 't3, 'a) field @ m -> t @ m
     [@@mode m = (local, global)]
@@ -329,7 +329,7 @@ module type S3 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -377,7 +377,7 @@ module type S4 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : ('t1, 't2, 't3, 't4, 'a) field @ m -> t @ m
     [@@mode m = (local, global)]
@@ -399,7 +399,7 @@ module type S4 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 
@@ -457,7 +457,7 @@ module type S5 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val%template pack : ('t1, 't2, 't3, 't4, 't5, 'a) field @ m -> t @ m
     [@@mode m = (local, global)]
@@ -479,7 +479,7 @@ module type S5 = sig @@ portable
       compare ~localize, enumerate, equal ~localize, globalize, hash, sexp ~stackify]
     [@@unboxed]
 
-    include Comparator.S with type t := t
+    include Comparator.S [@modality portable] with type t := t
 
     val of_packed : Packed.t -> t
 

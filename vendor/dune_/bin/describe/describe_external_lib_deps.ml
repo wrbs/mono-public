@@ -43,7 +43,7 @@ module Item = struct
     ; internal_deps : lib_dep list
     ; names : string list
     ; package : Package.t option
-    ; extensions : string list
+    ; extensions : Filename.Extension.t list
     }
 
   let to_dyn { kind; dir; external_deps; internal_deps; names; package; extensions } =
@@ -51,7 +51,7 @@ module Item = struct
     let record =
       record
         [ "names", (list string) names
-        ; "extensions", (list string) extensions
+        ; "extensions", (list Filename.Extension.to_dyn) extensions
         ; "package", option Package.Name.to_dyn (Option.map ~f:Package.name package)
         ; "source_dir", String (Path.Source.to_string dir)
         ; "external_deps", list lib_dep_to_dyn external_deps
@@ -97,7 +97,7 @@ let resolve_lib_deps db lib_deps =
   let open Memo.O in
   Memo.parallel_map lib_deps ~f:(fun (lib : Lib_dep.t) ->
     match lib with
-    | Direct (_, name) | Re_export (_, name) ->
+    | Direct (_, name) | Re_export (_, name) | Instantiate { lib = name; _ } ->
       let+ v = resolve_lib db name Kind.Required in
       [ v ]
     | Select select ->
@@ -152,7 +152,7 @@ let libs db (context : Context.t) =
           dir
           exes.buildable.libraries
           exes.buildable.preprocess
-          (List.map (Nonempty_list.to_list exes.names) ~f:snd)
+          (Nonempty_list.to_list_map exes.names ~f:snd)
           exes.package
           Item.Kind.Executables
           (exes_extensions ocaml.lib_config exes.modes)
@@ -175,7 +175,7 @@ let libs db (context : Context.t) =
           dir
           tests.exes.buildable.libraries
           tests.exes.buildable.preprocess
-          (List.map (Nonempty_list.to_list tests.exes.names) ~f:snd)
+          (Nonempty_list.to_list_map tests.exes.names ~f:snd)
           (if Option.is_none tests.package then tests.exes.package else tests.package)
           Item.Kind.Tests
           (exes_extensions ocaml.lib_config tests.exes.modes)
@@ -201,11 +201,11 @@ let to_dyn context_name external_resolved_libs =
 
 let term =
   let+ builder = Common.Builder.term
-  and+ context_name = Common.context_arg ~doc:"Build context to use."
+  and+ context_name = Common.context_arg ~doc:(Some "Build context to use.")
   and+ _ = Describe_lang_compat.arg
   and+ format = Describe_format.arg in
   let common, config = Common.init builder in
-  Scheduler.go_with_rpc_server ~common ~config
+  Scheduler_setup.go_with_rpc_server ~common ~config
   @@ fun () ->
   let open Fiber.O in
   let* setup = Import.Main.setup () in

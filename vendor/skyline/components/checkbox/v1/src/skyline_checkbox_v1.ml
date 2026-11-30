@@ -36,7 +36,7 @@ module Style = struct
 end
 
 let on_enter effect =
-  Vdom.Attr.on_keydown (fun event ->
+  Vdom.Attr.on_keydown_js_of_ocaml (fun event ->
     match Js_of_ocaml.Dom_html.Keyboard_code.of_event event with
     | Enter -> effect
     | _ -> Effect.Ignore)

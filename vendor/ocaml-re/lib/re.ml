@@ -1,3 +1,7 @@
+module Private = struct
+  module Fmt = Fmt
+  module Cset = Cset
+end
 include Core
 include Replace
 module View = View

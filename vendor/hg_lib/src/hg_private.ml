@@ -63,7 +63,7 @@ module Changeset_info = struct
       ; "{author|emailuser}"
       ; "{date|hgdate}"
       ; "{tags}"
-      ; (if include_files then {|{join(files, '\000')}|} else "")
+      ; (if include_files then {|{join(files, '\0')}|} else "")
       ; "{desc|tabindent}"
       ; ""
       ]

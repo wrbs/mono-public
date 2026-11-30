@@ -8,7 +8,7 @@ open! Base
    are done atomically, since the memory model does not allow mixing atomic and nonatomic
    operations on a single memory location *)
 module Impl : sig
-  type (!'a : value_or_null) t : value mod contended portable
+  type (!'a : value_or_null) t : value mod contended portable unyielding
 
   val create : ('a : value_or_null). len:int -> 'a @ contended portable -> 'a t
 
@@ -60,7 +60,7 @@ module Impl : sig
   val unsafe_lor : int t @ local -> int -> int -> unit [@@zero_alloc]
   val unsafe_lxor : int t @ local -> int -> int -> unit [@@zero_alloc]
 end = struct
-  type ('a : value_or_null) t : value mod contended portable =
+  type ('a : value_or_null) t : value mod contended portable unyielding =
     { arr : 'a portended Uniform_array.t }
   [@@unboxed] [@@unsafe_allow_any_mode_crossing]
 

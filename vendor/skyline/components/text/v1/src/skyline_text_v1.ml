@@ -224,7 +224,9 @@ let link_with_effect'
   let style =
     style_impl ?font ?style ?size ~decoration ?align ~intent ~secondary:false `Span
   in
-  let attrs = Vdom.Attr.style style :: Vdom.Attr.on_click (fun _ -> on_click) :: attrs in
+  let attrs =
+    Vdom.Attr.style style :: Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click) :: attrs
+  in
   Vdom.Node.a ~attrs children
 ;;
 

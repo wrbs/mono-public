@@ -21,8 +21,6 @@
 open Js
 open! Import
 
-external html_escape : js_string t -> js_string t = "caml_js_html_escape"
-
 external html_entities : js_string t -> js_string t opt = "caml_js_html_entities"
 
 let decode_html_entities s =
@@ -697,19 +695,6 @@ end
 
 and mousewheelEvent = wheelEvent
 
-and mouseScrollEvent = object
-  (* Deprecated *)
-  inherit mouseEvent
-
-  method detail : int readonly_prop
-
-  method axis : int optdef readonly_prop
-
-  method _HORIZONTAL_AXIS : int optdef readonly_prop
-
-  method _VERTICAL_AXIS : int optdef readonly_prop
-end
-
 and touchEvent = object
   inherit event
 
@@ -927,11 +912,17 @@ and pointerEvent = object
 
   method twist : int readonly_prop
 
+  method altitudeAngle : number_t readonly_prop
+
+  method azimuthAngle : number_t readonly_prop
+
   method pointerType : js_string t readonly_prop
 
   method isPrimary : bool t readonly_prop
 
   method getCoalescedEvents : pointerEvent t js_array t meth
+
+  method getPredictedEvents : pointerEvent t js_array t meth
 end
 
 and storageEvent = object
@@ -994,16 +985,18 @@ and mediaEvent = object
   inherit event
 end
 
-and messageEvent = object
-  inherit event
+and ['target, 'data] messageEvent = object
+  inherit ['target] Dom.event
 
-  method data : Unsafe.any opt readonly_prop
+  method data : 'data readonly_prop
 
   method origin : js_string t readonly_prop
 
   method lastEventId : js_string t readonly_prop
 
   method source : Unsafe.any opt readonly_prop
+
+  method ports : Unsafe.any js_array t readonly_prop
 end
 
 and staticRange = object
@@ -1423,6 +1416,12 @@ and element = object
 
   method blur : unit meth
 
+  method setPointerCapture : int -> unit meth
+
+  method releasePointerCapture : int -> unit meth
+
+  method hasPointerCapture : int -> bool t meth
+
   method requestFullscreen : unit Promise.t meth
 
   method requestPointerLock : unit Promise.t meth
@@ -1520,8 +1519,6 @@ module Event = struct
   let mousewheel = Dom.Event.make "mousewheel"
 
   let wheel = Dom.Event.make "wheel"
-
-  let _DOMMouseScroll = Dom.Event.make "DOMMouseScroll"
 
   let touchstart = Dom.Event.make "touchstart"
 
@@ -3303,6 +3300,8 @@ class type document = object
 
   method images : imageElement collection t readonly_prop
 
+  method fonts : FontFace.fontFaceSet t readonly_prop
+
   method applets : element collection t readonly_prop
 
   method links : element collection t readonly_prop
@@ -3767,41 +3766,11 @@ let createElement (doc : document t) name = doc##createElement (Js.string name)
 
 let unsafeCreateElement doc name = Js.Unsafe.coerce (createElement doc name)
 
-let createElementSyntax = ref `Unknown
-
-let rec unsafeCreateElementEx ?_type ?name doc elt =
-  if Poly.(_type = None) && Poly.(name = None)
-  then Js.Unsafe.coerce (createElement doc elt)
-  else
-    match !createElementSyntax with
-    | `Standard ->
-        let res = Js.Unsafe.coerce (createElement doc elt) in
-        opt_iter _type (fun t -> res##._type := t);
-        opt_iter name (fun n -> res##.name := n);
-        res
-    | `Extended ->
-        let a = new%js Js.array_empty in
-        ignore (a##push_2 (Js.string "<") (Js.string elt));
-        opt_iter _type (fun t ->
-            ignore (a##push_3 (Js.string " type=\"") (html_escape t) (Js.string "\"")));
-        opt_iter name (fun n ->
-            ignore (a##push_3 (Js.string " name=\"") (html_escape n) (Js.string "\"")));
-        ignore (a##push (Js.string ">"));
-        Js.Unsafe.coerce (doc##createElement (a##join (Js.string "")))
-    | `Unknown ->
-        createElementSyntax :=
-          if
-            try
-              let el : inputElement Js.t =
-                Js.Unsafe.coerce
-                  (document##createElement (Js.string "<input name=\"x\">"))
-              in
-              Js.equals el##.tagName##toLowerCase (Js.string "input")
-              && Js.equals el##.name (Js.string "x")
-            with _ -> false
-          then `Extended
-          else `Standard;
-        unsafeCreateElementEx ?_type ?name doc elt
+let unsafeCreateElementEx ?_type ?name doc elt =
+  let res = Js.Unsafe.coerce (createElement doc elt) in
+  opt_iter _type (fun t -> res##._type := t);
+  opt_iter name (fun n -> res##.name := n);
+  res
 
 let createHtml doc : htmlElement t = unsafeCreateElement doc "html"
 
@@ -4145,8 +4114,6 @@ module CoerceTo = struct
   let keyboardEvent ev = unsafeCoerceEvent Js.Unsafe.global##._KeyboardEvent ev
 
   let wheelEvent ev = unsafeCoerceEvent Js.Unsafe.global##._WheelEvent ev
-
-  let mouseScrollEvent ev = unsafeCoerceEvent Js.Unsafe.global##._MouseScrollEvent ev
 
   let popStateEvent ev = unsafeCoerceEvent Js.Unsafe.global##._PopStateEvent ev
 
@@ -4515,6 +4482,139 @@ module Keyboard_code = struct
     | "Pause" -> Pause
     | _ -> Unidentified
 
+  let try_key location v =
+    match Js.to_string v with
+    | "a" | "A" -> KeyA
+    | "b" | "B" -> KeyB
+    | "c" | "C" -> KeyC
+    | "d" | "D" -> KeyD
+    | "e" | "E" -> KeyE
+    | "f" | "F" -> KeyF
+    | "g" | "G" -> KeyG
+    | "h" | "H" -> KeyH
+    | "i" | "I" -> KeyI
+    | "j" | "J" -> KeyJ
+    | "k" | "K" -> KeyK
+    | "l" | "L" -> KeyL
+    | "m" | "M" -> KeyM
+    | "n" | "N" -> KeyN
+    | "o" | "O" -> KeyO
+    | "p" | "P" -> KeyP
+    | "q" | "Q" -> KeyQ
+    | "r" | "R" -> KeyR
+    | "s" | "S" -> KeyS
+    | "t" | "T" -> KeyT
+    | "u" | "U" -> KeyU
+    | "v" | "V" -> KeyV
+    | "w" | "W" -> KeyW
+    | "x" | "X" -> KeyX
+    | "y" | "Y" -> KeyY
+    | "z" | "Z" -> KeyZ
+    | "0" -> Digit0
+    | "1" -> Digit1
+    | "2" -> Digit2
+    | "3" -> Digit3
+    | "4" -> Digit4
+    | "5" -> Digit5
+    | "6" -> Digit6
+    | "7" -> Digit7
+    | "8" -> Digit8
+    | "9" -> Digit9
+    | "-" -> Minus
+    | "=" -> Equal
+    (* Whitespace *)
+    | "Tab" -> Tab
+    | "Enter" -> (
+        match location with
+        | `Numpad -> NumpadEnter
+        | _ -> Enter)
+    | " " -> Space
+    (* Editing *)
+    | "Escape" -> Escape
+    | "Backspace" -> Backspace
+    | "Insert" -> Insert
+    | "Delete" -> Delete
+    | "CapsLock" -> CapsLock
+    (* Misc Printable *)
+    | "[" -> BracketLeft
+    | "]" -> BracketRight
+    | ";" -> Semicolon
+    | "\"" -> Quote
+    | "`" -> Backquote
+    | "\\" -> Backslash
+    | "," -> Comma
+    | "." -> Period
+    | "/" -> Slash
+    (* Function keys *)
+    | "F1" -> F1
+    | "F2" -> F2
+    | "F3" -> F3
+    | "F4" -> F4
+    | "F5" -> F5
+    | "F6" -> F6
+    | "F7" -> F7
+    | "F8" -> F8
+    | "F9" -> F9
+    | "F10" -> F10
+    | "F11" -> F11
+    | "F12" -> F12
+    (* Numpad keys *)
+    | "NumLock" -> NumLock
+    (* Modifier keys *)
+    | "Control" -> (
+        match location with
+        | `Left -> ControlLeft
+        | `Right | _ -> ControlRight)
+    | "Meta" -> (
+        match location with
+        | `Left -> MetaLeft
+        | `Right | _ -> MetaRight)
+    | "Shift" -> (
+        match location with
+        | `Left -> ShiftLeft
+        | `Right | _ -> ShiftRight)
+    | "Alt" -> (
+        match location with
+        | `Left -> AltLeft
+        | `Right | _ -> AltRight)
+    (* Arrow keys *)
+    | "ArrowLeft" -> ArrowLeft
+    | "ArrowRight" -> ArrowRight
+    | "ArrowUp" -> ArrowUp
+    | "ArrowDown" -> ArrowDown
+    (* Navigation *)
+    | "PageUp" -> PageUp
+    | "PageDown" -> PageDown
+    | "Home" -> Home
+    | "End" -> End
+    (* Sound *)
+    | "AudioVolumeMute" -> VolumeMute
+    | "AudioVolumeDown" -> VolumeDown
+    | "AudioVolumeUp" -> VolumeUp
+    (* Media *)
+    | "MediaTrackPrevious" -> MediaTrackPrevious
+    | "MediaTrackNext" -> MediaTrackNext
+    | "MediaPlayPause" -> MediaPlayPause
+    | "MediaStop" -> MediaStop
+    (* Browser special *)
+    | "ContextMenu" -> ContextMenu
+    | "BrowserSearch" -> BrowserSearch
+    | "BrowserHome" -> BrowserHome
+    | "BrowserFavorites" -> BrowserFavorites
+    | "BrowserRefresh" -> BrowserRefresh
+    | "BrowserStop" -> BrowserStop
+    | "BrowserForward" -> BrowserForward
+    | "BrowserBack" -> BrowserBack
+    (* Misc *)
+    | "OSLeft" -> OSLeft
+    | "OSRight" -> OSRight
+    | "ScrollLock" -> ScrollLock
+    | "PrintScreen" -> PrintScreen
+    | "IntlBackslash" -> IntlBackslash
+    | "IntlYen" -> IntlYen
+    | "Pause" -> Pause
+    | _ -> Unidentified
+
   let try_key_code_left = function
     | 16 -> ShiftLeft
     | 17 -> ControlLeft
@@ -4653,19 +4753,33 @@ module Keyboard_code = struct
 
   let get_key_code evt = evt##.keyCode
 
-  let try_key_location evt =
-    match evt##.location with
-    | 1 -> run_next (get_key_code evt) try_key_code_left
-    | 2 -> run_next (get_key_code evt) try_key_code_right
-    | 3 -> run_next (get_key_code evt) try_key_code_numpad
-    | _ -> fun v -> v
+  let try_key_location location evt =
+    match location with
+    | `Left -> run_next (get_key_code evt) try_key_code_left
+    | `Right -> run_next (get_key_code evt) try_key_code_right
+    | `Numpad -> run_next (get_key_code evt) try_key_code_numpad
+    | `Other -> fun x -> x
 
   let ( |> ) x f = f x
 
+  (* On the event, we have access to both `key` and `code` which are strings representing
+     which key was pressed.  `key` is for the "intended" key; that is to say, it takes
+     into account keyboard locale and software defined keyboard remappings (like QWERTY ->
+     Dvorak).  `code` is for the physical key that was pressed.  We almost always want to
+     use `key` over `code`. *)
   let of_event evt =
+    (* https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/location *)
+    let location =
+      match evt##.location with
+      | 1 -> `Left
+      | 2 -> `Right
+      | 3 -> `Numpad
+      | _ -> `Other
+    in
     Unidentified
+    |> try_next evt##.key (try_key location)
     |> try_next evt##.code try_code
-    |> try_key_location evt
+    |> try_key_location location evt
     |> run_next (get_key_code evt) try_key_code_normal
 
   let of_key_code = try_key_code_normal
@@ -4885,9 +4999,8 @@ let opt_tagged e = Opt.case e (fun () -> None) (fun e -> Some (tagged e))
 type taggedEvent =
   | MouseEvent of mouseEvent t
   | KeyboardEvent of keyboardEvent t
-  | MessageEvent of messageEvent t
+  | MessageEvent of (Unsafe.top, Unsafe.any opt) messageEvent t
   | MousewheelEvent of mousewheelEvent t
-  | MouseScrollEvent of mouseScrollEvent t
   | PopStateEvent of popStateEvent t
   | OtherEvent of event t
 
@@ -4902,17 +5015,13 @@ let taggedEvent (ev : #event Js.t) =
             (CoerceTo.wheelEvent ev)
             (fun () ->
               Js.Opt.case
-                (CoerceTo.mouseScrollEvent ev)
+                (CoerceTo.popStateEvent ev)
                 (fun () ->
                   Js.Opt.case
-                    (CoerceTo.popStateEvent ev)
-                    (fun () ->
-                      Js.Opt.case
-                        (CoerceTo.messageEvent ev)
-                        (fun () -> OtherEvent (ev :> event t))
-                        (fun ev -> MessageEvent ev))
-                    (fun ev -> PopStateEvent ev))
-                (fun ev -> MouseScrollEvent ev))
+                    (CoerceTo.messageEvent ev)
+                    (fun () -> OtherEvent (ev :> event t))
+                    (fun ev -> MessageEvent ev))
+                (fun ev -> PopStateEvent ev))
             (fun ev -> MousewheelEvent ev))
         (fun ev -> KeyboardEvent ev))
     (fun ev -> MouseEvent ev)
@@ -4921,10 +5030,7 @@ let opt_taggedEvent ev = Opt.case ev (fun () -> None) (fun ev -> Some (taggedEve
 
 let stopPropagation ev =
   let e = Js.Unsafe.coerce ev in
-  Optdef.case
-    e##.stopPropagation
-    (fun () -> e##.cancelBubble := Js._true)
-    (fun _ -> e##_stopPropagation)
+  e##_stopPropagation
 
 module DomStringMap = struct
   let get (m : domStringMap t) (k : js_string t) : js_string t optdef = Js.Unsafe.get m k
@@ -5042,18 +5148,10 @@ let makeOptionalEffectTiming
 let _requestAnimationFrame : (unit -> unit) Js.callback -> unit =
   Js.Unsafe.pure_expr (fun _ ->
       let w = Js.Unsafe.coerce window in
-      let l =
-        [ w##.requestAnimationFrame
-        ; w##.mozRequestAnimationFrame
-        ; w##.webkitRequestAnimationFrame
-        ; w##.oRequestAnimationFrame
-        ; w##.msRequestAnimationFrame
-        ]
-      in
-      try
-        let req = List.find (fun c -> Js.Optdef.test c) l in
-        fun callback -> Js.Unsafe.fun_call req [| Js.Unsafe.inject callback |]
-      with Not_found ->
+      let req = w##.requestAnimationFrame in
+      if Js.Optdef.test req
+      then fun callback -> Js.Unsafe.fun_call req [| Js.Unsafe.inject callback |]
+      else
         let now () = Js.to_float (new%js Js.date_now)##getTime in
         let last = ref (now ()) in
         fun callback ->

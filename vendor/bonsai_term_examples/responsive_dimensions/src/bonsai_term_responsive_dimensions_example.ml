@@ -21,7 +21,7 @@ let app ~dimensions (local_ _graph) =
     in
     View.center image ~within:{ width; height }
   in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -30,5 +30,5 @@ let command =
     ~summary:{|Capy dimensions!|}
     [%map_open.Command
       let () = return () in
-      fun () -> Bonsai_term.start app]
+      fun () -> Bonsai_term_devtools_kernel.start app]
 ;;

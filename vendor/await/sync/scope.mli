@@ -5,6 +5,8 @@
 open Base
 open Await_kernel
 
+[@@@implicit_kind: ('a : value_or_null) * ('b : value_or_null)]
+
 (** [t] represents a scope for structured concurrency.
 
     Scopes are usually created via {!with_} with a local context value which is provided
@@ -32,30 +34,18 @@ val with_
   -> f:(Await.t @ local -> 'a t @ local -> 'b @ once unique) @ local once unyielding
   -> 'b @ once unique
 
-module Global : sig
-  (** Allows creating non-local scopes for performing unstructured concurrency. *)
-
-  (** [create context ~on_exit] creates a new global scope.
-
-      If a task within the scope raises an uncaught exception or the scope is explicitly
-      terminated, the [on_exit] callback will be called with the exception that was raised
-      (if any) and the scope itself. The exception is accessible via {!Scope.failure}, but
-      is passed to [on_exit] to push callers to think about uncaught exceptions. *)
-  val create
-    : ('a : value mod global).
-    'a @ portable
-    -> on_exit:('a t -> (exn * Backtrace.t) or_null -> unit) @ once portable
-    -> 'a t
-
-  (** [create_with_trigger context ~finished] creates a new scope. The trigger [finished]
-      will be signaled after the scope has been terminated and all of the tasks added to
-      it have exited. Note that this will only happen in case a task added to the scope
-      exits with an uncaught exception or the terminator of the scope is explicitly
-      terminated. *)
-  val create_with_trigger
-    : ('a : value mod global).
-    'a @ portable -> finished:Trigger.Source.t -> 'a t
-end
+(** [with_capability capability ctx ~f] is like [with_ capability.await ctx ~f], except
+    that the [f] callback is passed a new version of [capability] with the [await] taken
+    from the inner scope. *)
+val%template with_capability
+  : 'a 'b ('c : k).
+  ('c Capability.t[@kind k]) @ local p
+  -> 'a @ portable
+  -> f:(('c Capability.t[@kind k]) @ local p -> 'a t @ local -> 'b @ once unique)
+     @ local once unyielding
+  -> 'b @ once unique
+[@@mode p = (portable, nonportable)]
+[@@kind k = (value_or_null, value_or_null & value_or_null)]
 
 (** [context scope] returns the context value that the scope was created with. *)
 val context : 'a t @ local -> 'a @ contended local portable
@@ -105,3 +95,25 @@ val add : 'a t @ local -> 'a Token.t @ unique
     within the scope or [Null] in case there have been none. This is usually only called
     after the scope is known to have finished. *)
 val failure : 'a t @ local -> (exn * Backtrace.t) or_null
+
+module Expert : sig
+  [@@@implicit_kind: ('a : value_or_null mod global)]
+
+  (** [create_global context ~on_exit] creates a new global scope.
+
+      If a task within the scope raises an uncaught exception or the scope is explicitly
+      terminated, the [on_exit] callback will be called with the exception that was raised
+      (if any) and the scope itself. The exception is accessible via {!Scope.failure}, but
+      is passed to [on_exit] to push callers to think about uncaught exceptions. *)
+  val create_global
+    :  'a @ portable
+    -> on_exit:('a t -> (exn * Backtrace.t) or_null -> unit) @ global once portable
+    -> 'a t
+
+  (** [create_global_with_trigger context ~finished] creates a new scope. The trigger
+      [finished] will be signaled after the scope has been terminated and all of the tasks
+      added to it have exited. Note that this will only happen in case a task added to the
+      scope exits with an uncaught exception or the terminator of the scope is explicitly
+      terminated. *)
+  val create_global_with_trigger : 'a @ portable -> finished:Trigger.Source.t -> 'a t
+end

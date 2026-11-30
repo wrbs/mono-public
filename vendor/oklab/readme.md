@@ -1,5 +1,4 @@
-Oklab
-=====
+# Oklab
 
 A tiny library for building and manipulating colors in the Oklab color space.
 

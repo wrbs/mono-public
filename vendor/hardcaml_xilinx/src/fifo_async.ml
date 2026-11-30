@@ -70,8 +70,7 @@ let create
         ~showahead
         ()
         ~capacity
-        ~clock:read_clock
-        ~clear
+        ~clocking:{ Clocking.clock = read_clock; clear }
         ~rd:read
         ~wr:write
         ~d

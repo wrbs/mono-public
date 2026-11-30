@@ -13,8 +13,10 @@ module Style = struct
       box-sizing: border-box;
 
       @media not (prefers-reduced-motion: reduce) {
-        transition: background-color 150ms ease-in-out, border-color 150ms
-          ease-in-out, box-shadow 150ms ease-in-out;
+        transition:
+          background-color 150ms ease-in-out,
+          border-color 150ms ease-in-out,
+          box-shadow 150ms ease-in-out;
       }
     |}
   ;;
@@ -41,8 +43,9 @@ module Style = struct
       left: 0;
       aspect-ratio: 1 / 1;
 
-      box-shadow: 0px 2px 4px -2px rgba(0, 0, 0, 0.1), 0px 4px 6px 1px
-        rgba(0, 0, 0, 0.1);
+      box-shadow:
+        0px 2px 4px -2px rgba(0, 0, 0, 0.1),
+        0px 4px 6px 1px rgba(0, 0, 0, 0.1);
 
       @media not (prefers-reduced-motion: reduce) {
         transition: left 150ms ease-in-out;
@@ -54,15 +57,20 @@ module Style = struct
     {%css|
       &:focus,
       &.for-testing--force-focus {
-        box-shadow: 0 0 0 3px %{color#Css_gen.Color};
+        box-shadow: 0 0 0 3px %{color};
         outline: none;
       }
     |}
   ;;
 
+  let untoggled_background =
+    Attr.many
+      [ Classes.bg_secondary; Classes.bg_secondary_hover; Classes.bg_secondary_active ]
+  ;;
+
   let color ~disabled ~filled (intent : Skyline_field_v2.Intent.t) =
     if disabled
-    then Attr.many Classes.[ bg_secondary; text_disabled ]
+    then Attr.many Classes.[ bg_input_disabled; text_disabled ]
     else (
       let bg =
         if filled
@@ -75,7 +83,7 @@ module Style = struct
           | `Danger -> Attr.many Classes.[ bg_danger; bg_danger_hover; bg_danger_active ]
           | `Warning ->
             Attr.many Classes.[ bg_warning; bg_warning_hover; bg_warning_active ])
-        else Attr.many Classes.[ bg_secondary; bg_secondary_hover; bg_secondary_active ]
+        else untoggled_background
       in
       let fg =
         match intent with
@@ -85,7 +93,7 @@ module Style = struct
         | `Warning -> Classes.text_on_filled_warning
       in
       let shadow =
-        let open Colors.Shadow in
+        let open Colors.Css_values.Shadow in
         match intent with
         | `Primary -> focus_shadow primary
         | `Danger -> focus_shadow danger
@@ -96,7 +104,7 @@ module Style = struct
   ;;
 end
 
-let content ?test_selector ?(attrs = []) ~state () =
+let content ?test_selector ?checkbox_test_selector ?(attrs = []) ~state () =
   Skyline_field_v2.Content.make (fun ~size ~intent ~disabled ->
     let checked, on_change = state in
     let filled = checked in
@@ -123,11 +131,18 @@ let content ?test_selector ?(attrs = []) ~state () =
        - the element needs a text baseline so that it lines up well next to text labels *)
     {%html|
       <Skyline_text_v2.view *{attrs} ~size:%{text_size} ?test_selector>
-        <div style="display: flex; height: 1lh; align-items: center">
+        <div
+          css="
+            display: flex;
+            height: 1lh;
+            align-items: center;
+          "
+        >
           <Bonsai_web_checkbox.component
             %{Style.base}
             %{Style.color ~disabled ~filled intent}
             %{cursor_disabled}
+            ?test_selector:%{checkbox_test_selector}
             ~disabled
             ~checked
             ~on_change
@@ -139,8 +154,9 @@ let content ?test_selector ?(attrs = []) ~state () =
               type="checkbox"
               %{if checked then Vdom.Attr.checked else Vdom.Attr.empty}
               %{if disabled then Classes.disabled else Vdom.Attr.empty}
-              on_change=%{fun _event _value -> if disabled then Effect.Ignore else on_change (not checked)}
-              style="display: none"
+              on_change_js_of_ocaml=%{fun _event _value ->
+                if disabled then Effect.Ignore else on_change (not checked)}
+              css="display: none"
             />
             %{content}
           </>

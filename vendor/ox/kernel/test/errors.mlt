@@ -1,0 +1,32 @@
+open! Base
+open! Ox_kernel
+
+let buf () = (Slice.of_array [@kind bits8] [@mode read]) [| U8.of_char '\xFF' |]
+let zero () = U8.of_char '\x00'
+
+(* Write to a read-only pointer. *)
+let () = Ptr.unsafe_set ((Slice.ptr [@mode read]) (buf ())) (zero ())
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is read but is expected to be write or read_write.
+|}]
+
+(* Write to a read-only reference. *)
+let () = Addr.set ((Slice.addr_at [@kind bits8] [@mode read]) (buf ()) #0L) (zero ())
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is read but is expected to be write or read_write.
+|}]
+
+(* Write to a read-only slice. *)
+let () = (Slice.set [@kind bits8]) (buf ()) #0n (zero ())
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is read but is expected to be write or read_write.
+|}]

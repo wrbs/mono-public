@@ -104,7 +104,38 @@ module Segment_spinbutton : sig
     }
   [@@deriving sexp_of]
 
-  val create : Config.t -> local_ Bonsai.graph -> t Bonsai.t
+  val create : Config.t -> Bonsai.graph @ local -> t Bonsai.t
+end
+
+module Fractional_second_precision : sig
+  (** Fractional-second precision for time and datetime inputs. *)
+  type t =
+    | Ms
+    | Us
+    | Ns
+  [@@deriving sexp_of]
+
+  val digits : t -> int
+  val max_value : t -> int
+
+  (** The PageUp/PageDown step, corresponding to one tenth of a second. *)
+  val step : t -> int
+
+  val placeholder : t -> string
+  val aria_label : t -> string
+
+  (** Returns the whole subsecond fraction expressed as a count of the selected unit,
+      truncated to that unit's precision.
+
+      {v
+      Subsecond fraction | [Ms] | [Us]   | [Ns]
+      -------------------+------+--------+----------
+              .123456789 | 123  | 123456 | 123456789
+              .000123000 | 0    | 123    | 123000
+      v}
+
+      The result is an [int], so it does not retain leading zeroes. *)
+  val of_parts : t -> Time_ns.Span.Parts.t -> int
 end
 
 module Content : sig
@@ -118,7 +149,11 @@ module Content : sig
 
   (** A text delimiter rendered between segments (e.g. [":"] or ["-"]). Does not
       participate in focus navigation. *)
-  val delimiter : char:char -> unit -> t
+  val delimiter : ?attrs:Vdom.Attr.t list -> char:char -> unit -> t
+
+  (** Static content rendered alongside segments. It does not participate in focus
+      navigation. *)
+  val static : ?attrs:Vdom.Attr.t list -> Vdom.Node.t list -> t
 end
 
 module Action_element : sig
@@ -148,11 +183,25 @@ end
 val view
   :  ?test_selector:Test_selector.t
   -> ?attrs:Vdom.Attr.t list
+  -> ?content_attrs:Vdom.Attr.t list
   -> ?disabled:bool
   -> ?action_element:Action_element.t
   -> ?hidden_element:Hidden_element.t
   -> Content.t list
   -> Vdom.Node.t
+
+(** Keydown handler to override the ctrl+a (and cmd+a on Mac) select all shortcut,
+    emulating a native [<input>] element by selecting the contents of the segmented input
+    rather than the browser default of selecting the entire document. *)
+val handle_select_all_keydown
+  :  Js_of_ocaml.Dom_html.keyboardEvent Js_of_ocaml.Js.t
+  -> unit Effect.t
+
+module For_testing : sig
+  (** Run a function with a specific platform and automatically restore the original.
+      Affects macOS detection in [handle_select_all_keydown]. Tests default to [`Linux]. *)
+  val with_platform : [ `Mac | `Linux | `Windows ] -> f:(unit -> 'a) -> 'a
+end
 
 module State : sig
   (** Controlled state for a segmented input. Manages bidirectional synchronization
@@ -186,6 +235,6 @@ module State : sig
     -> unparse:('s -> 'a option -> unit Effect.t)
     -> equal:('a option -> 'a option -> bool)
     -> ?state:'a option Bonsai.t * ('a option -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('s, 'a) t Bonsai.t
 end

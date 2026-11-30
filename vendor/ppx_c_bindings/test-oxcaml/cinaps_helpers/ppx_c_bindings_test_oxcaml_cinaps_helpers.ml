@@ -8,7 +8,7 @@ let find_comment_end code ~pos =
     |> List.filter_map ~f:(fun (tag, pattern) ->
       String.substr_index code ~pos ~pattern
       |> Option.map ~f:(fun pos -> pos + String.length pattern, tag))
-    |> List.min_elt ~compare:[%compare: int * _]
+    |> List.min_elt ~compare:([%compare: int * _] [@mode local])
     |> Option.value_exn
   in
   let rec loop ~pos ~depth =

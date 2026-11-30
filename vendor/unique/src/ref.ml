@@ -1,4 +1,5 @@
-type (!'a : value_or_null) t : mutable_data with 'a
+(* When making changes to this type, the code in [unique.h] must be updated accordingly. *)
+type (!'a : value_or_null) t : mutable_data with 'a @@ many
 
 external make
   : ('a : value_or_null).
@@ -25,7 +26,7 @@ let[@inline] exchange t a =
 ;;
 
 module Local = struct
-  type (!'a : value_or_null) t : mutable_data with 'a
+  type (!'a : value_or_null) t : mutable_data with 'a @@ many
 
   external make
     : ('a : value_or_null).

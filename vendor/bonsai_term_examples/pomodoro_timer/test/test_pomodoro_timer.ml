@@ -1,7 +1,14 @@
 open! Core
 open Bonsai_test
 
-let app = Bonsai_term_pomodoro_timer_example.app
+let app ~dimensions graph =
+  let ~view, ~handler = Bonsai_term_pomodoro_timer_example.app ~dimensions graph in
+  let handler =
+    let%arr.Bonsai handler in
+    fun event -> Bonsai.Effect.ignore_m (handler event)
+  in
+  ~view, ~handler
+;;
 
 let press_key handle key =
   Bonsai_term_test.send_event handle (Key_press { key = ASCII key; mods = [] })

@@ -10,7 +10,6 @@
 
 (rule
  (targets example.pp.output)
- (deps
-  (:first_dep example.pp))
+ (deps example.pp)
  (action
-  (bash "cp %{first_dep} %{targets}}")))
+  (copy example.pp example.pp.output)))

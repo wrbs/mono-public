@@ -1,5 +1,4 @@
-ppx\_module\_timer
-==================
+# ppx\_module\_timer
 
 A ppx extension to record module startup times.
 

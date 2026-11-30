@@ -68,13 +68,21 @@
 
   const fs = isNode && require("node:fs");
 
+  const on_windows = isNode && globalThis.process.platform === "win32";
+
   // Virtual filesystem for embedded files (e.g. CMIs for toplevel)
   const virtual_files = new Map(); // path -> Uint8Array
   const virtual_dirs = new Set(); // directory paths
   const virtual_fds = new Map(); // fd -> { data, offset }
   let next_virtual_fd = 1000000;
 
+  // The virtual filesystem uses "/" as path separator. On Windows, the
+  // program manipulates paths with "\" (Sys.os_type is "Win32"), so
+  // normalize paths on registration and before each lookup.
+  const virtual_path = on_windows ? (p) => p.replaceAll("\\", "/") : (p) => p;
+
   function register_virtual_file(name, content) {
+    name = virtual_path(name);
     virtual_files.set(name, content);
     let dir = name;
     while (true) {
@@ -155,8 +163,22 @@
       : f;
   }
 
-  const decoder = new TextDecoder("utf-8", { ignoreBOM: 1 });
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const encoder = new TextEncoder();
+
+  // View on the scratch area used to convert between OCaml and JavaScript
+  // strings: the first caml_buffer_size bytes of the linear memory owned by
+  // the C runtime module (see jsstring.wat).  The C code's own data sits above
+  // the scratch area, so the view must stop there; that code can also grow the
+  // memory, which detaches the ArrayBuffer, so the view is created on demand.
+  // A detached buffer has length 0, and so does the initial dummy view, so a
+  // single length check covers both the first use and each growth.
+  var scratch = new Uint8Array(0);
+  function scratch_buffer() {
+    if (scratch.byteLength === 0)
+      scratch = new Uint8Array(caml_buffer.buffer, 0, caml_buffer_size.value);
+    return scratch;
+  }
 
   function hash_int(h, d) {
     d = Math.imul(d, 0xcc9e2d51 | 0);
@@ -166,9 +188,57 @@
     h = (h << 13) | (h >>> 19); //ROTL32(h, 13);
     return (((h + (h << 2)) | 0) + (0xe6546b64 | 0)) | 0;
   }
+  function jsstring_is_bytes(s) {
+    // Whether every code unit fits in a byte, i.e. no code point above U+00FF.
+    for (var i = 0; i < s.length; i++) if (s.charCodeAt(i) > 0xff) return false;
+    return true;
+  }
+  function caml_hash_mix_jsbytes(h, s) {
+    // Mix a byte string four code units per word, like the JS runtime.
+    var len = s.length,
+      i,
+      w;
+    for (i = 0; i + 4 <= len; i += 4) {
+      w =
+        s.charCodeAt(i) |
+        (s.charCodeAt(i + 1) << 8) |
+        (s.charCodeAt(i + 2) << 16) |
+        (s.charCodeAt(i + 3) << 24);
+      h = hash_int(h, w);
+    }
+    w = 0;
+    switch (len & 3) {
+      // biome-ignore lint/suspicious/noFallthroughSwitchClause: falls through
+      case 3:
+        w = s.charCodeAt(i + 2) << 16;
+      // falls through
+      // biome-ignore lint/suspicious/noFallthroughSwitchClause: falls through
+      case 2:
+        w |= s.charCodeAt(i + 1) << 8;
+      // falls through
+      case 1:
+        w |= s.charCodeAt(i);
+        h = hash_int(h, w);
+    }
+    return h ^ len;
+  }
   function hash_string(h, s) {
-    for (var i = 0; i < s.length; i++) h = hash_int(h, s.charCodeAt(i));
-    return h ^ s.length;
+    // A string whose code units all fit in a byte (every ASCII string, all of
+    // Latin-1) is mixed as bytes, leaving its hash unchanged and matching the
+    // JS runtime.
+    if (jsstring_is_bytes(s)) return caml_hash_mix_jsbytes(h, s);
+    // Genuine Unicode text: mix two 16-bit code units per word, so no
+    // information is lost (packing them four per word at byte offsets would
+    // overlap their high bits).
+    var len = s.length,
+      i,
+      w;
+    for (i = 0; i + 2 <= len; i += 2) {
+      w = s.charCodeAt(i) | (s.charCodeAt(i + 1) << 16);
+      h = hash_int(h, w);
+    }
+    if (len & 1) h = hash_int(h, s.charCodeAt(i));
+    return h ^ len;
   }
 
   function getenv(n) {
@@ -206,7 +276,7 @@
       s.dev,
       s.ino | 0,
       kind,
-      s.mode,
+      s.mode & 0o7777,
       s.nlink,
       s.uid,
       s.gid,
@@ -218,7 +288,6 @@
     );
   }
 
-  const on_windows = isNode && globalThis.process.platform === "win32";
   const on_arm64 = globalThis.process?.arch === "arm64";
 
   // See https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/stack
@@ -238,6 +307,8 @@
     set: (x, y, z) => (x[y] = z),
     delete: (x, y) => delete x[y],
     instanceof: (x, y) => x instanceof y,
+    is_js_error: (x) => x instanceof Error,
+    to_js_string: (x) => String(x),
     typeof: (x) => typeof x,
     // biome-ignore lint/suspicious/noDoubleEquals: ..
     equals: (x, y) => x == y,
@@ -255,9 +326,9 @@
     array_length: (a) => a.length,
     array_get: (a, i) => a[i],
     array_set: (a, i, v) => (a[i] = v),
-    read_string: (l) => decoder.decode(new Uint8Array(buffer, 0, l)),
+    read_string: (l) => decoder.decode(scratch_buffer().subarray(0, l)),
     read_string_stream: (l, stream) =>
-      decoder.decode(new Uint8Array(buffer, 0, l), { stream }),
+      decoder.decode(scratch_buffer().subarray(0, l), { stream }),
     append_string: (s1, s2) => s1 + s2,
     write_string: (s) => {
       var start = 0,
@@ -265,7 +336,7 @@
       for (;;) {
         const { read, written } = encoder.encodeInto(
           s.slice(start),
-          out_buffer,
+          scratch_buffer(),
         );
         len -= read;
         if (!len) return written;
@@ -355,25 +426,66 @@
         return f(args);
       },
     format_float: (prec, conversion, pad, x) => {
-      function toFixed(x, dp) {
-        if (Math.abs(x) < 1.0) {
-          return x.toFixed(dp);
-        } else {
-          var e = Number.parseInt(x.toString().split("+")[1]);
-          if (e > 20) {
-            e -= 20;
-            x /= Math.pow(10, e);
-            x += new Array(e + 1).join("0");
-            if (dp > 0) {
-              x = x + "." + new Array(dp + 1).join("0");
-            }
-            return x;
-          } else return x.toFixed(dp);
+      // Exact decimal expansion through BigInt, for precisions beyond
+      // toFixed/toExponential's limit of 100 and for %f of values >= 1e21
+      function decompose(x) {
+        // x (finite, >= 0) is m * 2^e
+        var dv = new DataView(new ArrayBuffer(8));
+        dv.setFloat64(0, x);
+        var hi = dv.getUint32(0),
+          lo = dv.getUint32(4);
+        var eb = (hi >>> 20) & 0x7ff;
+        var m = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+        if (eb === 0) return [m, -1074];
+        return [m | (1n << 52n), eb - 1075];
+      }
+      function exact_scaled(x, k) {
+        // round_half_even(x * 10^k) as a BigInt
+        var d = decompose(x);
+        var num = d[0],
+          den = 1n;
+        if (k >= 0) num *= 10n ** BigInt(k);
+        else den = 10n ** BigInt(-k);
+        if (d[1] >= 0) num <<= BigInt(d[1]);
+        else den <<= BigInt(-d[1]);
+        var q = num / den,
+          r2 = (num % den) * 2n;
+        if (r2 > den || (r2 === den && q & 1n)) q += 1n;
+        return q;
+      }
+      function exact_fixed(x, prec) {
+        // toFixed, exactly
+        var q = exact_scaled(x, prec).toString();
+        if (prec === 0) return q;
+        if (q.length <= prec) q = "0".repeat(prec + 1 - q.length) + q;
+        return q.slice(0, q.length - prec) + "." + q.slice(q.length - prec);
+      }
+      function exact_exponential(x, prec) {
+        // toExponential, exactly
+        if (x === 0) return (prec > 0 ? "0." + "0".repeat(prec) : "0") + "e+0";
+        var e10 = Math.floor(Math.log10(x));
+        for (;;) {
+          // we want round(x * 10^(prec - e10)) to have exactly prec + 1
+          // digits; the estimate of e10 is off by at most one (and
+          // rounding can add a digit), so adjust and retry
+          var s = exact_scaled(x, prec - e10).toString();
+          if (s.length === prec + 1) {
+            var m = prec > 0 ? s.charAt(0) + "." + s.slice(1) : s;
+            return m + "e" + (e10 < 0 ? "-" : "+") + Math.abs(e10);
+          }
+          e10 += s.length - (prec + 1);
         }
+      }
+      function toExponential(x, prec) {
+        return prec > 100 ? exact_exponential(x, prec) : x.toExponential(prec);
+      }
+      function toFixed(x, dp) {
+        if (dp > 100 || x >= 1e21) return exact_fixed(x, dp);
+        return x.toFixed(dp);
       }
       switch (conversion) {
         case 0:
-          var s = x.toExponential(prec);
+          var s = toExponential(x, prec);
           // exponent should be at least two digits
           var i = s.length;
           if (s.charAt(i - 3) === "e")
@@ -384,7 +496,7 @@
           break;
         case 2:
           prec = prec ? prec : 1;
-          s = x.toExponential(prec - 1);
+          s = toExponential(x, prec - 1);
           var j = s.indexOf("e");
           var exp = +s.slice(j + 1);
           if (exp < -4 || x >= 1e21 || x.toFixed(0).length > prec) {
@@ -401,8 +513,8 @@
             var p = prec;
             if (exp < 0) {
               p -= exp + 1;
-              s = x.toFixed(p);
-            } else while (((s = x.toFixed(p)), s.length > prec + 1)) p--;
+              s = toFixed(x, p);
+            } else while (((s = toFixed(x, p)), s.length > prec + 1)) p--;
             if (p) {
               // remove trailing zeroes
               var i = s.length - 1;
@@ -444,15 +556,33 @@
     },
     localtime: (t) => {
       var d = new Date(t * 1000);
-      var d_num = d.getTime();
-      var januaryfirst = new Date(d.getFullYear(), 0, 1).getTime();
-      var doy = Math.floor((d_num - januaryfirst) / 86400000);
+      // tm_yday is the distance in days to January 1; compute it in UTC so
+      // that the one-hour DST shift of wall-clock arithmetic does not apply
+      var doy = Math.floor(
+        (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) -
+          Date.UTC(d.getFullYear(), 0, 1)) /
+          86400000,
+      );
       var jan = new Date(d.getFullYear(), 0, 1);
       var jul = new Date(d.getFullYear(), 6, 1);
       var stdTimezoneOffset = Math.max(
         jan.getTimezoneOffset(),
         jul.getTimezoneOffset(),
       );
+      var isdst = d.getTimezoneOffset() < stdTimezoneOffset;
+      // Europe/Dublin uses "negative DST": the IANA database marks winter
+      // (GMT) as the daylight deviation from its summer standard (IST), so
+      // the native runtime reports tm_isdst inverted from the offset
+      // heuristic. The offsets alone cannot distinguish it from
+      // Europe/London, so match it by name (guarded to the GMT/+1 signature
+      // to avoid the Intl lookup for every other zone).
+      if (
+        stdTimezoneOffset === 0 &&
+        jan.getTimezoneOffset() !== jul.getTimezoneOffset() &&
+        globalThis.Intl?.DateTimeFormat?.().resolvedOptions().timeZone ===
+          "Europe/Dublin"
+      )
+        isdst = !isdst;
       return caml_alloc_tm(
         d.getSeconds(),
         d.getMinutes(),
@@ -462,7 +592,7 @@
         d.getFullYear() - 1900,
         d.getDay(),
         doy,
-        d.getTimezoneOffset() < stdTimezoneOffset,
+        isdst,
       );
     },
     mktime: (year, month, day, h, m, s) =>
@@ -474,9 +604,10 @@
         access_flags.reduce((f, v, i) => (flags & (1 << i) ? f | v : f), 0),
       ),
     open: (p, flags, perm) => {
-      if (virtual_files.has(p) && !(flags & 2)) {
+      const vp = virtual_path(p);
+      if (virtual_files.has(vp) && !(flags & 2)) {
         const fd = next_virtual_fd++;
-        virtual_fds.set(fd, { data: virtual_files.get(p), offset: 0 });
+        virtual_fds.set(fd, { data: virtual_files.get(vp), offset: 0 });
         return fd;
       }
       return fs.openSync(
@@ -535,7 +666,17 @@
       if (res.error) throw res.error;
       return res.signal ? 255 : res.status;
     },
-    isatty: (fd) => +require("node:tty").isatty(fd),
+    // In a browser there is no tty and no [require]; report false instead of
+    // throwing on the undefined [require].
+    isatty: (fd) => (isNode ? +require("node:tty").isatty(fd) : 0),
+    getuid: () =>
+      globalThis.process?.getuid ? globalThis.process.getuid() : 1,
+    geteuid: () =>
+      globalThis.process?.geteuid ? globalThis.process.geteuid() : 1,
+    getgid: () =>
+      globalThis.process?.getgid ? globalThis.process.getgid() : 1,
+    getegid: () =>
+      globalThis.process?.getegid ? globalThis.process.getegid() : 1,
     time: () => performance.now(),
     getcwd: () => (isNode ? globalThis.process.cwd() : "/static"),
     chdir: (x) => globalThis.process.chdir(x),
@@ -546,7 +687,8 @@
     readlink: (p) => fs.readlinkSync(p),
     unlink: (p) => fs.unlinkSync(p),
     read_dir: (p) => {
-      const prefix = p.endsWith("/") ? p : p + "/";
+      const vp = virtual_path(p);
+      const prefix = vp.endsWith("/") ? vp : vp + "/";
       const entries = new Set();
       for (const name of virtual_files.keys()) {
         if (name.startsWith(prefix)) {
@@ -564,30 +706,40 @@
       }
       return [...entries];
     },
-    opendir: (p) => fs.opendirSync(p),
+    // node's Dir.readSync does not report "." and ".."; native does
+    opendir: (p) => ({ dir: fs.opendirSync(p), dots: [".", ".."] }),
     readdir: (d) => {
-      var n = d.readSync()?.name;
+      if (d.dots.length > 0) return d.dots.shift();
+      var n = d.dir.readSync()?.name;
       return n === undefined ? null : n;
     },
-    closedir: (d) => d.closeSync(),
+    closedir: (d) => {
+      d.dots = []; // a read on the closed handle must fail, not return "." / ".."
+      d.dir.closeSync();
+    },
     stat: (p, l) => alloc_stat(fs.statSync(p), l),
     lstat: (p, l) => alloc_stat(fs.lstatSync(p), l),
     fstat: (fd, l) => alloc_stat(fs.fstatSync(fd), l),
     chmod: (p, perms) => fs.chmodSync(p, perms),
     fchmod: (p, perms) => fs.fchmodSync(p, perms),
     file_exists: (p) => {
-      if (virtual_files.has(p) || virtual_dirs.has(p)) return 1;
+      const vp = virtual_path(p);
+      if (virtual_files.has(vp) || virtual_dirs.has(vp)) return 1;
       return fs ? +fs.existsSync(p) : 0;
     },
     is_directory: (p) => {
-      if (virtual_dirs.has(p)) return 1;
-      if (virtual_files.has(p)) return 0;
-      return +fs.lstatSync(p).isDirectory();
+      const vp = virtual_path(p);
+      if (virtual_dirs.has(vp)) return 1;
+      if (virtual_files.has(vp)) return 0;
+      // Follow symlinks, like native and the JS runtime (statSync, not lstat).
+      return +fs.statSync(p).isDirectory();
     },
     is_file: (p) => {
-      if (virtual_files.has(p)) return 1;
-      if (virtual_dirs.has(p)) return 0;
-      return +fs.lstatSync(p).isFile();
+      const vp = virtual_path(p);
+      if (virtual_files.has(vp)) return 1;
+      if (virtual_dirs.has(vp)) return 0;
+      // Follow symlinks, like native and the JS runtime (statSync, not lstat).
+      return +fs.statSync(p).isFile();
     },
     utimes: (p, a, m) => fs.utimesSync(p, a, m),
     truncate: (p, l) => fs.truncateSync(p, l),
@@ -692,7 +844,7 @@
       for (const name of names) inst.exports[name + ".init"]();
     },
     register_file: (name, data) => register_virtual_file(name, data),
-    read_file: (name) => virtual_files.get(name) ?? null,
+    read_file: (name) => virtual_files.get(virtual_path(name)) ?? null,
   };
   const string_ops = {
     test: (v) => +(typeof v === "string"),
@@ -730,7 +882,7 @@
 
   function loadRelative(src) {
     const path = require("node:path");
-    const f = path.join(path.dirname(require.main.filename), src);
+    const f = path.join(path.dirname(module.filename), src);
     return require("node:fs/promises").readFile(f);
   }
   const fetchBase = globalThis?.document?.currentScript?.src;
@@ -787,12 +939,10 @@
     caml_start_fiber,
     caml_handle_uncaught_exception,
     caml_buffer,
+    caml_buffer_size,
     caml_extract_bytes,
     _initialize,
   } = wasmModule.instance.exports;
-
-  var buffer = caml_buffer?.buffer;
-  var out_buffer = buffer && new Uint8Array(buffer, 0, buffer.length);
 
   start_fiber = make_promising(caml_start_fiber);
   var _initialize = make_promising(_initialize);

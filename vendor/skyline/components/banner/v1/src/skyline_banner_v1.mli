@@ -22,7 +22,7 @@ val with_actions
   -> intent:Skyline_theme_v1.Color.t Bonsai.t
   -> icon:Codicons.t Bonsai.t
   -> string Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t
 
 (** A full width banner element. The banner comes with the option to expand / collapse
@@ -36,5 +36,5 @@ val collapsible
   -> ?loading:bool Bonsai.t
   -> title:string Bonsai.t
   -> Vdom.Node.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t

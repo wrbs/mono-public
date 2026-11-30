@@ -163,8 +163,8 @@ let create (params : Params.t) ~resize_column_widths_to_fit =
            table as the focused cell changes. But we still want to contain the outline
            within the cell, so we use a negative offset. *)
         {%css|
-          outline: %{width#Css_gen.Length} solid %{outline_color#Css_gen.Color};
-          outline-offset: calc(%{width#Css_gen.Length} * -1);
+          outline: #{width#Css_gen.Length} solid #{outline_color#Css_gen.Color};
+          outline-offset: calc(#{width#Css_gen.Length} * -1);
         |}
     in
     if resize_column_widths_to_fit then Vdom.Attr.empty, attr else attr, Vdom.Attr.empty

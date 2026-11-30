@@ -13,18 +13,18 @@ module%test [@name "list"] _ = struct
       ┌────────────────────────┬────────────┬────────────┬─────────────┬───────────────┬──────────────────┬───────────────────┐
       │                        │ max_height │ node_count │ max_node_id │ nodes_created │ nodes_recomputed │ nodes_invalidated │
       ├────────────────────────┼────────────┼────────────┼─────────────┼───────────────┼──────────────────┼───────────────────┤
-      │ let%arr: 10            │  5         │     11     │      15     │      14       │     11           │ 0                 │
-      │ bonsai.Map.map: 10     │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc_simple: 10       │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc: 10              │ 13         │     75     │     118     │     119       │     75           │ 0                 │
-      │ let%arr: 1000          │  5         │     11     │      15     │      14       │     11           │ 0                 │
-      │ bonsai.Map.map: 1000   │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc_simple: 1000     │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc: 1000            │ 13         │   6015     │   10018     │   10019       │   6015           │ 0                 │
-      │ let%arr: 100000        │  5         │     11     │      15     │      14       │     11           │ 0                 │
-      │ bonsai.Map.map: 100000 │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc_simple: 100000   │  6         │     12     │      16     │      15       │     12           │ 0                 │
-      │ assoc: 100000          │ 13         │ 600015     │ 1000018     │ 1000019       │ 600015           │ 0                 │
+      │ let%arr: 10            │  5         │     12     │      16     │      15       │     12           │ 0                 │
+      │ bonsai.Map.map: 10     │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc_simple: 10       │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc: 10              │ 13         │     76     │     119     │     120       │     76           │ 0                 │
+      │ let%arr: 1000          │  5         │     12     │      16     │      15       │     12           │ 0                 │
+      │ bonsai.Map.map: 1000   │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc_simple: 1000     │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc: 1000            │ 13         │   6016     │   10019     │   10020       │   6016           │ 0                 │
+      │ let%arr: 100000        │  5         │     12     │      16     │      15       │     12           │ 0                 │
+      │ bonsai.Map.map: 100000 │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc_simple: 100000   │  6         │     13     │      17     │      16       │     13           │ 0                 │
+      │ assoc: 100000          │ 13         │ 600016     │ 1000019     │ 1000020       │ 600016           │ 0                 │
       └────────────────────────┴────────────┴────────────┴─────────────┴───────────────┴──────────────────┴───────────────────┘
 
       ======= Startup Incr Annotated Node Counts =======
@@ -111,15 +111,15 @@ module%test [@name "list"] _ = struct
       ┌────────────────────────────────┬─────────┬────────────────┬──────────────┬────────┐
       │                                │ let%arr │ bonsai.Map.map │ assoc_simple │ assoc  │
       ├────────────────────────────────┼─────────┼────────────────┼──────────────┼────────┤
-      │ 10, (1/5) updated 5 times      │ 11      │ 12             │ 12           │     75 │
-      │ 10, (1/10) updated 5 times     │ 11      │ 12             │ 12           │     75 │
-      │ 10, (1/50) updated 5 times     │ 11      │ 12             │ 12           │     75 │
-      │ 1000, (1/5) updated 5 times    │ 11      │ 12             │ 12           │   6015 │
-      │ 1000, (1/10) updated 5 times   │ 11      │ 12             │ 12           │   6015 │
-      │ 1000, (1/50) updated 5 times   │ 11      │ 12             │ 12           │   6015 │
-      │ 100000, (1/5) updated 5 times  │ 11      │ 12             │ 12           │ 600015 │
-      │ 100000, (1/10) updated 5 times │ 11      │ 12             │ 12           │ 600015 │
-      │ 100000, (1/50) updated 5 times │ 11      │ 12             │ 12           │ 600015 │
+      │ 10, (1/5) updated 5 times      │ 12      │ 13             │ 13           │     76 │
+      │ 10, (1/10) updated 5 times     │ 12      │ 13             │ 13           │     76 │
+      │ 10, (1/50) updated 5 times     │ 12      │ 13             │ 13           │     76 │
+      │ 1000, (1/5) updated 5 times    │ 12      │ 13             │ 13           │   6016 │
+      │ 1000, (1/10) updated 5 times   │ 12      │ 13             │ 13           │   6016 │
+      │ 1000, (1/50) updated 5 times   │ 12      │ 13             │ 13           │   6016 │
+      │ 100000, (1/5) updated 5 times  │ 12      │ 13             │ 13           │ 600016 │
+      │ 100000, (1/10) updated 5 times │ 12      │ 13             │ 13           │ 600016 │
+      │ 100000, (1/50) updated 5 times │ 12      │ 13             │ 13           │ 600016 │
       └────────────────────────────────┴─────────┴────────────────┴──────────────┴────────┘
 
       ====== Nodes Created ======
@@ -141,15 +141,15 @@ module%test [@name "list"] _ = struct
       ┌────────────────────────────────┬─────────┬────────────────┬──────────────┬────────┐
       │                                │ let%arr │ bonsai.Map.map │ assoc_simple │ assoc  │
       ├────────────────────────────────┼─────────┼────────────────┼──────────────┼────────┤
-      │ 10, (1/5) updated 5 times      │ 28      │ 32             │ 32           │    100 │
-      │ 10, (1/10) updated 5 times     │ 28      │ 32             │ 32           │     76 │
-      │ 10, (1/50) updated 5 times     │ 28      │ 32             │ 32           │     76 │
-      │ 1000, (1/5) updated 5 times    │ 28      │ 32             │ 32           │   5644 │
-      │ 1000, (1/10) updated 5 times   │ 28      │ 32             │ 32           │   3244 │
-      │ 1000, (1/50) updated 5 times   │ 28      │ 32             │ 32           │    684 │
-      │ 100000, (1/5) updated 5 times  │ 28      │ 32             │ 32           │ 560044 │
-      │ 100000, (1/10) updated 5 times │ 28      │ 32             │ 32           │ 320044 │
-      │ 100000, (1/50) updated 5 times │ 28      │ 32             │ 32           │  64044 │
+      │ 10, (1/5) updated 5 times      │ 32      │ 36             │ 36           │    104 │
+      │ 10, (1/10) updated 5 times     │ 32      │ 36             │ 36           │     80 │
+      │ 10, (1/50) updated 5 times     │ 32      │ 36             │ 36           │     80 │
+      │ 1000, (1/5) updated 5 times    │ 32      │ 36             │ 36           │   5648 │
+      │ 1000, (1/10) updated 5 times   │ 32      │ 36             │ 36           │   3248 │
+      │ 1000, (1/50) updated 5 times   │ 32      │ 36             │ 36           │    688 │
+      │ 100000, (1/5) updated 5 times  │ 32      │ 36             │ 36           │ 560048 │
+      │ 100000, (1/10) updated 5 times │ 32      │ 36             │ 36           │ 320048 │
+      │ 100000, (1/50) updated 5 times │ 32      │ 36             │ 36           │  64048 │
       └────────────────────────────────┴─────────┴────────────────┴──────────────┴────────┘
 
       ====== Nodes Invalidated ======
@@ -181,22 +181,22 @@ module%test [@name "switch"] _ = struct
       ┌────────────────────────────────────────────┬────────────┬────────────┬─────────────┬───────────────┬──────────────────┬───────────────────┐
       │                                            │ max_height │ node_count │ max_node_id │ nodes_created │ nodes_recomputed │ nodes_invalidated │
       ├────────────────────────────────────────────┼────────────┼────────────┼─────────────┼───────────────┼──────────────────┼───────────────────┤
-      │ arr+match: Start true                      │  8         │ 18         │ 23          │ 22            │ 18               │ 0                 │
-      │ arr+match (state): Start true              │  5         │ 11         │ 15          │ 14            │ 11               │ 0                 │
-      │ arr+match (two inputs): Start true         │  8         │ 19         │ 25          │ 23            │ 19               │ 0                 │
-      │ arr+match (state, two inputs): Start true  │  5         │ 12         │ 17          │ 15            │ 12               │ 0                 │
-      │ match%sub: Start true                      │ 10         │ 20         │ 31          │ 30            │ 20               │ 0                 │
-      │ match%sub (state): Start true              │ 10         │ 17         │ 29          │ 28            │ 17               │ 0                 │
-      │ match%sub (two inputs): Start true         │ 11         │ 22         │ 34          │ 32            │ 22               │ 0                 │
-      │ match%sub (state, two inputs): Start true  │ 11         │ 19         │ 32          │ 30            │ 19               │ 0                 │
-      │ arr+match: Start false                     │  8         │ 18         │ 23          │ 22            │ 18               │ 0                 │
-      │ arr+match (state): Start false             │  5         │ 11         │ 15          │ 14            │ 11               │ 0                 │
-      │ arr+match (two inputs): Start false        │  8         │ 19         │ 25          │ 23            │ 19               │ 0                 │
-      │ arr+match (state, two inputs): Start false │  5         │ 12         │ 17          │ 15            │ 12               │ 0                 │
-      │ match%sub: Start false                     │ 10         │ 20         │ 31          │ 30            │ 20               │ 0                 │
-      │ match%sub (state): Start false             │ 10         │ 17         │ 29          │ 28            │ 17               │ 0                 │
-      │ match%sub (two inputs): Start false        │ 11         │ 22         │ 34          │ 32            │ 22               │ 0                 │
-      │ match%sub (state, two inputs): Start false │ 11         │ 19         │ 32          │ 30            │ 19               │ 0                 │
+      │ arr+match: Start true                      │  8         │ 19         │ 24          │ 23            │ 19               │ 0                 │
+      │ arr+match (state): Start true              │  5         │ 12         │ 16          │ 15            │ 12               │ 0                 │
+      │ arr+match (two inputs): Start true         │  8         │ 20         │ 26          │ 24            │ 20               │ 0                 │
+      │ arr+match (state, two inputs): Start true  │  5         │ 13         │ 18          │ 16            │ 13               │ 0                 │
+      │ match%sub: Start true                      │ 10         │ 21         │ 32          │ 31            │ 21               │ 0                 │
+      │ match%sub (state): Start true              │ 10         │ 18         │ 30          │ 29            │ 18               │ 0                 │
+      │ match%sub (two inputs): Start true         │ 11         │ 23         │ 35          │ 33            │ 23               │ 0                 │
+      │ match%sub (state, two inputs): Start true  │ 11         │ 20         │ 33          │ 31            │ 20               │ 0                 │
+      │ arr+match: Start false                     │  8         │ 19         │ 24          │ 23            │ 19               │ 0                 │
+      │ arr+match (state): Start false             │  5         │ 12         │ 16          │ 15            │ 12               │ 0                 │
+      │ arr+match (two inputs): Start false        │  8         │ 20         │ 26          │ 24            │ 20               │ 0                 │
+      │ arr+match (state, two inputs): Start false │  5         │ 13         │ 18          │ 16            │ 13               │ 0                 │
+      │ match%sub: Start false                     │ 10         │ 21         │ 32          │ 31            │ 21               │ 0                 │
+      │ match%sub (state): Start false             │ 10         │ 18         │ 30          │ 29            │ 18               │ 0                 │
+      │ match%sub (two inputs): Start false        │ 11         │ 23         │ 35          │ 33            │ 23               │ 0                 │
+      │ match%sub (state, two inputs): Start false │ 11         │ 20         │ 33          │ 31            │ 20               │ 0                 │
       └────────────────────────────────────────────┴────────────┴────────────┴─────────────┴───────────────┴──────────────────┴───────────────────┘
 
       ======= Startup Incr Annotated Node Counts =======
@@ -313,19 +313,19 @@ module%test [@name "switch"] _ = struct
       │                            │ arr+match │ arr+match (state) │ arr+match (two       │ arr+match (state, two       │ match%sub │ match%sub (state) │ match%sub (two       │ match%sub (state, two       │
       │                            │           │                   │ inputs)              │ inputs)                     │           │                   │ inputs)              │ inputs)                     │
       ├────────────────────────────┼───────────┼───────────────────┼──────────────────────┼─────────────────────────────┼───────────┼───────────────────┼──────────────────────┼─────────────────────────────┤
-      │ Start false, switch 1      │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start false, switch 1      │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 1 times │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
-      │ Start false, switch 5      │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start true, switch 1 times │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
+      │ Start false, switch 5      │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 5 times │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
-      │ Start false, switch 10     │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start true, switch 5 times │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
+      │ Start false, switch 10     │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 10      │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start true, switch 10      │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start false, switch 100    │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start false, switch 100    │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 100     │ 18        │ 11                │ 19                   │ 12                          │ 20        │ 17                │ 22                   │ 19                          │
+      │ Start true, switch 100     │ 19        │ 12                │ 20                   │ 13                          │ 21        │ 18                │ 23                   │ 20                          │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
       └────────────────────────────┴───────────┴───────────────────┴──────────────────────┴─────────────────────────────┴───────────┴───────────────────┴──────────────────────┴─────────────────────────────┘
 
@@ -358,16 +358,16 @@ module%test [@name "switch"] _ = struct
       │ Start false, switch 1      │   0       │   0               │   0                  │   0                         │    0      │    0              │    0                 │    0                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
       │ Start true, switch 1 times │   0       │   0               │   0                  │   0                         │    0      │    0              │    0                 │    0                        │
-      │ Start false, switch 5      │  32       │  28               │  32                  │  28                         │   64      │   52              │   68                 │   56                        │
+      │ Start false, switch 5      │  36       │  32               │  36                  │  32                         │   68      │   56              │   72                 │   60                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 5 times │  32       │  28               │  32                  │  28                         │   64      │   52              │   68                 │   56                        │
-      │ Start false, switch 10     │  66       │  57               │  66                  │  57                         │  130      │  105              │  138                 │  113                        │
+      │ Start true, switch 5 times │  36       │  32               │  36                  │  32                         │   68      │   56              │   72                 │   60                        │
+      │ Start false, switch 10     │  74       │  65               │  74                  │  65                         │  138      │  113              │  146                 │  121                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 10      │  66       │  57               │  66                  │  57                         │  130      │  105              │  138                 │  113                        │
+      │ Start true, switch 10      │  74       │  65               │  74                  │  65                         │  138      │  113              │  146                 │  121                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start false, switch 100    │ 786       │ 687               │ 786                  │ 687                         │ 1570      │ 1275              │ 1668                 │ 1373                        │
+      │ Start false, switch 100    │ 884       │ 785               │ 884                  │ 785                         │ 1668      │ 1373              │ 1766                 │ 1471                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
-      │ Start true, switch 100     │ 786       │ 687               │ 786                  │ 687                         │ 1570      │ 1275              │ 1668                 │ 1373                        │
+      │ Start true, switch 100     │ 884       │ 785               │ 884                  │ 785                         │ 1668      │ 1373              │ 1766                 │ 1471                        │
       │ times                      │           │                   │                      │                             │           │                   │                      │                             │
       └────────────────────────────┴───────────┴───────────────────┴──────────────────────┴─────────────────────────────┴───────────┴───────────────────┴──────────────────────┴─────────────────────────────┘
 

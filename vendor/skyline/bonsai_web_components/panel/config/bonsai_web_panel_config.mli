@@ -10,7 +10,7 @@ module Stable : sig
       type t =
         | Px of int
         | Percent of Percent.t
-      [@@deriving sexp, compare, equal, bin_io, stable_witness]
+      [@@deriving sexp, compare ~localize, equal ~localize, bin_io, stable_witness]
     end
 
     module Latest = V1
@@ -18,7 +18,9 @@ module Stable : sig
 
   module Panel_id : sig
     module V1 : sig
-      type t [@@deriving sexp, compare, equal, bin_io, stable_witness, hash, string]
+      type t
+      [@@deriving
+        sexp, compare ~localize, equal ~localize, bin_io, stable_witness, hash, string]
     end
 
     module Latest = V1
@@ -29,7 +31,7 @@ module Stable : sig
       module Accordion : sig
         module V1 : sig
           type t = { title : string }
-          [@@deriving sexp, compare, equal, bin_io, stable_witness]
+          [@@deriving sexp, compare ~localize, equal ~localize, bin_io, stable_witness]
         end
 
         module Latest = V1
@@ -39,7 +41,7 @@ module Stable : sig
         type t =
           | Accordion of Accordion.V1.t
           | Raw
-        [@@deriving sexp, compare, equal, bin_io, stable_witness]
+        [@@deriving sexp, compare ~localize, equal ~localize, bin_io, stable_witness]
       end
 
       module Latest = V1
@@ -53,10 +55,27 @@ module Stable : sig
         ; hidden : bool
         ; expanded : bool
         }
-      [@@deriving sexp, compare, equal, bin_io, stable_witness, fields ~getters]
+      [@@deriving
+        sexp, compare ~localize, equal ~localize, bin_io, stable_witness, fields ~getters]
     end
 
-    module Latest = V1
+    module V2 : sig
+      type t =
+        { size : Size.V1.t
+        ; layout_type : Layout_type.V1.t
+        ; min_size : Size.V1.t
+        ; hidden : bool
+        ; expanded : bool
+        ; collapsible : bool
+        }
+      [@@deriving
+        sexp, compare ~localize, equal ~localize, bin_io, stable_witness, fields ~getters]
+
+      val of_V1 : V1.t -> t
+      val to_V1 : t -> V1.t
+    end
+
+    module Latest = V2
   end
 
   module Tabbed : sig
@@ -65,7 +84,8 @@ module Stable : sig
         { tabs : ('a * string) Nonempty_list.Stable.V3.t
         ; current_tab : int
         }
-      [@@deriving sexp, compare, equal, bin_io, fields ~getters, stable_witness]
+      [@@deriving
+        sexp, compare ~localize, equal ~localize, bin_io, fields ~getters, stable_witness]
     end
 
     module Latest = V1
@@ -78,7 +98,8 @@ module Stable : sig
       | Vertical_fixed of ('a t * Child_layout.V1.t) list
       | Horizontal_fixed of ('a t * Child_layout.V1.t) list
       | Tabbed of 'a t Tabbed.V1.t
-    [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
     val map : 'a t -> f:('a -> 'b) -> 'b t
   end
@@ -95,7 +116,8 @@ module Stable : sig
       | Vertical_fixed of ('a t * Child_layout.V1.t) list
       | Horizontal_fixed of ('a t * Child_layout.V1.t) list
       | Tabbed of 'a t Tabbed.V1.t
-    [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
     (** Convert V1 config to V2, generating new panel IDs *)
     val of_V1 : ?random_state:Random.State.t -> 'a V1.t -> 'a t
@@ -114,14 +136,41 @@ module Stable : sig
     val to_V1 : 'a t -> 'a V1.t
   end
 
-  module Latest = V2
+  module V3 : sig
+    type 'a t =
+      { panel_id : Panel_id.V1.t
+      ; config : 'a config
+      }
+
+    and 'a config =
+      | Content of 'a
+      | Vertical_variable of ('a t * Child_layout.V2.t) list
+      | Vertical_fixed of ('a t * Child_layout.V2.t) list
+      | Horizontal_fixed of ('a t * Child_layout.V2.t) list
+      | Tabbed of 'a t Tabbed.V1.t
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
+
+    val of_V2 : 'a V2.t -> 'a t
+    val to_V2 : 'a t -> 'a V2.t
+
+    val t_of_sexp_with_state
+      :  ?random_state:Random.State.t
+      -> (Sexp.t -> 'a)
+      -> Sexp.t
+      -> 'a t
+
+    val map : 'a t -> f:('a -> 'b) -> 'b t
+  end
+
+  module Latest = V3
 end
 
 module Size : sig
   type t = Stable.Size.Latest.t =
     | Px of int
     | Percent of Percent.t
-  [@@deriving sexp, compare, equal]
+  [@@deriving sexp, compare ~localize, equal ~localize]
 
   val percent_of_float : float -> t
 
@@ -138,7 +187,8 @@ module Size : sig
 end
 
 module Panel_id : sig
-  type t = Stable.Panel_id.Latest.t [@@deriving sexp, compare, equal, bin_io, hash]
+  type t = Stable.Panel_id.Latest.t
+  [@@deriving sexp, compare ~localize, equal ~localize, bin_io, hash]
 
   include Comparator.S with type t := t
   include Stringable.S with type t := t
@@ -151,13 +201,13 @@ module Child_layout : sig
   module Layout_type : sig
     module Accordion : sig
       type t = Stable.Child_layout.Layout_type.Accordion.Latest.t = { title : string }
-      [@@deriving sexp, compare, equal]
+      [@@deriving sexp, compare ~localize, equal ~localize]
     end
 
     type t = Stable.Child_layout.Layout_type.Latest.t =
       | Accordion of Accordion.t
       | Raw
-    [@@deriving sexp, compare, equal]
+    [@@deriving sexp, compare ~localize, equal ~localize]
   end
 
   type t = Stable.Child_layout.Latest.t =
@@ -166,10 +216,14 @@ module Child_layout : sig
     ; min_size : Size.t
     ; hidden : bool
     ; expanded : bool
+    ; collapsible : bool
     }
-  [@@deriving sexp, compare, equal, bin_io, fields ~getters]
+  [@@deriving sexp, compare ~localize, equal ~localize, bin_io, fields ~getters]
 
   (** Create a child layout.
+      @param collapsible
+        If false, the child remains expanded and has no collapse affordance. Defaults to
+        true.
       @param expanded If true, the child is expanded by default.
       @param hidden
         If true, the child is hidden meaning it won't be rendered at all in the UI - no
@@ -182,7 +236,8 @@ module Child_layout : sig
         or a pixel value for variable size parents whose total size grows as the child is
         resized. *)
   val create
-    :  ?expanded:bool
+    :  ?collapsible:bool
+    -> ?expanded:bool
     -> ?hidden:bool
     -> ?title:string
     -> min_size:Size.t
@@ -190,6 +245,7 @@ module Child_layout : sig
     -> t
 
   val expanded : t -> bool
+  val collapsible : t -> bool
   val title : t -> string option
   val current_size : t -> Size.t
   val set_size : size:Size.t -> t -> t
@@ -202,14 +258,15 @@ module Tabbed : sig
     { tabs : ('a * string) Nonempty_list.t
     ; current_tab : int
     }
-  [@@deriving sexp, compare, equal, bin_io, fields ~getters]
+  [@@deriving sexp, compare ~localize, equal ~localize, bin_io, fields ~getters]
 end
 
 type 'a t = 'a Stable.Latest.t = private
   { panel_id : Panel_id.t
   ; config : 'a config
   }
-[@@deriving sexp, compare, equal, bin_io, sexp_grammar, fields ~getters]
+[@@deriving
+  sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, fields ~getters]
 
 and 'a config = 'a Stable.Latest.config = private
   | Content of 'a
@@ -217,7 +274,7 @@ and 'a config = 'a Stable.Latest.config = private
   | Vertical_fixed of ('a t * Child_layout.t) list
   | Horizontal_fixed of ('a t * Child_layout.t) list
   | Tabbed of 'a t Tabbed.t
-[@@deriving sexp, compare, equal, bin_io, sexp_grammar]
+[@@deriving sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar]
 
 (** Create a horizontal panel stack
 

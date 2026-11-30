@@ -1,5 +1,4 @@
-Trie data structure library
-===========================
+# Trie data structure library
 
 This library provides an implementation of a
 [trie](https://en.wikipedia.org/wiki/Trie) data structure.

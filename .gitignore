@@ -1,6 +1,5 @@
 _build
-_opam
-_opam.bak
+_opam*
 _cache
 _tools
 notes

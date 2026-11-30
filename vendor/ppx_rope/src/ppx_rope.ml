@@ -1,4 +1,3 @@
-open! Base
 open! Ppxlib
 
 let ppx_name = "ppx_rope"

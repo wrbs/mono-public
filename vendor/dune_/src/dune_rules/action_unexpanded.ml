@@ -78,7 +78,11 @@ module Action_expander : sig
     (* Evaluate a path that "consumes" a target, such as in [(diff? ...
        <file>)] *)
     val consume_file : String_with_vars.t -> Path.Build.t t
-    val prog_and_args : String_with_vars.t -> (Action.Prog.t * string list) t
+
+    val prog_and_args
+      :  force_host:bool
+      -> String_with_vars.t
+      -> (Action.Prog.t * string list) t
 
     module At_rule_eval_stage : sig
       (* Expansion that happens at the time the rule is constructed rather than
@@ -376,7 +380,7 @@ end = struct
 
     let target = add_or_remove_target ~what:"Target" ~f:Path.Build.Map.set
 
-    let prog_and_args sw env acc =
+    let prog_args_and_deps ~force_host sw env acc =
       let b =
         let dir = Path.build env.dir in
         let loc = loc sw in
@@ -399,8 +403,9 @@ end = struct
                Action_builder.of_memo
                @@
                let open Memo.O in
+               let dir = env.dir in
                let* where =
-                 let+ project = Dune_load.find_project ~dir:env.dir in
+                 let+ project = Dune_load.find_project ~dir in
                  if Dune_project.dune_version project >= (3, 14)
                  then Artifacts.Original_path
                  else Install_dir
@@ -411,15 +416,26 @@ end = struct
                  | "rescript_syntax" -> Some "opam install rescript-syntax"
                  | _ -> None
                in
-               Artifacts.binary ?hint ~loc:(Some loc) ~where artifacts s)
+               Artifacts.binary ?hint ~loc:(Some loc) ~where ~dir artifacts s)
         in
-        let prog = Result.map prog ~f:(Expander.map_exe env.expander) in
         let args = Value.L.to_strings ~dir args in
-        prog, args
+        match prog with
+        | Ok prog ->
+          let dep, prog, args = Expander.map_exe ~force_host env.expander prog args in
+          Ok prog, args, [ dep ]
+        | Error _ as v -> v, args, []
       in
-      register_deps b env acc ~f:(function
-        | Ok p, _ -> [ p ]
-        | Error _, _ -> [])
+      register_deps b env acc ~f:(function _, _, deps -> deps)
+    ;;
+
+    let prog_and_args ~force_host sw env acc =
+      Memo.map
+        ~f:(fun (x, v) ->
+          ( Action_builder.bind
+              ~f:(fun (prog, args, _) -> Action_builder.return (prog, args))
+              x
+          , v ))
+        (prog_args_and_deps ~force_host sw env acc)
     ;;
   end
 end
@@ -429,32 +445,39 @@ let rec expand (t : Dune_lang.Action.t) : Action.t Action_expander.t =
   let module E = Action_expander.E in
   let open Action_expander.O in
   let module O (* [O] for "outcome" *) = Action in
-  let expand_run prog args =
+  let expand_run ~force_host prog args =
     let+ args = A.all (List.map args ~f:E.strings)
-    and+ prog, more_args = E.prog_and_args prog in
+    and+ prog, more_args = E.prog_and_args ~force_host prog in
     let args = List.concat args in
     prog, more_args @ args
   in
-  match t with
-  | Run args ->
+  let expand_run_action ~force_host ~action_name args =
     let string_args =
       List.filter_map args ~f:(function
         | Slang.Literal sw -> Some sw
         | _ -> None)
     in
     if List.length string_args < List.length args
-    then User_error.raise [ Pp.text "All arguments to \"run\" action must be strings" ];
-    (match string_args with
-     | prog :: args ->
-       let+ prog, args = expand_run prog args in
-       O.Run (prog, Array.Immutable.of_list args)
-     | [] -> User_error.raise [ Pp.text "\"run\" action must have at least one argument" ])
+    then
+      User_error.raise
+        [ Pp.textf "All arguments to \"%s\" action must be strings" action_name ];
+    match string_args with
+    | prog :: args ->
+      let+ prog, args = expand_run ~force_host prog args in
+      O.Run (prog, Array.Immutable.of_list args)
+    | [] ->
+      User_error.raise
+        [ Pp.textf "\"%s\" action must have at least one argument" action_name ]
+  in
+  match t with
+  | Run args -> expand_run_action ~force_host:false ~action_name:"run" args
+  | Runexec args -> expand_run_action ~force_host:true ~action_name:"runexec" args
   | With_accepted_exit_codes (pred, t) ->
     let+ t = expand t in
     O.With_accepted_exit_codes (pred, t)
   | Dynamic_run (prog, args) ->
-    let+ prog, args = expand_run prog args in
-    O.Dynamic_run (prog, args)
+    let+ prog, args = expand_run ~force_host:false prog args in
+    Action_plugin.action ~prog ~args
   | Chdir (fn, t) ->
     E.At_rule_eval_stage.path fn ~f:(fun dir ->
       A.chdir
@@ -558,7 +581,7 @@ let rec expand (t : Dune_lang.Action.t) : Action.t Action_expander.t =
         let+ p = E.dep file2 in
         Expander0.as_in_build_dir p ~loc:(String_with_vars.loc file2) ~what:"File"
     in
-    Promote.Diff_action.diff ~optional ~mode file1 file2
+    Action.diff ~optional ~mode file1 file2
   | No_infer t -> A.no_infer (expand t)
   | Pipe (outputs, l) ->
     let+ l = A.all (List.map l ~f:expand) in
@@ -582,10 +605,10 @@ let rec expand (t : Dune_lang.Action.t) : Action.t Action_expander.t =
     assert false
 ;;
 
-let expand_no_targets t ~loc ~chdir ~deps:deps_written_by_user ~expander ~what =
+let expand_no_targets t sandbox ~loc ~chdir ~deps:deps_written_by_user ~expander ~what =
   let open Action_builder.O in
   let deps_builder, expander, sandbox =
-    Dep_conf_eval.named ~expander deps_written_by_user
+    Dep_conf_eval.named ~expander sandbox deps_written_by_user
   in
   let expander =
     Expander.set_expanding_what expander (User_action_without_targets { what })
@@ -613,6 +636,7 @@ let expand_no_targets t ~loc ~chdir ~deps:deps_written_by_user ~expander ~what =
 
 let expand
       t
+      sandbox
       ~loc
       ~chdir
       ~deps:deps_written_by_user
@@ -622,7 +646,7 @@ let expand
   =
   let open Action_builder.O in
   let deps_builder, expander, sandbox =
-    Dep_conf_eval.named ~expander deps_written_by_user
+    Dep_conf_eval.named sandbox ~expander deps_written_by_user
   in
   let expander =
     let expander =

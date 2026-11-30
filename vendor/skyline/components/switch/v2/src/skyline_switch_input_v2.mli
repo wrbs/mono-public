@@ -32,7 +32,8 @@ open! Bonsai_web
     Parameters:
     - [state] - the boolean value/setter pair controlling the switch. *)
 val content
-  :  ?test_selector:Test_selector.t
+  :  ?test_selector:Test_selector.t (** Applied to the root element. *)
+  -> ?checkbox_test_selector:Test_selector.t (** Applied to the inner checkbox. *)
   -> ?attrs:Vdom.Attr.t list
   -> state:bool * (bool -> unit Effect.t)
   -> unit

@@ -1,123 +1,154 @@
-diff --git a/ocaml-lsp-server/dune b/ocaml-lsp-server/dune
-index 86299a7..d2bd1cc 100644
---- a/ocaml-lsp-server/dune
-+++ b/ocaml-lsp-server/dune
-@@ -1,43 +1,44 @@
--(vendored_dirs vendor)
--
--(subdir
-- vendor
-- (subdir
--  lev-fiber-csexp
--  (library
--   (name lev_fiber_csexp)
--   (libraries fiber csexp stdune dyn lev_fiber))
--  (copy_files# %{project_root}/submodules/lev/lev-fiber-csexp/src/*.{ml,mli}))
-- (subdir
--  lev-fiber
--  (subdir
--   util
--   (copy_files# %{project_root}/submodules/lev/lev-fiber/src/util/*.{ml,mli})
--   (library
--    (name lev_fiber_util)
--    (libraries stdune threads.posix)))
--  (copy_files# %{project_root}/submodules/lev/lev-fiber/src/*.{ml,mli})
--  (library
--   (name lev_fiber)
--   (libraries unix dyn stdune threads.posix fiber lev lev_fiber_util)))
-- (subdir
--  lev
--  (copy_files# %{project_root}/submodules/lev/lev/vendor/*.c)
--  (copy_files#
--   %{project_root}/submodules/lev/lev/vendor/{ev,ev_vars,ev_wrap}.h)
--  (copy_files# %{project_root}/submodules/lev/lev/src/*.{ml,mli,c,h})
--  (library
--   (name lev)
--   (synopsis "libev bindings")
--   (libraries unix)
--   (foreign_stubs
--    (language c)
--    (extra_deps
--     ev_kqueue.c
--     ev_epoll.c
--     ev_iouring.c
--     ev_poll.c
--     ev_port.c
--     ev_select.c
--     ev_win32.c)
--    (names lev_stubs ev)))))
-+;(vendored_dirs vendor)
-+;
-+;(subdir
-+; vendor
-+; (subdir
-+;  lev-fiber-csexp
-+;  (library
-+;   (name lev_fiber_csexp)
-+;   (libraries fiber csexp stdune dyn lev_fiber))
-+;  (copy_files# %{project_root}/submodules/lev/lev-fiber-csexp/src/*.{ml,mli}))
-+; (subdir
-+;  lev-fiber
-+;  (subdir
-+;   util
-+;   (copy_files# %{project_root}/submodules/lev/lev-fiber/src/util/*.{ml,mli})
-+;   (library
-+;    (name lev_fiber_util)
-+;    (libraries stdune threads.posix)))
-+;  (copy_files# %{project_root}/submodules/lev/lev-fiber/src/*.{ml,mli})
-+;  (library
-+;   (name lev_fiber)
-+;   (libraries unix dyn stdune threads.posix fiber lev lev_fiber_util)))
-+; (subdir
-+;  lev
-+;  (copy_files# %{project_root}/submodules/lev/lev/vendor/*.c)
-+;  (copy_files#
-+;   %{project_root}/submodules/lev/lev/vendor/{ev,ev_vars,ev_wrap}.h)
-+;  (copy_files# %{project_root}/submodules/lev/lev/src/*.{ml,mli,c,h})
-+;  (library
-+;   (name lev)
-+;   (synopsis "libev bindings")
-+;   (libraries unix)
-+;   (foreign_stubs
-+;    (language c)
-+;    (extra_deps
-+;     ev_kqueue.c
-+;     ev_epoll.c
-+;     ev_iouring.c
-+;     ev_poll.c
-+;     ev_port.c
-+;     ev_select.c
-+;     ev_win32.c)
-+;    (names lev_stubs ev)))))
-+;
-diff --git a/ocaml-lsp-server/src/action_inline.ml b/ocaml-lsp-server/src/action_inline.ml
-index 2627123..3c8a2b8 100644
---- a/ocaml-lsp-server/src/action_inline.ml
-+++ b/ocaml-lsp-server/src/action_inline.ml
-@@ -303,7 +303,12 @@ let inline_edits pipeline task =
-               Texp_construct
-                 ( _
-                 , _
--                , [ { exp_desc = Texp_ident { path = Pident id; lid = { loc; _ }; _ }; _ } ]
-+                , _
-+                , [ ( _
-+                    , { exp_desc = Texp_ident { path = Pident id; lid = { loc; _ }; _ }
-+                      ; _
-+                      } )
-+                  ]
-                 , _ )
-           ; _
-           } )
-diff --git a/ocaml-lsp-server/src/action_mark_remove_unused.ml b/ocaml-lsp-server/src/action_mark_remove_unused.ml
-index 8d951b2..909ba0b 100644
---- a/ocaml-lsp-server/src/action_mark_remove_unused.ml
-+++ b/ocaml-lsp-server/src/action_mark_remove_unused.ml
-@@ -67,7 +67,7 @@ let enclosing_pos pipeline pos =
-    Returns an edit that silences the 'unused value' warning. *)
- let rec mark_value_unused_edit name contexts =
-   match contexts with
--  | Browse_raw.Pattern { pat_desc = Tpat_record (pats, _); _ } :: cs ->
-+  | Browse_raw.Pattern { pat_desc = Tpat_record (pats, _, _, _); _ } :: cs ->
-     let m_field_edit =
-       List.find_map
-         pats
+diff --git a/ocaml-lsp-server/src/inference.ml b/ocaml-lsp-server/src/inference.ml
+index 053d86a..6f4613c 100644
+--- a/ocaml-lsp-server/src/inference.ml
++++ b/ocaml-lsp-server/src/inference.ml
+@@ -22,27 +22,24 @@ let infer_missing_intf_for_impl ~log_info impl_doc intf_doc =
+   match Document.kind impl_doc, Document.kind intf_doc with
+   | `Merlin impl, `Merlin intf
+     when Document.Merlin.kind impl = Impl && Document.Merlin.kind intf = Intf ->
+-    let drop_existing_ids full_sig cur_sig =
+-      let existing_ids = List.map cur_sig ~f:Types.signature_item_id in
+-      List.filter
+-        ~f:(fun si ->
+-          let id = Types.signature_item_id si in
+-          not (List.mem existing_ids id ~equal:Ident.equal))
+-        full_sig
++    let* existing_ids =
++      Document.Merlin.with_pipeline_exn ~log_info ~priority intf (fun pipeline ->
++        Mpipeline.typer_result pipeline
++        |> get_doc_signature
++        |> List.map ~f:Types.signature_item_id)
+     in
+-    let* typers = Fiber.parallel_map ~f:(get_typer ~log_info) [ impl; intf ] in
+-    (match typers with
+-     | [ impl_typer; intf_typer ] ->
+-       let full_sig = get_doc_signature impl_typer in
+-       let cur_sig = get_doc_signature intf_typer in
+-       let sig_update = drop_existing_ids full_sig cur_sig in
+-       let env = Mtyper.initial_env impl_typer in
+-       let* intf_cfg = Document.Merlin.mconfig intf in
+-       let verbosity = intf_cfg.query.verbosity in
+-       Printtyp.wrap_printing_env ~verbosity env (fun () ->
+-         Format.asprintf "%a@." Printtyp.signature sig_update)
+-       |> Fiber.return
+-     | _ -> Code_error.raise_s [%message "promblem encountered with Merlin typer_result"])
++    let* intf_cfg = Document.Merlin.mconfig intf in
++    let verbosity = intf_cfg.query.verbosity in
++    (* Printing can load .cmi files, so it needs the impl pipeline's state and load path. *)
++    Document.Merlin.with_pipeline_exn ~log_info ~priority impl (fun pipeline ->
++      let impl_typer = Mpipeline.typer_result pipeline in
++      let sig_update =
++        List.filter (get_doc_signature impl_typer) ~f:(fun si ->
++          not (List.mem existing_ids (Types.signature_item_id si) ~equal:Ident.equal))
++      in
++      let env = Mtyper.initial_env impl_typer in
++      Printtyp.wrap_printing_env ~verbosity env (fun () ->
++        Format.asprintf "%a@." Printtyp.signature sig_update))
+   | _ -> Code_error.raise_s [%message "expected implementation and interface documents"]
+ ;;
+ 
+@@ -163,13 +160,11 @@ let select_matching_range ~first ~last sig_type_list =
+ (** Formats both the old and new signatures as they would appear in the interface. If they
+     differ, create a text edit that updates to the new signature. *)
+ let text_edit_opt shared_signature ~formatter =
+-  let+ sig_strings =
+-    Fiber.parallel_map ~f:formatter [ shared_signature.old_sig; shared_signature.new_sig ]
+-  in
+-  match sig_strings with
+-  | [ oldText; newText ] when not (String.equal oldText newText) ->
+-    Some ({ range = shared_signature.range; newText } : TextEdit.t)
+-  | _ -> None
++  let oldText = formatter shared_signature.old_sig in
++  let newText = formatter shared_signature.new_sig in
++  match String.equal oldText newText with
++  | true -> None
++  | false -> Some ({ range = shared_signature.range; newText } : TextEdit.t)
+ ;;
+ 
+ (** Produces text edits for every signature where the [formatter] produces a different
+@@ -182,7 +177,7 @@ let build_signature_edits
+       new_sigs : Types.signature)
+   ~((* Inferred by Merlin from the implementation. *)
+       formatter :
+-      Types.signature_item -> string Fiber.t)
++      Types.signature_item -> string)
+   =
+   (* These are [Typedtree.signature_item]s, and we need them for the location. *)
+   let in_range_tree_items =
+@@ -206,8 +201,7 @@ let build_signature_edits
+       in_range_tree_items
+       ~f:(find_shared_signature ~old_sigs:in_range_old_sigs ~new_sigs:in_range_new_sigs)
+   in
+-  let+ updates = Fiber.parallel_map shared_signatures ~f:(text_edit_opt ~formatter) in
+-  List.filter_opt updates
++  List.filter_map shared_signatures ~f:(text_edit_opt ~formatter)
+ ;;
+ 
+ (** Called by the code action for update-signatures. *)
+@@ -232,22 +226,20 @@ let update_signatures
+     | None -> Fiber.return []
+     | Some impl_doc ->
+       let impl_merlin = Document.merlin_exn impl_doc in
+-      let* typers =
+-        Fiber.parallel_map [ intf_merlin; impl_merlin ] ~f:(get_typer ~log_info)
+-      in
+-      let intf_typer = List.hd_exn typers in
+-      let impl_typer = List.nth_exn typers 1 in
+-      (match Mtyper.get_typedtree intf_typer with
+-       | `Interface old_intf ->
+-         let formatter sig_item =
+-           let* config = Document.Merlin.mconfig intf_merlin in
+-           let verbosity = config.query.verbosity in
+-           let env = Mtyper.initial_env intf_typer in
+-           Fiber.return
+-             (Printtyp.wrap_printing_env ~verbosity env (fun () ->
+-                Format.asprintf "%a@." Printtyp.signature [ sig_item ]))
+-         in
+-         let new_sigs = get_doc_signature impl_typer in
+-         build_signature_edits ~old_intf ~new_sigs ~range ~formatter
+-       | _ -> Code_error.raise_s [%message "expected an interface"]))
++      let* impl_typer = get_typer ~log_info impl_merlin in
++      let new_sigs = get_doc_signature impl_typer in
++      (* Print both signatures in the interface's env, as they'd appear there. Printing
++         can load .cmi files, so it needs the intf pipeline's state and load path. *)
++      Document.Merlin.with_pipeline_exn ~log_info ~priority intf_merlin (fun pipeline ->
++        let intf_typer = Mpipeline.typer_result pipeline in
++        match Mtyper.get_typedtree intf_typer with
++        | `Interface old_intf ->
++          let verbosity = (Mpipeline.final_config pipeline).query.verbosity in
++          let env = Mtyper.initial_env intf_typer in
++          let formatter sig_item =
++            Printtyp.wrap_printing_env ~verbosity env (fun () ->
++              Format.asprintf "%a@." Printtyp.signature [ sig_item ])
++          in
++          build_signature_edits ~old_intf ~new_sigs ~range ~formatter
++        | `Implementation _ -> Code_error.raise_s [%message "expected an interface"]))
+ ;;
+diff --git a/ocaml-lsp-server/src/ocaml_lsp_server.ml b/ocaml-lsp-server/src/ocaml_lsp_server.ml
+index 21447e8..164b37c 100644
+--- a/ocaml-lsp-server/src/ocaml_lsp_server.ml
++++ b/ocaml-lsp-server/src/ocaml_lsp_server.ml
+@@ -145,7 +145,7 @@ let initialize_info (client_capabilities : ClientCapabilities.t) : InitializeRes
+       ~codeLensProvider
+       ~referencesProvider:(`Bool true)
+       ~documentHighlightProvider:(`Bool true)
+-      ~documentFormattingProvider:(`Bool false)
++      ~documentFormattingProvider:(`Bool true)
+       ~selectionRangeProvider:(`Bool true)
+       ~documentSymbolProvider:(`Bool true)
+       ~workspaceSymbolProvider:(`Bool true)
+diff --git a/ocaml-lsp-server/src/util.ml b/ocaml-lsp-server/src/util.ml
+index 8a20f45..2ba8b4e 100644
+--- a/ocaml-lsp-server/src/util.ml
++++ b/ocaml-lsp-server/src/util.ml
+@@ -87,7 +87,9 @@ let get_doc_id ~(params : Jsonrpc.Structured.t option) =
+   | Some (`Assoc params) ->
+     List.Assoc.find ~equal:String.equal params "textDocument"
+     |> Option.map ~f:TextDocumentIdentifier.t_of_yojson
+-  | Some (`List [ json_uri ]) -> Some (TextDocumentIdentifier.t_of_yojson json_uri)
++  | Some (`List [ json_uri ]) ->
++    (* Requests like [ocamllsp/switchImplIntf] take the bare [DocumentUri.t]. *)
++    Some (TextDocumentIdentifier.create ~uri:(DocumentUri.t_of_yojson json_uri))
+   | _ -> None
+ ;;
+ 

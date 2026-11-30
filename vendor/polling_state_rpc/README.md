@@ -1,5 +1,4 @@
-Polling_state_rpc
-=================
+# Polling_state_rpc
 
 `polling_state_rpc` is an RPC library that allows a client to watch a piece of data and
 poll the server for updates. The library uses `diff` to send only the relevant updates

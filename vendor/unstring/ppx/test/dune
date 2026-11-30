@@ -1,6 +1,6 @@
 (library
  (name ppx_unstring_tests)
  (public_name unstring.ppx_tests)
- (libraries core unstring)
+ (libraries core base.shadow_stdlib unstring)
  (preprocess
-  (pps ppx_jane ppx_unstring)))
+  (pps ppx_jane ppx_unstring -compare-require-explicit-locality)))

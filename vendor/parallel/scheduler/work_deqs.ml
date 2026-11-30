@@ -100,7 +100,7 @@ let[@inline] wake { workers; _ } ~idx =
 
      We use a spinlock here because we don't expect this lock to ever be contended for
      very long; all critical sections are bounded and short. *)
-  Sync.Mutex.with_access Sync.spinning mutex ~f:(fun _ _ : bool ->
+  Sync.Mutex.with_access Sync.spinning mutex ~f:(fun _ : bool ->
     (* We first [Atomic.get] because it's more efficient (on x86) to do a nonatomic load
        to check that we want to attempt waking before the atomic exchange, which locks the
        cache line (test-and-test-and-set). *)
@@ -154,7 +154,7 @@ let[@inline] try_wake { workers; sleepers; _ } ~n =
           if Await.Awaitable.exchange sleepy false
           then
             (* Lock to wait until the queue is actually sleeping. *)
-            Sync.Mutex.with_access Sync.spinning mutex ~f:(fun _ _ ->
+            Sync.Mutex.with_access Sync.spinning mutex ~f:(fun _ ->
               Await.Awaitable.signal sleepy);
           find (i + 1) ~n:(n - 1))
         else find (i + 1) ~n)
@@ -204,7 +204,7 @@ let work { global_queue; workers; sleepers } ~await ~cancellation =
   let idx = Multicore.current_domain () in
   let (P { queue = self; sleepy; mutex }) = Iarray.get workers idx in
   let sync = Obj.magic_unyielding (Await.sync await) in
-  let rec go spin cw key =
+  let rec go #(spin, cw, key) =
     let task =
       match
         Wsdeq.pop
@@ -233,7 +233,7 @@ let work { global_queue; workers; sleepers } ~await ~cancellation =
           task ();
           Sync.yield sync)
       in
-      go spin cw key
+      go #(spin, cw, key)
     | Null ->
       Atomic.incr sleepers;
       Await.Awaitable.set sleepy true;
@@ -250,7 +250,7 @@ let work { global_queue; workers; sleepers } ~await ~cancellation =
       Atomic.decr sleepers;
       (match outcome with
        | Canceled -> #((), key)
-       | Signaled -> go spin cw key
+       | Signaled -> go #(spin, cw, key)
        | Terminated ->
          (match (raise Await.Terminated : Nothing.t) with
           | _ -> .))

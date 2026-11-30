@@ -745,15 +745,12 @@ let literal_object self_id (fields : field_desc list) =
                 body
           | _ -> body
         in
-        let ghost_self_id =
-          { self_id with ppat_loc = { self_id.ppat_loc with loc_ghost = true } }
-        in
         lift_function_body_constraint
           (Ast_builder.Default.pexp_fun
              ~loc:{ body.pexp_loc with loc_ghost = true }
              Nolabel
              None
-             ghost_self_id
+             self_id
              body)
   in
   let extra_types =

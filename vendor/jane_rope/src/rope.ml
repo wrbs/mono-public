@@ -180,11 +180,8 @@ let is_prefix t ~prefix =
   prefix.len <= t.len && Tree.either_is_prefix_of_other t.tree prefix.tree
 ;;
 
-let%template[@mode local] equal a b =
-  a.len = b.len && Tree.either_is_prefix_of_other a.tree b.tree
-;;
-
-let%template equal a b = (equal [@mode local]) a b
+let equal_internal a b = a.len = b.len && Tree.either_is_prefix_of_other a.tree b.tree
+let%template[@mode __ = (local, global)] equal a b = equal_internal a b
 
 let quickcheck_generator =
   let open Base_quickcheck in

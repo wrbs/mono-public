@@ -17,7 +17,12 @@ module Style = struct
     ; {%css|
         outline: none;
         &::placeholder {
-          color: %{Css_gen.Color.to_string_css Colors.Text.input_placeholder};
+          color: %{Colors.Css_values.Text.input_placeholder};
+          opacity: 1;
+        }
+
+        &:disabled::placeholder {
+          color: %{Colors.Css_values.Text.disabled};
         }
       |}
     ]
@@ -48,10 +53,10 @@ module Style = struct
   let focus_color (intent : Skyline_field_v2.Intent.t) =
     let border, shadow =
       match intent with
-      | `Primary -> Colors.Border.primary, Colors.Shadow.primary
-      | `Danger -> Colors.Border.danger, Colors.Shadow.danger
-      | `Success -> Colors.Border.success, Colors.Shadow.success
-      | `Warning -> Colors.Border.warning, Colors.Shadow.warning
+      | `Primary -> Colors.Css_values.Border.primary, Colors.Css_values.Shadow.primary
+      | `Danger -> Colors.Css_values.Border.danger, Colors.Css_values.Shadow.danger
+      | `Success -> Colors.Css_values.Border.success, Colors.Css_values.Shadow.success
+      | `Warning -> Colors.Css_values.Border.warning, Colors.Css_values.Shadow.warning
     in
     Attr.many
       [ {%css|
@@ -62,15 +67,15 @@ module Style = struct
           /* focus-within includes itself along with dependents, so we can use it for both
             the composite view and the default. */
             &:focus-within {
-            background-color: %{Colors.Background.input_active#Css_gen.Color};
-            border-color: %{border#Css_gen.Color};
-            box-shadow: 0 0 0 3px %{shadow#Css_gen.Color};
+            background-color: %{Colors.Css_values.Background.input_active};
+            border-color: %{border};
+            box-shadow: 0 0 0 3px %{shadow};
           }
         |}
       ]
   ;;
 
-  let disabled = Attr.many Classes.[ bg_input_disabled; text_input_placeholder ]
+  let disabled = Attr.many Classes.[ bg_input_disabled; text_disabled ]
 end
 
 module Elements = struct
@@ -113,7 +118,9 @@ let content' ?test_selector ?placeholder ?(attrs = []) ?(error = Ok ()) ~input_a
 let content ?test_selector ?attrs ?placeholder ~state () =
   let value, set_value = state in
   let input_attrs =
-    [ Attr.value value; Attr.on_input (fun _ new_value -> set_value new_value) ]
+    [ Attr.value value
+    ; Attr.on_input_js_of_ocaml (fun _ new_value -> set_value new_value)
+    ]
   in
   content' ?test_selector ?placeholder ?attrs ~input_attrs ()
 ;;
@@ -155,7 +162,7 @@ module Composite = struct
             min-width: 0;
           |}
         ; Attr.value value
-        ; Attr.on_input (fun _ new_value -> set_value new_value)
+        ; Attr.on_input_js_of_ocaml (fun _ new_value -> set_value new_value)
         ; Attr.many attrs
         ]
       in
@@ -187,7 +194,7 @@ module Composite = struct
         ; {%css|
             display: inline-flex;
             align-items: center;
-            gap: %{Classes.spacing 1.#Css_gen.Length};
+            gap: #{Classes.spacing 1.#Css_gen.Length};
           |}
         ; Test_selector.attr_of_opt test_selector
         ; Attr.many attrs
@@ -202,7 +209,7 @@ end
 
 module Numeric = struct
   let prevent_non_numeric_keys =
-    Attr.on_keypress (fun event ->
+    Attr.on_keypress_js_of_ocaml (fun event ->
       let ( (* preventDefault on anything non-numeric ([0-9] and [.-_e]. *) ) =
         match Js_of_ocaml.Dom_html.Keyboard_code.of_event event with
         | Minus (* Covers [-] and [_]. *)
@@ -295,7 +302,7 @@ module Numeric = struct
       [ Attr.create "inputmode" "decimal"
       ; prevent_non_numeric_keys
       ; Attr.value raw
-      ; Attr.on_input (fun _ new_value -> set_raw new_value)
+      ; Attr.on_input_js_of_ocaml (fun _ new_value -> set_raw new_value)
       ]
     in
     content' ?test_selector ?placeholder ~attrs ~error ~input_attrs ()

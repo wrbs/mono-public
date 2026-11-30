@@ -1,0 +1,52 @@
+(* [%mutable] reference with no binding for that variable: expands in place, so the
+   compiler reports an unbound variable. *)
+let _err_mutable1 = [%mutable y]
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: Unbound value y
+|}]
+
+(* [%mutable] write with no binding for that variable *)
+let _err_mutable2 = [%mutable z <- 3]
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: Unbound instance variable or mutable variable z
+|}]
+
+(* [let%mutable] with multiple bindings *)
+let _err_mutable3 =
+  let%mutable x = 1
+  and y = 2 in
+  [%mutable x] + [%mutable y]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: let%mutable must have exactly one binding
+|}]
+
+(* [let%mutable] must bind a variable *)
+let _err_mutable4 =
+  let%mutable x, y = 1, 2 in
+  [%mutable x] + [%mutable y]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: let%mutable must bind a variable
+|}]
+
+(* Unsupported payload *)
+let _err_mutable5 = [%mutable 42]
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: unsupported payload for %mutable
+|}]

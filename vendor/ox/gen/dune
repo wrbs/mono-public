@@ -1,0 +1,8 @@
+(executables
+ (modes byte exe)
+ (names ox_interface_gen)
+ (libraries apply_style apply_style_client async build_rules_integration
+   core.command core_unix.command_unix core file_path filesystem.async
+   ocaml_parser ppxlib refactor_editor core_kernel.reversed_list)
+ (preprocess
+  (pps ppx_jane ppx_string_dedent ppxlib.metaquot)))

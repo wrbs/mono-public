@@ -48,5 +48,5 @@ val map_append : 'b list t -> 'a list -> f:('a -> 'b) -> 'b list t
 include Quickcheckable.S1 with type 'a t := 'a t
 
 module Stable : sig
-  module V1 : Stable1 with type 'a t = 'a t
+  module%template V1 : Stable1 [@mode local] with type 'a t = 'a t
 end

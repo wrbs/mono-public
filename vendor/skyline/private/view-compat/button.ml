@@ -1,5 +1,6 @@
 open! Core
 open! Bonsai_web
+module View = Bonsai_web_legacy_view
 
 module Style = struct
   include
@@ -72,7 +73,7 @@ let make ~attrs ~disabled ~intent ~tooltip ~on_click content =
   in
   let on_click =
     match disabled with
-    | false -> Vdom.Attr.on_click (const on_click)
+    | false -> Vdom.Attr.on_click_js_of_ocaml (const on_click)
     | true -> Vdom.Attr.empty
   in
   let title' = Option.value_map tooltip ~f:Vdom.Attr.title ~default:Vdom.Attr.empty in

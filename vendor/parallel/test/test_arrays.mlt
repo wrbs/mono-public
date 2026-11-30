@@ -1,0 +1,200 @@
+open! Base
+module Atomic = Portable.Atomic
+module A = Parallel.Arrays.Array
+
+[%%expect {| |}]
+
+(* Capturing a shared view must not bypass the callback's exclusive element access. *)
+let iter_cannot_capture_input (parallel : Parallel.t @ local) (array : int ref A.t) =
+  A.iteri parallel array ~f:(fun _ i r ->
+    r := (A.extract [@mode shared]) array (1 - i) (fun r -> r.contents))
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", lines 9-10, characters 28-72
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+let map_cannot_capture_input (parallel : Parallel.t @ local) (array : int ref A.t) =
+  A.map parallel array ~f:(fun _ r ->
+    r := (A.extract [@mode shared]) array 0 (fun r -> r.contents);
+    r)
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", lines 24-26, characters 26-6
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+let filter_cannot_capture_input (parallel : Parallel.t @ local) (array : int ref A.t) =
+  A.filter parallel array ~f:(fun _ r ->
+    r := (A.extract [@mode shared]) array 0 (fun r -> r.contents);
+    true)
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", lines 40-42, characters 29-9
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+let filter_map_cannot_capture_input (parallel : Parallel.t @ local) (array : int ref A.t) =
+  A.filter_map parallel array ~f:(fun _ r ->
+    r := (A.extract [@mode shared]) array 0 (fun r -> r.contents);
+    This r)
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", lines 56-58, characters 33-11
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+(* Even immutable elements are unsafe to read through an alias during an in-place write. *)
+let inplace_cannot_capture_input (parallel : Parallel.t @ local) array =
+  A.mapi_inplace parallel array ~f:(fun _ i _ -> (A.get [@mode shared]) array (1 - i))
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", line 73, characters 35-86
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+let sort_cannot_capture_input (parallel : Parallel.t @ local) (array : int A.t) =
+  let observed = Atomic.make 0 in
+  A.sort_inplace parallel array ~compare:(fun _ a b ->
+    Atomic.set observed ((A.get [@mode shared]) array 0);
+    Int.compare a b)
+  [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", lines 88-90, characters 41-20
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+let split_cannot_capture_input (parallel : Parallel.t @ local) (array : int A.t) =
+  let slice = A.Slice.slice array in
+  A.Slice.fork_join2
+    parallel
+    slice
+    (fun _ left -> A.Slice.set left 0 ((A.get [@mode shared]) array 1))
+    (fun _ _ -> ()) [@nontail]
+;;
+
+[%%expect
+  {|
+Line _, characters _-_:
+Error: This value is contended
+         because it is used inside the function at file "test_arrays.mlt", line 108, characters 4-71
+         which is expected to be portable.
+       However, the highlighted expression is expected to be shared or uncontended.
+|}]
+
+(* Portable callbacks still get mutable access to their assigned elements and slices. *)
+let mutate_elements (parallel : Parallel.t @ local) (array : int ref A.t) =
+  A.iter parallel array ~f:(fun _ r -> Int.incr r) [@nontail]
+;;
+
+let mutate_slices (parallel : Parallel.t @ local) (array : int A.t) =
+  let slice = A.Slice.slice array in
+  A.Slice.fork_join2
+    parallel
+    slice
+    (fun _ left -> A.Slice.set left 0 1)
+    (fun _ right -> A.Slice.set right 0 2) [@nontail]
+;;
+
+[%%expect {| |}]
+
+(* Read-only variants may still capture shared state, including their own input. *)
+let shared_callbacks (parallel : Parallel.t @ local) (array : int ref A.t @ shared) =
+  (A.iter [@mode shared]) parallel array ~f:(fun _ r ->
+    ignore (r.contents + (A.extract [@mode shared]) array 0 (fun r -> r.contents) : int));
+  let (_ : int A.t) =
+    (A.map [@mode shared]) parallel array ~f:(fun _ r ->
+      r.contents + (A.extract [@mode shared]) array 0 (fun r -> r.contents))
+  in
+  let (_ : int ref A.t) =
+    (A.filter [@mode shared]) parallel array ~f:(fun _ r ->
+      r.contents = (A.extract [@mode shared]) array 0 (fun r -> r.contents))
+  in
+  (A.filter_map [@mode shared]) parallel array ~f:(fun _ r ->
+    This (r.contents + (A.extract [@mode shared]) array 0 (fun r -> r.contents)))
+  [@nontail]
+;;
+
+let shared_slices (parallel : Parallel.t @ local) (array : int A.t @ shared) =
+  let slice = (A.Slice.slice [@mode shared]) array in
+  (A.Slice.fork_join2 [@mode shared])
+    parallel
+    slice
+    (fun _ left -> (A.Slice.get [@mode shared]) left 0 + (A.get [@mode shared]) array 1)
+    (fun _ right -> (A.Slice.get [@mode shared]) right 0 + (A.get [@mode shared]) array 0)
+  [@nontail]
+;;
+
+[%%expect {| |}]
+
+(* These operations never mutate the captured input, even in their default variants. *)
+let read_only_operations (parallel : Parallel.t @ local) (array : int A.t) =
+  let observed = Atomic.make 0 in
+  let observe () = Atomic.set observed ((A.get [@mode shared]) array 0) in
+  let (_ : int A.t) =
+    A.init parallel 2 ~f:(fun _ i ->
+      observe ();
+      i)
+  in
+  let (_ : int) =
+    A.fold
+      parallel
+      array
+      ~init:(fun () -> 0)
+      ~f:(fun _ acc a ->
+        observe ();
+        acc + a)
+      ~combine:(fun _ a b ->
+        observe ();
+        a + b)
+  in
+  let (_ : int A.t) =
+    A.sort parallel array ~compare:(fun _ a b ->
+      observe ();
+      Int.compare a b)
+  in
+  let #(_, _) =
+    A.scan parallel array ~init:0 ~f:(fun _ a b ->
+      observe ();
+      a + b)
+  in
+  ()
+;;
+
+[%%expect {| |}]

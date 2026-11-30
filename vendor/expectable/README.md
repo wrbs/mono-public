@@ -1,5 +1,4 @@
-"Expectable"
-============
+# Expectable
 
 `Expectable` is a library that makes it easier to print ASCII tables in tests. All you
 need is a sexp, and Expectable will take care of the rest!
@@ -139,6 +138,34 @@ that contains lists.
 
 Maximum width of the printed table. This is useful to restrict the size of the table so
 that it fits within the editor window.
+
+## `pull_out_invariant_fields`
+
+Whether to remove fields whose values are the same in every row from the main table and
+print them in a separate `field`/`value` table above it.
+
+<!-- $MDX file=test/readme.ml,part=pull_out_invariant_fields -->
+```ocaml
+  [ test "capybara" Mammal 10; test "dog" Mammal 7; test "cat" Mammal 9 ]
+  |> Expectable.print ~pull_out_invariant_fields:true;
+  [%expect
+    {|
+    ┌─────────────────┬────────────────┐
+    │ invariant_field │ constant_value │
+    ├─────────────────┼────────────────┤
+    │ group           │ Mammal         │
+    └─────────────────┴────────────────┘
+
+    ┌─────────────┬─────┐
+    │ animal_name │ age │
+    ├─────────────┼─────┤
+    │ capybara    │ 10  │
+    │ dog         │  7  │
+    │ cat         │  9  │
+    └─────────────┴─────┘
+    |}]
+;;
+```
 
 ## `nested_columns`
 

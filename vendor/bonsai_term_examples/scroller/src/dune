@@ -1,7 +1,7 @@
 (library
  (name bonsai_term_scroller_example)
  (public_name bonsai_term_examples.scroller)
- (libraries async bonsai_term bonsai_term_components.scroller core file_path
-   filesystem.async)
+ (libraries bonsai_term_devtools_kernel async bonsai_term
+   bonsai_term_components.scroller core file_path filesystem.async)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai)))

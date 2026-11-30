@@ -649,7 +649,9 @@ end
 module Menu = struct
   include Menu
 
-  let create descriptions = of_supported_rpcs descriptions ~rpc_shapes:`Unknown
+  let create descriptions =
+    of_supported_rpcs descriptions ~rpc_shapes:`Unknown ~kinds:`Unknown
+  ;;
 
   let rpc =
     Rpc.create

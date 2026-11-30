@@ -62,6 +62,13 @@ end
 module Time_ns = struct
   include Core.Time_ns
 
+  let roundtrippable_arg_type =
+    Roundtrippable_arg_type.create
+      ~arg_type:Time_ns.arg_type
+      ~to_string:(Time_ns.to_string_abs ~zone:Time_ns.Zone.utc)
+      ~arg_placeholder:"TIME-UTC"
+  ;;
+
   module Span = struct
     include Core.Time_ns.Span
 
@@ -70,6 +77,17 @@ module Time_ns = struct
         ~arg_type:Core.Time_ns.Span.arg_type
         ~to_string:Core.Time_ns.Span.to_string
         ~arg_placeholder:"SPAN"
+    ;;
+  end
+
+  module Zone = struct
+    include Core.Time_ns.Zone
+
+    let roundtrippable_arg_type =
+      Roundtrippable_arg_type.create
+        ~arg_type:(Command.Arg_type.create Core.Time_ns.Zone.of_string)
+        ~to_string:Core.Time_ns.Zone.to_string
+        ~arg_placeholder:"TIMEZONE"
     ;;
   end
 end

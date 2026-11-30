@@ -229,14 +229,14 @@ let item_attr (type id) (t : id t Bonsai.t) : (id -> Vdom.Attr.t) Bonsai.t =
     Vdom.Attr.many
       [ Keyed_dom_ref.attr dom_refs ~key:id
       ; Vdom.Attr.tabindex (if is_focusable then 0 else -1)
-      ; Vdom.Attr.on_click (fun _ -> inject (Focus id) |> Effect.ignore_m)
+      ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> inject (Focus id) |> Effect.ignore_m)
       ]
 ;;
 
 let container_attr (type id) (t : id t) : Vdom.Attr.t =
   Vdom.Attr.many
-    [ Vdom.Attr.on_focusin (fun _ -> t.set_has_focus true)
-    ; Vdom.Attr.on_focusout (fun _ -> t.set_has_focus false)
+    [ Vdom.Attr.on_focusin_js_of_ocaml (fun _ -> t.set_has_focus true)
+    ; Vdom.Attr.on_focusout_js_of_ocaml (fun _ -> t.set_has_focus false)
     ]
 ;;
 

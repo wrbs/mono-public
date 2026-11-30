@@ -54,14 +54,14 @@ type _ token =
   | Never : [> `Never ] token
   | Token : { mutable state : state [@atomic] } -> [> `Token ] token
 
-type t = { token : [ `Never | `Token ] token @@ aliased contended global } [@@unboxed]
+type t = { token : [ `Never | `Token ] token @@ contended global } [@@unboxed]
 
 let same = Base.phys_equal
 let never = { token = Never }
 let always = { token = Token { state = S Canceled } }
 
 module Source = struct
-  type t = { token : [ `Token ] token @@ aliased contended global } [@@unboxed]
+  type t = { token : [ `Token ] token @@ contended global } [@@unboxed]
 
   let cancel { token = Token r } =
     match Atomic.Loc.get [%atomic.loc r.state] with
@@ -210,15 +210,18 @@ let with_linked_multi parents body =
   in
   (match add_to_parents parents with
    | Attached | Signaled -> ()
-   | Canceled -> if Trigger.drop trigger then Source.cancel source);
+   | Canceled ->
+     (match Trigger.drop trigger with
+      | Dropped -> Source.cancel source
+      | Already_signalled -> ()));
   match body { token } with
   | result ->
-    let _ : bool = Trigger.drop trigger in
+    let _ : Trigger.Dropped_or_already_signalled.t = Trigger.drop trigger in
     check_clean_and_close token;
     result
   | exception exn ->
     let bt = Backtrace.Exn.most_recent () in
-    let _ : bool = Trigger.drop trigger in
+    let _ : Trigger.Dropped_or_already_signalled.t = Trigger.drop trigger in
     check_clean_and_close token;
     Exn.raise_with_original_backtrace exn bt
 ;;

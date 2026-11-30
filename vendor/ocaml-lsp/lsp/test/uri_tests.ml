@@ -9,13 +9,24 @@ let run_with_modes f =
   f ()
 ;;
 
+let run_with_unix f =
+  let prev_win32 = !Lsp.Uri.Private.win32 in
+  Lsp.Uri.Private.win32 := false;
+  let result = f () in
+  Lsp.Uri.Private.win32 := prev_win32;
+  result
+;;
+
 let test_uri_parsing =
   let test s =
     let uri = Uri.t_of_yojson (`String s) in
     Printf.printf "%s -> %s\n" s (Uri.to_path uri);
-    match Uri.query uri with
+    (match Uri.query uri with
+     | None -> ()
+     | Some q -> Printf.printf "query: %s\n" q);
+    match Uri.fragment uri with
     | None -> ()
-    | Some q -> Printf.printf "query: %s\n" q
+    | Some fragment -> Printf.printf "fragment: %s\n" fragment
   in
   fun uris -> run_with_modes (fun () -> List.iter test uris)
 ;;
@@ -25,9 +36,11 @@ let%expect_test "test uri parsing" =
     [ "file:///Users/foo"
     ; "file:///c:/Users/foo"
     ; "file:///foo?x=y"
-    ; "http://xyz?foo#"
-    ; "http://xxx?"
-    ; "http://xyz?ab%3D1%23"
+    ; "file:///example#frag"
+    ; "file:///example?x=y#frag%23ment"
+    ; "http://example?foo#"
+    ; "http://example?"
+    ; "http://example?ab%3D1%23"
     ];
   [%expect
     {|
@@ -36,22 +49,34 @@ let%expect_test "test uri parsing" =
     file:///c:/Users/foo -> c:/Users/foo
     file:///foo?x=y -> /foo?x=y
     query: x=y
-    http://xyz?foo# -> /?foo
+    file:///example#frag -> /example
+    fragment: frag
+    file:///example?x=y#frag%23ment -> /example?x=y
+    query: x=y
+    fragment: frag#ment
+    http://example?foo# -> /?foo
     query: foo
-    http://xxx? -> /?
+    fragment:
+    http://example? -> /?
     query:
-    http://xyz?ab%3D1%23 -> /?ab=1#
+    http://example?ab%3D1%23 -> /?ab=1#
     query: ab=1#
     Windows:
     file:///Users/foo -> \Users\foo
     file:///c:/Users/foo -> c:\Users\foo
     file:///foo?x=y -> \foo?x=y
     query: x=y
-    http://xyz?foo# -> \?foo
+    file:///example#frag -> \example
+    fragment: frag
+    file:///example?x=y#frag%23ment -> \example?x=y
+    query: x=y
+    fragment: frag#ment
+    http://example?foo# -> \?foo
     query: foo
-    http://xxx? -> \?
+    fragment:
+    http://example? -> \?
     query:
-    http://xyz?ab%3D1%23 -> \?ab=1#
+    http://example?ab%3D1%23 -> \?ab=1#
     query: ab=1#
     |}]
 ;;
@@ -257,7 +282,7 @@ let%expect_test "of_string -> to_string" =
   [%expect
     {|
     Unix:
-    file://shares/pröjects/c%23/#l12 -> file://shares/pr%C3%B6jects/c%23/
+    file://shares/pröjects/c%23/#l12 -> file://shares/pr%C3%B6jects/c%23/#l12
     file://sh%c3%a4res/path -> file://sh%C3%A4res/path
     untitled:c:/Users/jrieken/Code/abc.txt -> untitled:c%3A/Users/jrieken/Code/abc.txt
     untitled:C:/Users/jrieken/Code/abc.txt -> untitled:c%3A/Users/jrieken/Code/abc.txt
@@ -269,7 +294,7 @@ let%expect_test "of_string -> to_string" =
     file:///pro%2Fjects/ -> file:///pro/jects/
     vscode://mount/test.ml -> vscode://mount/test.ml
     Windows:
-    file://shares/pröjects/c%23/#l12 -> file://shares/pr%C3%B6jects/c%23/
+    file://shares/pröjects/c%23/#l12 -> file://shares/pr%C3%B6jects/c%23/#l12
     file://sh%c3%a4res/path -> file://sh%C3%A4res/path
     untitled:c:/Users/jrieken/Code/abc.txt -> untitled:c%3A/Users/jrieken/Code/abc.txt
     untitled:C:/Users/jrieken/Code/abc.txt -> untitled:c%3A/Users/jrieken/Code/abc.txt
@@ -313,4 +338,19 @@ let%expect_test "of_string -> to_path" =
      -> \
     file://LöC%2FAL/host:8080/projects/ -> \\LöC\AL\host:8080\projects\
     |}]
+;;
+
+let%expect_test "[split_on_share]" =
+  let uri =
+    Uri.of_path "/usr/local/home/user/workspaces/fe-123456789/+share+/foo/bar/baz.ml"
+  in
+  let before_share, share_and_after =
+    run_with_unix (fun () -> Uri.split_on_share uri) |> Option.get
+  in
+  print_endline (File_path.Absolute.to_string (File_path.Absolute.of_parts before_share));
+  [%expect {| /usr/local/home/user/workspaces/fe-123456789 |}];
+  print_endline
+    (File_path.Relative.to_string
+       (File_path.Relative.of_parts share_and_after |> Option.get));
+  [%expect {| +share+/foo/bar/baz.ml |}]
 ;;

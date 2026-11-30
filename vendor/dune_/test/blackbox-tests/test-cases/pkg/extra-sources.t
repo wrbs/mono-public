@@ -1,8 +1,5 @@
 Fetch from more than one source
 
-  $ . ../git-helpers.sh
-  $ . ./helpers.sh
-
   $ make_lockdir
   $ mkdir foo
   $ cat >foo/bar <<EOF
@@ -13,7 +10,7 @@ Fetch from more than one source
   > this is baz
   > EOF
 
-  $ cat >dune.lock/test.pkg <<EOF
+  $ make_lockpkg test <<EOF
   > (version 0.0.1)
   > (source (copy $PWD/foo))
   > (extra_sources (mybaz (copy $PWD/baz)))
@@ -110,17 +107,19 @@ Lock the dependency, it should generate an a lock dir that references both the
 url and the extra source.
 
   $ add_mock_repo_if_needed
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - needs-patch.0.0.1
 
-  $ sed -E 's/md5=[0-9a-f]+/md5=$HASH/g' dune.lock/needs-patch.pkg
+  $ dune_cmd subst 'md5=[0-9a-f]+' 'md5=$HASH'< "${default_lock_dir}/needs-patch.0.0.1.pkg"
   (version 0.0.1)
   
   (build
-   (progn
-    (patch required.patch)
-    (run dune build -p %{pkg-self:name} -j %{jobs})))
+   (all_platforms
+    ((action
+      (progn
+       (patch required.patch)
+       (run dune build -p %{pkg-self:name} -j %{jobs}))))))
   
   (source
    (fetch
@@ -168,7 +167,7 @@ application order of them mattering:
 
 Lock the project to use that new package
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - needs-patch.0.0.2
 

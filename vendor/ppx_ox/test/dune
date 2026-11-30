@@ -1,0 +1,5 @@
+(library
+ (name ppx_ox_test)
+ (libraries ox.kernel sexplib0)
+ (preprocess
+  (pps ppx_ox ppx_box ppx_template ppx_expect ppx_sexp_conv)))

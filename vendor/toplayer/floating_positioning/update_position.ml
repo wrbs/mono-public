@@ -39,6 +39,27 @@ module Side = struct
   ;;
 end
 
+module Resolved_alignment = struct
+  let to_string = function
+    | Alignment.Start -> "start"
+    | End -> "end"
+  ;;
+
+  let of_placement = function
+    | Placement.Top_start | Bottom_start | Left_start | Right_start ->
+      Some Alignment.Start
+    | Top_end | Bottom_end | Left_end | Right_end -> Some End
+    | Top | Bottom | Left | Right -> None
+  ;;
+end
+
+module Placement_strategy = struct
+  type t =
+    | Automatic
+    | Automatic_restricted_to of Side.t Nonempty_list.t
+    | Fixed of Side.t
+end
+
 module Match_anchor_side = struct
   type t =
     | Grow_to_match
@@ -56,6 +77,7 @@ module Accessors = struct
   let floating_min_height = "--floatingMinHeight"
   let floating_min_width = "--floatingMinWidth"
   let data_floating_placement = "data-floating-placement"
+  let data_floating_alignment = "data-floating-alignment"
   let data_floating_arrow_placement = "data-floating-arrow-placement"
 
   (* height/width: fit-content are browser defaults for popovers.
@@ -76,11 +98,11 @@ module Accessors = struct
             .floating {
               box-sizing: border-box;
 
-              height: %{`Var_with_default (floating_height, `Raw "fit-content")#Css_gen.Length};
-              width: %{`Var_with_default (floating_width, `Raw "fit-content")#Css_gen.Length};
-              min-height: %{`Var floating_min_height#Css_gen.Length};
-              min-width: %{`Var floating_min_width#Css_gen.Length};
-              max-width: %{`Var_with_default (floating_max_width, Css_gen.Length.percent100)#Css_gen.Length};
+              height: #{`Var_with_default (floating_height, `Raw "fit-content")#Css_gen.Length};
+              width: #{`Var_with_default (floating_width, `Raw "fit-content")#Css_gen.Length};
+              min-height: #{`Var floating_min_height#Css_gen.Length};
+              min-width: #{`Var floating_min_width#Css_gen.Length};
+              max-width: #{`Var_with_default (floating_max_width, Css_gen.Length.percent100)#Css_gen.Length};
             }
           }
         |}]
@@ -91,8 +113,8 @@ module Accessors = struct
   let arrow_container =
     [%css
       {|
-        left: %{`Var floating_arrow_left#Css_gen.Length};
-        top: %{`Var floating_arrow_top#Css_gen.Length};
+        left: #{`Var floating_arrow_left#Css_gen.Length};
+        top: #{`Var floating_arrow_top#Css_gen.Length};
         position: absolute;
         display: flex;
         align-items: center;
@@ -179,7 +201,7 @@ let single_update
   ~(floating : Dom_html.element Js.t)
   ~arrow_selector
   ~match_anchor_side_length
-  side
+  placement_strategy
   alignment
   (offset : Offset.t)
   strategy
@@ -190,20 +212,42 @@ let single_update
     then [ Middleware.Offset.create offset ]
     else []
   in
+  let auto_placement ?allowed_placements () =
+    ( Some Placement.Top
+    , [ Middleware.Auto_placement.create
+          (Middleware.Auto_placement.Options.create
+             ?alignment
+             ?allowed_placements
+             ?padding
+             ())
+      ] )
+  in
+  let fixed_placement side =
+    ( Some (placement side alignment)
+    , [ Middleware.Flip.create { padding }
+      ; Middleware.Shift.create
+          { padding
+          ; limiter =
+              Middleware.Shift.Limiter.create { main_axis = true; cross_axis = true }
+          }
+      ] )
+  in
   let placement, placement_middleware =
-    match side with
-    | None ->
-      let auto_placement = Middleware.Auto_placement.create { alignment; padding } in
-      Some Placement.Top, [ auto_placement ]
-    | Some side ->
-      ( Some (placement side alignment)
-      , [ Middleware.Flip.create { padding }
-        ; Middleware.Shift.create
-            { padding
-            ; limiter =
-                Middleware.Shift.Limiter.create { main_axis = true; cross_axis = true }
-            }
-        ] )
+    match placement_strategy with
+    | Placement_strategy.Automatic -> auto_placement ()
+    | Automatic_restricted_to allowed_sides ->
+      let allowed_placements =
+        let allowed_sides = Nonempty_list.to_list allowed_sides in
+        match alignment with
+        | None -> List.map allowed_sides ~f:(fun side -> placement side None)
+        | Some _ ->
+          (* Include both start and end alignments in [allowed_sides] so the alignment can
+             flip if needed *)
+          List.concat_map allowed_sides ~f:(fun side ->
+            [ placement side (Some Alignment.Start); placement side (Some End) ])
+      in
+      auto_placement ~allowed_placements ()
+    | Fixed side -> fixed_placement side
   in
   let arrow_element =
     let%bind.Option arrow_selector in
@@ -296,6 +340,12 @@ let single_update
        floating##setAttribute
          (Js.string Accessors.data_floating_placement)
          (Js.string (Side.to_string side));
+       (match Resolved_alignment.of_placement placement with
+        | Some alignment ->
+          floating##setAttribute
+            (Js.string Accessors.data_floating_alignment)
+            (Js.string (Resolved_alignment.to_string alignment))
+        | None -> floating##removeAttribute (Js.string Accessors.data_floating_alignment));
        match middleware_data, arrow_element with
        | Some { arrow = Some { x; y } }, Some arrow_element ->
          set_or_remove_style
@@ -314,6 +364,7 @@ let single_update
 
 let clear_floating_properties element =
   element##removeAttribute (Js.string Accessors.data_floating_placement);
+  element##removeAttribute (Js.string Accessors.data_floating_alignment);
   remove_style element "top";
   remove_style element "left";
   remove_style element "max-height";

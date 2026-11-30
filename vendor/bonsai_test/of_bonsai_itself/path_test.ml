@@ -140,7 +140,7 @@ let%expect_test "Bisimulating run length encoding path id comparison and slow bu
   ()
 ;;
 
-let%expect_test ("distribution of quick_test samples" [@tags "no-js"]) =
+let%expect_test ("distribution of quick_test samples" [@tags "64-bits-only"]) =
   print_s
     [%message
       ""

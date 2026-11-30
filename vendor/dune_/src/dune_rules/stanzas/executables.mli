@@ -27,7 +27,7 @@ module Link_mode : sig
     -> loc:Loc.t
     -> ext_obj:Filename.Extension.t
     -> ext_dll:Filename.Extension.t
-    -> string
+    -> Filename.Extension.t
 
   module Map : sig
     include Map.S with type key = t
@@ -45,7 +45,7 @@ type t =
   ; optional : bool
   ; buildable : Buildable.t
   ; package : Package.t option
-  ; promote : Rule.Promote.t option
+  ; promote : Rule_mode.Promote.t option
   ; install_conf : Install_conf.t option
   ; embed_in_plugin_libraries : (Loc.t * Lib_name.t) list
   ; forbidden_libraries : (Loc.t * Lib_name.t) list

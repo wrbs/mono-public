@@ -194,24 +194,32 @@ include struct
     |> Or_error.ok_exn
   ;;
 
-  let compare_m__t
+  let%template[@mode m = (global, local)] compare_m__t
     (type l r)
-    (module L : With_compare with type t = l)
-    (module R : With_compare with type t = r)
-    t1
-    t2
+    ((module L) : ((module With_compare with type t = l)[@mode m]))
+    ((module R) : ((module With_compare with type t = r)[@mode m]))
+    (t1 @ m)
+    (t2 @ m)
     =
-    Map.compare_m__t (module L) R.compare t1.left_to_right t2.left_to_right
+    (Map.compare_m__t [@mode m])
+      (module L)
+      (R.compare [@mode m])
+      t1.left_to_right
+      t2.left_to_right
   ;;
 
-  let equal_m__t
+  let%template[@mode m = (global, local)] equal_m__t
     (type l r)
-    (module L : With_equal with type t = l)
-    (module R : With_equal with type t = r)
-    t1
-    t2
+    ((module L) : ((module With_equal with type t = l)[@mode m]))
+    ((module R) : ((module With_equal with type t = r)[@mode m]))
+    (t1 @ m)
+    (t2 @ m)
     =
-    Map.equal_m__t (module L) R.equal t1.left_to_right t2.left_to_right
+    (Map.equal_m__t [@mode m])
+      (module L)
+      (R.equal [@mode m])
+      t1.left_to_right
+      t2.left_to_right
   ;;
 
   let hash_fold_m__t

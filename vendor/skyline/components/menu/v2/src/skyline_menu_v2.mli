@@ -35,11 +35,12 @@ module Options = Skyline_menu_v2_options
 
 module Position : sig
   (** Determines the position of the popover relative to the anchor element. [Auto]
-      chooses the placement with the most avialable space, while the other options prefer
-      to place the popover at the given position (falling back to a different position if
-      the popover would otherwise overflow the page). *)
+      chooses the placement with the most available space, and [Auto_vertical] does the
+      same while only considering [Top] and [Bottom]. The other options prefer the given
+      position and fall back to the opposite side when necessary. *)
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -88,7 +89,7 @@ type t = private
 (** Creates a menu [t] that can be attached to elements via [on_click] or
     [on_contextmenu].
 
-    - [?size] controls the size of the menu items (defaults to [`Md])
+    - [?size] controls the size of the menu items (defaults to [`Sm])
     - [?position] sets the popover position relative to the anchor (defaults to [Auto])
     - [?alignment] sets the popover alignment relative to the anchor (defaults to [Start])
     - [?state] allows controlling the menu state externally *)

@@ -34,8 +34,8 @@ module Style = struct
         [ grid
         ; {%css|
             grid-template-columns: auto 1fr;
-            row-gap: %{spacing gap#Css_gen.Length};
-            column-gap: %{spacing 4.0#Css_gen.Length};
+            row-gap: #{spacing gap#Css_gen.Length};
+            column-gap: #{spacing 4.0#Css_gen.Length};
           |}
         ]
   ;;
@@ -68,10 +68,13 @@ module Pair = struct
     let key =
       {%html|
         <Skyline_text_v2.view
-          *{Classes.[inline_flex; flex_row; gap 1.0; items_center]}
+          *{Classes.[ inline_flex; flex_row; gap 1.0; items_center ]}
           ~size
           ~color:%{`Secondary}
-          >?{icon}#{key}</>
+        >
+          ?{icon}
+          #{key}
+        </>
       |}
     in
     let children =
@@ -81,13 +84,17 @@ module Pair = struct
   ;;
 end
 
-let view ?(attrs = []) ?(size = `Md) ?(layout = Layout.Two_columns) (pairs : Pair.t list) =
+let view ?(attrs = []) ?(size = `Sm) ?(layout = Layout.Two_columns) (pairs : Pair.t list) =
   let open Classes in
   let style = Style.layout ~user_gap:size layout in
   let render_key_value (pair : Pair.t) =
     let key, value = pair ~size in
-    [ {%html|<div *{Classes.[flex; items_start]}>%{key}</div>|}
-    ; {%html|<div %{flex} %{flex_col}>*{value}</div>|}
+    [ {%html|<div *{Classes.[ flex; items_start ]}>%{key}</div>|}
+    ; {%html|
+        <div %{flex} %{flex_col}>
+          *{value}
+        </div>
+      |}
     ]
   in
   let items =
@@ -103,7 +110,11 @@ let view ?(attrs = []) ?(size = `Md) ?(layout = Layout.Two_columns) (pairs : Pai
         </div>
       |}
   in
-  {%html|<div *{style} *{attrs}>*{items}</div>|}
+  {%html|
+    <div *{style} *{attrs}>
+      *{items}
+    </div>
+  |}
 ;;
 
 module For_docs = struct

@@ -1,14 +1,14 @@
 open! Base
 open! Portable_kernel
 
-type t =
-  | T :
-      ('c : value_or_null mod contended portable).
-      { context : 'c
-      ; sync : #('c * Trigger.t global) @ local -> unit @@ portable
-      ; yield : ('c @ local -> unit) or_null @@ portable
-      }
-      -> t
+type ('c : value_or_null mod contended portable) inner =
+  { context : 'c
+  ; sync : #('c * Trigger.t global) @ local -> unit @@ portable
+  ; yield : ('c @ local -> unit) or_null @@ portable
+  }
+
+type t = T : ('c : value_or_null mod contended portable). 'c inner @@ aliased -> t
+[@@unboxed]
 
 let with_ ~yield ~sync context ~f = exclave_
   let (P access) = Capsule.Access.current () in

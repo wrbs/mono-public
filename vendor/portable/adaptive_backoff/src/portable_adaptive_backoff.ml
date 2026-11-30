@@ -12,7 +12,7 @@ module Random_key = struct
   ;;
 end
 
-let pow2_len = if Stdlib_shim.runtime5 () then 1 lsl Random_key.num_bits else 0
+let pow2_len = 1 lsl Random_key.num_bits
 let table = Atomic_array.create ~len:pow2_len 0
 
 let[@inline] index ~random_key =
@@ -27,22 +27,17 @@ let[@inline] index ~random_key =
    partial inlining will most likely increase generated code size without benefits such as
    reducing register pressure. *)
 let[@inline never] once ~random_key ~log_scale =
-  if Stdlib_shim.runtime5 ()
-  then (
-    let i = index ~random_key in
-    let n_contending_threads = Atomic_array.unsafe_fetch_and_add table i 1 + 1 in
-    let n = ref (Random.int (n_contending_threads lsl log_scale)) in
-    while 0 <= !n do
-      Stdlib_shim.Domain.cpu_relax ();
-      n := !n - 1
-    done;
-    Atomic_array.unsafe_sub table i 1)
-  else Stdlib_shim.Domain.cpu_relax ()
+  let i = index ~random_key in
+  let n_contending_threads = Atomic_array.unsafe_fetch_and_add table i 1 + 1 in
+  let n = ref (Random.int (n_contending_threads lsl log_scale)) in
+  while 0 <= !n do
+    Stdlib_shim.Domain.cpu_relax ();
+    n := !n - 1
+  done;
+  Atomic_array.unsafe_sub table i 1
 ;;
 
 let[@inline] once_unless_alone ~random_key ~log_scale =
-  if Stdlib_shim.runtime5 ()
-  then (
-    let i = index ~random_key in
-    if Atomic_array.unsafe_get table i <> 0 then once ~random_key ~log_scale)
+  let i = index ~random_key in
+  if Atomic_array.unsafe_get table i <> 0 then once ~random_key ~log_scale
 ;;

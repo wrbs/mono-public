@@ -3,7 +3,13 @@
  (public_name skyline.entrypoint)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai))
- (libraries bonsai_web core js_of_ocaml private_skyline_exn_handler
+ (libraries bonsai_web bonsai_web_components.css_color_scheme
+   bonsai_web.ui_view core js_of_ocaml private_skyline_exn_handler
    private_skyline_keyboard_shortcut private_skyline_theme
    private_skyline_toast private_skyline_view_compat skyline_media_query_v1
-   skyline_theme_v1))
+   skyline_theme_v1 skyline_tokens_v2))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

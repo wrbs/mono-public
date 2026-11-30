@@ -4,15 +4,17 @@ open! Import
 (** See [Adaptive_backoff.once] *)
 let log_scale = 11
 
-type 'a t = 'a Modes.Portended.t list Awaitable.t
+type ('a : value_or_null) t = 'a Modes.Portended.t list Awaitable.t
 
 let create ?padded () = Awaitable.make ?padded []
 
-let sexp_of_t (type a : value mod contended) sexp_of_a (t : a t) =
+let sexp_of_t (type a : value_or_null mod contended) sexp_of_a (t : a t) =
   Awaitable.get t |> List.map ~f:(fun { portended } -> portended) |> [%sexp_of: a list]
 ;;
 
 let push t a =
+  (* Magic: elements are returned at once and popped exactly once. *)
+  let a = (Obj.magic_many [@mode portable contended]) a in
   let[@inline] rec loop () =
     let before = Awaitable.get t in
     match
@@ -55,7 +57,9 @@ let pop await t =
          Adaptive_backoff.once ~random_key:(Awaitable.random_key t) ~log_scale;
          loop state)
   in
-  loop Never_awaited [@nontail]
+  let result = loop Never_awaited in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
 ;;
 
 let pop_or_cancel await c t =
@@ -78,7 +82,9 @@ let pop_or_cancel await c t =
          Adaptive_backoff.once ~random_key:(Awaitable.random_key t) ~log_scale;
          loop state)
   in
-  loop Never_awaited [@nontail]
+  let result = loop Never_awaited in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
 ;;
 
 let pop_nonblocking t =
@@ -94,16 +100,22 @@ let pop_nonblocking t =
          Adaptive_backoff.once ~random_key:(Awaitable.random_key t) ~log_scale;
          loop ())
   in
-  loop () [@nontail]
+  let result = loop () in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
 ;;
 
 external portended_list
-  :  'a Modes.Portended.t list
-  -> 'a list @ contended portable
+  : ('a : value_or_null).
+  'a Modes.Portended.t list -> 'a list @ contended portable
   @@ portable
   = "%identity"
 
-let drain t = Awaitable.exchange t [] |> portended_list
+let drain t =
+  let result = Awaitable.exchange t [] |> portended_list in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
+;;
 
 let drain_blocking await t =
   let[@inline] rec loop () =
@@ -119,7 +131,9 @@ let drain_blocking await t =
          loop ()
        | _ :: _ as list -> portended_list list)
   in
-  loop () [@nontail]
+  let result = loop () in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
 ;;
 
 let drain_blocking_or_cancel await c t =
@@ -137,7 +151,9 @@ let drain_blocking_or_cancel await c t =
          loop ()
        | _ :: _ as list -> Completed (portended_list list))
   in
-  loop () [@nontail]
+  let result = loop () in
+  (* Magic: elements are pushed at unique and popped exactly once. *)
+  (Obj.magic_unique [@mode portable contended]) result
 ;;
 
 module For_testing = Awaitable.For_testing

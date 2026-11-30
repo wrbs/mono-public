@@ -45,6 +45,18 @@ type 'a creator :=
   -> command:string
   -> 'a
 
+(** The directory containing sockets created by this library. *)
+val socket_rundir : unit -> string
+
+(** Return the creator pid encoded in an exact [ocaml-tmux.<pid>.<counter>] basename. *)
+val spawner_pid_of_socket_basename : string -> Pid.t option
+
+(** Return the screen-capture path associated with [socket_path]. *)
+val session_end_output_path_for_socket : string -> string
+
+(** Kill the tmux server listening at [socket_path]. *)
+val kill_server : socket_path:string -> unit Deferred.Or_error.t
+
 (** Start a new isolated tmux, and run the string in bash *)
 val create : (unit -> t Deferred.Or_error.t) creator
 

@@ -44,6 +44,7 @@ module Direct_stream_writer : sig
 
   val started : _ t -> unit Deferred.t
   val close : ?result:[ `Eof ] Rpc_result.t (* Default [Ok `Eof] *) -> _ t -> unit
+  val close_with_error : _ t -> Error.t -> unit
   val closed : _ t -> unit Deferred.t
   val is_closed : _ t -> bool
   val write : 'a t -> 'a -> [ `Flushed of unit Deferred.t | `Closed ]
@@ -90,11 +91,8 @@ module Instance : sig
   (* Flushes all open streaming responses *)
   val flush : t -> unit Deferred.t
 
-  (** Return the number of outstanding queries. *)
-  val open_queries : t -> int
-
-  (* Stop the instance: drop all responses to pending requests and make all further call
-     to [handle_query] or [flush] to fail. *)
+  (* Stop the instance: drop all responses to pending requests and make all further calls
+     to [handle_query] drop the query and [flush] fail. *)
   val stop : t -> unit
   val get_description_from_menu_rank : t -> int -> Description.t global or_null @ local
 end
@@ -113,7 +111,7 @@ val instantiate
         -> Rpc_metadata.V2.t or_null
         -> Execution_context.t
         -> Execution_context.t)
-  -> no_open_queries_event:(unit, read_write) Bvar.t
+  -> open_implementations:Open_implementations.t
   -> Instance.t
 
 val create_exn
@@ -149,6 +147,13 @@ val descriptions_and_shapes
   -> _ t
   -> (Description.t * Rpc_shapes.Just_digests.t) list
 
+val descriptions_and_kinds : _ t -> (Description.t * Rpc_kind.t) list
+
+val descriptions_kinds_and_shapes
+  :  ?exclude_name:string
+  -> _ t
+  -> (Description.t * Rpc_kind.t * Rpc_shapes.Just_digests.t) list
+
 val map_implementations
   :  'a t
   -> f:('a Implementation.t list -> 'a Implementation.t list)
@@ -156,6 +161,7 @@ val map_implementations
 
 module Expert : sig
   module Responder = Implementation.Expert.Responder
+  module Streaming_initial_response = Streaming_initial_response
 
   module Rpc_responder : sig
     type t = Responder.t
@@ -170,6 +176,7 @@ module Expert : sig
     val write_bigstring : t -> Bigstring.t -> pos:int -> len:int -> unit
     val write_bin_prot : t -> 'a Bin_prot.Type_class.writer -> 'a -> unit
     val write_error : t -> Error.t -> unit
+    val write_authorization_failure : t -> Error.t -> unit
   end
 end
 

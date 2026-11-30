@@ -3,13 +3,14 @@
 module Stable = struct
   open Base
   open Bin_prot.Std
+  open Stable_witness.Export
 
   module Original = struct
     type t =
       { description : string option
       ; value : int
       }
-    [@@deriving bin_io, sexp_grammar, sexp]
+    [@@deriving bin_io, sexp_grammar, sexp, stable_witness]
 
     let%expect_test _ =
       Stdio.print_endline [%bin_digest: t];
@@ -28,7 +29,7 @@ module Stable = struct
       { value : int
       ; description : string option
       }
-    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp]
+    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
 
     let%expect_test _ =
       Stdio.print_endline [%bin_digest: t];
@@ -42,7 +43,7 @@ module Stable = struct
   end
 
   module Int_alias = struct
-    type t = int [@@deriving bin_io, equal ~localize, sexp_grammar, sexp]
+    type t = int [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
   end
 
   (** Neither bin_digest nor sexp_digest change *)
@@ -51,7 +52,7 @@ module Stable = struct
       { value : Int_alias.t
       ; description : string option
       }
-    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp]
+    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
 
     let%expect_test _ =
       Stdio.print_endline [%bin_digest: t];
@@ -70,7 +71,7 @@ module Stable = struct
       { number : int
       ; description : string option
       }
-    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp]
+    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
 
     let%expect_test _ =
       Stdio.print_endline [%bin_digest: t];

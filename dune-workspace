@@ -2,17 +2,20 @@
 
 (env
  (dev
+  ; dune's :standard doesn't cover oxcaml's newer warnings
+  (flags
+   (:standard -w @a-4-29-30-40-41-42-44-45-48-58-59-66-70))
   (ocamlopt_flags
    (:standard -zero-alloc-check none))
   (js_of_ocaml
    (flags
-    (:standard --effects=cps))))
+    (:standard --effects=double-translation))))
  (release
   (ocamlopt_flags
    (:standard -O3))
   (js_of_ocaml
    (flags
-    (:standard --effects=cps)))))
+    (:standard --effects=double-translation)))))
 
 (context default)
 

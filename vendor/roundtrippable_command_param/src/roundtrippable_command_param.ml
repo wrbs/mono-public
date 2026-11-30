@@ -246,9 +246,10 @@ let create_one_or_more_as_list ?aliases name arg_type ~doc ~to_string =
       List.concat_map xs ~f:(fun x -> [ name_with_dash; to_string x ]))
 ;;
 
-let create_no_arg ?aliases name ~doc =
+let create_no_arg ?aliases ?full_flag_required name ~doc =
   create
     ?aliases
+    ?full_flag_required
     ~command_args:(fun ~name_with_dash p -> if p then [ name_with_dash ] else [])
     name
     Command.Param.no_arg

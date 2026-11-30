@@ -211,8 +211,7 @@ module Make (Config : Config) (Memory : Memory_bus_intf.S) = struct
       Fifo.create
         ~scope
         ~showahead:true
-        ~clock
-        ~clear:(clear |: next_frame)
+        ~clocking:{ Clocking.clock; clear = clear |: next_frame }
         ~capacity:4
         ~wr:next_pixel_reg
         ~d:(blue_data @: green_data @: red_data)

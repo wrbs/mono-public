@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 (** Generates the anonymous records and gives them a concrete name. e.g. (Also attaches

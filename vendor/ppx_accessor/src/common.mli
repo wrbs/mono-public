@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 val gen_symbol : label -> loc:location -> pattern * expression

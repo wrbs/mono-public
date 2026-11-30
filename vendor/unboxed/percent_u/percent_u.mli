@@ -3,9 +3,9 @@
 open! Core
 open Import
 
-type t : float64 mod everything [@@deriving quickcheck, sexp ~stackify]
+type t : float64 mod everything [@@deriving quickcheck, sexp ~stackify, sexp_grammar]
 
-val globalize : local_ t -> t
+val globalize : t @ local -> t
 
 (** Serializers *)
 
@@ -17,8 +17,11 @@ include%template Bin_prot.Binable.S [@mode local] with type t := t
 include Ppx_hash_lib.Hashable.S with type t := t
 
 val typerep_of_t : t Typerep.t
+
+module Boxed = Percent
+
 val box : t -> Percent.t
-val unbox : local_ Percent.t -> t [@@zero_alloc]
+val unbox : Percent.t @ local -> t [@@zero_alloc]
 
 module O : sig
   (** Infix *)
@@ -83,11 +86,13 @@ val round_significant : t -> significant_digits:int -> t
 
 module Option : sig
   type value := t
-  type t : float64 mod everything [@@deriving sexp ~stackify]
+  type t : float64 mod everything [@@deriving sexp ~stackify, sexp_grammar]
 
-  val globalize : local_ t -> t
+  module Boxed = Percent.Option
+
+  val globalize : t @ local -> t
   val box : t -> Percent.Option.t
-  val unbox : local_ Percent.Option.t -> t [@@zero_alloc]
+  val unbox : Percent.Option.t @ local -> t [@@zero_alloc]
   val to_string : t -> string
 
   include%template Bin_prot.Binable.S [@mode local] with type t := t
@@ -113,7 +118,7 @@ module Option : sig
   val apply : t -> UFO.t -> UFO.t [@@zero_alloc]
   val scale : t -> UFO.t -> t [@@zero_alloc]
   val equal : t -> t -> bool [@@zero_alloc]
-  val equal__local : local_ t -> local_ t -> bool [@@zero_alloc]
+  val equal__local : t @ local -> t @ local -> bool [@@zero_alloc]
   val compare : t -> t -> int [@@zero_alloc]
 
   (** [unchecked_some] will not validate that [value] is a valid [Some] so the [t]
@@ -151,14 +156,16 @@ end
 
 module Stable : sig
   module V1 : sig
-    type nonrec t = t [@@deriving compare, globalize, sexp ~stackify]
+    type nonrec t = t
+    [@@deriving compare ~localize, globalize, sexp ~stackify, sexp_grammar]
 
     include%template Bin_prot.Binable.S [@mode local] with type t := t
   end
 
   module Option : sig
     module V1 : sig
-      type nonrec t = Option.t [@@deriving compare, globalize, sexp ~stackify]
+      type nonrec t = Option.t
+      [@@deriving compare ~localize, globalize, sexp ~stackify, sexp_grammar]
 
       include%template Bin_prot.Binable.S [@mode local] with type t := t
     end

@@ -117,11 +117,10 @@ function caml_set_static_env(k, v) {
 //Provides: jsoo_sys_getenv (const)
 //Requires: jsoo_static_env
 function jsoo_sys_getenv(n) {
-  if (jsoo_static_env[n]) return jsoo_static_env[n];
+  if (Object.hasOwn(jsoo_static_env, n)) return jsoo_static_env[n];
   var process = globalThis.process;
   //nodejs env
-  if (process && process.env && process.env[n] !== undefined)
-    return process.env[n];
+  if (process?.env && Object.hasOwn(process.env, n)) return process.env[n];
   //QuickJS: no `process`, but the host environment is reachable via `std`.
   var std = globalThis.std;
   if (std && typeof std.getenviron === "function") {
@@ -159,8 +158,8 @@ function caml_sys_getenv_opt(name) {
 //Requires: caml_string_of_jsstring
 //Requires: caml_jsstring_of_string
 //Requires: jsoo_sys_getenv
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2, < 5.4
+//If: oxcaml
 function caml_sys_getenv_opt(name) {
   var r = jsoo_sys_getenv(caml_jsstring_of_string(name));
   if (r === undefined) return 0;
@@ -241,7 +240,11 @@ function caml_sys_system_command(cmd) {
         child_process.execSync(cmd, { stdio: "inherit" });
         return 0;
       } catch (e) {
-        return 1;
+        // execSync throws on non-zero exit; e.status is the exit code,
+        // or e.signal is set when the child was killed by a signal
+        if (typeof e.status === "number") return e.status;
+        if (e.signal) return 1;
+        return 127;
       }
   }
   // QuickJS: spawn `sh -c <cmd>` via os.exec. With block:true the
@@ -349,41 +352,45 @@ function caml_sys_get_config() {
 }
 
 //Provides: caml_sys_isatty
-function caml_sys_isatty(_chan) {
+//Requires: caml_ml_channel_get
+function caml_sys_isatty(chan) {
+  var info = caml_ml_channel_get(chan);
+  if (info?.file && typeof info.file.isatty === "function")
+    return info.file.isatty();
   return 0;
 }
 
 //Provides: caml_sys_const_runtime5 const
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_sys_const_runtime5(_unit) {
   return 1;
 }
 
 //Provides: arch
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 var arch = globalThis.process?.arch === "arm64" ? "arm64" : "amd64";
 
 //Provides: caml_sys_const_arch_amd64 const
 //Requires: arch
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_sys_const_arch_amd64(_unit) {
   return arch === "amd64" ? 1 : 0;
 }
 
 //Provides: caml_sys_const_arch_arm64 const
 //Requires: arch
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_sys_const_arch_arm64(_unit) {
   return arch === "arm64" ? 1 : 0;
 }
 
 //Provides: caml_is_boot_compiler
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_is_boot_compiler(_unit) {
   return 0;
 }
@@ -445,14 +452,6 @@ var caml_io_buffer_size = 65536;
 //Provides: caml_sys_io_buffer_size
 //Requires: caml_io_buffer_size
 //Version: >= 5.4
-function caml_sys_io_buffer_size(_unit) {
-  return caml_io_buffer_size;
-}
-
-//Provides: caml_sys_io_buffer_size
-//Requires: caml_io_buffer_size
-//Version: >= 5.2, < 5.3
-//OxCaml
 function caml_sys_io_buffer_size(_unit) {
   return caml_io_buffer_size;
 }

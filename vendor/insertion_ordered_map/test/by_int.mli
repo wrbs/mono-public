@@ -5,7 +5,7 @@ include Insertion_ordered_map.S_binable with module Key := Int
     easier to reason about. It is used to run property tests against
     [Insertion_ordered_map]. *)
 module Simple : sig
-  type 'a t = (int * 'a) list [@@deriving bin_io, compare]
+  type 'a t = (int * 'a) list [@@deriving bin_io, compare ~localize]
 
   val empty : 'a t
   val add_exn : 'a t -> key:int -> data:'a -> 'a t

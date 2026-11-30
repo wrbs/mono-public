@@ -1,5 +1,4 @@
-ppx_simple_xml_conv
-===================
+# ppx_simple_xml_conv
 
 A ppx rewriter for generating XML serializers/deserializers from OCaml type definitions.
 It relies on `Simple_xml` as the underlying XML library.

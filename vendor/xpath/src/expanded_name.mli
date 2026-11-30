@@ -4,7 +4,7 @@ type t =
   { namespace : string option
   ; name : string
   }
-[@@deriving sexp_of, compare]
+[@@deriving sexp_of, compare ~localize]
 
 (** Helper that interprets the namespace "" as None. *)
 val create : namespace:string -> name:string -> t

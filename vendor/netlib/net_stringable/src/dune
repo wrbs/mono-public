@@ -1,0 +1,6 @@
+(library
+ (name net_stringable)
+ (public_name netlib.net_stringable)
+ (libraries base)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

@@ -61,6 +61,7 @@ module Processed = struct
     ; flags : string list
     ; extensions : string option Ml_kind.Dict.t list
     ; indexes : Path.t list
+    ; parameters : Module_name.t list
     }
 
   let dyn_of_config
@@ -73,6 +74,7 @@ module Processed = struct
         ; flags
         ; extensions
         ; indexes
+        ; parameters
         }
     =
     let open Dyn in
@@ -86,6 +88,7 @@ module Processed = struct
       ; "flags", list string flags
       ; "extensions", list (Ml_kind.Dict.to_dyn (Dyn.option string)) extensions
       ; "indexes", list Path.to_dyn indexes
+      ; "parameters", list Module_name.to_dyn parameters
       ]
   ;;
 
@@ -124,7 +127,7 @@ module Processed = struct
     type nonrec t = t
 
     let name = "merlin-conf"
-    let version = 7
+    let version = 8
     let to_dyn _ = Dyn.String "Use [dune ocaml dump-dot-merlin] instead"
 
     let test_example () =
@@ -138,12 +141,15 @@ module Processed = struct
           ; flags = [ "-x" ]
           ; extensions = [ { Ml_kind.Dict.intf = None; impl = Some "ext" } ]
           ; indexes = []
+          ; parameters = []
           }
       ; per_file_config = Path.Build.Map.empty
       ; pp_config =
           (match
              Module_name.Per_item.of_mapping
-               [ [ Module_name.of_string "Test" ], Some { flag = Ppx; args = "-x" } ]
+               [ ( [ Module_name.of_checked_string "Test" ]
+                 , Some { flag = Ppx; args = "-x" } )
+               ]
                ~default:None
            with
            | Ok s -> s
@@ -191,6 +197,7 @@ module Processed = struct
         ; flags
         ; extensions
         ; indexes
+        ; parameters
         }
     =
     let make_directive tag value = Sexp.List [ Atom tag; value ] in
@@ -217,30 +224,35 @@ module Processed = struct
       (* Order matters here. The flags should be communicated to Merlin in the
          same order that they are passed to the compiler: user flags, pp flags
          and then opens *)
+      let flag_directive flags =
+        let flags = List.map flags ~f:(fun s -> Sexp.Atom s) in
+        make_directive "FLG" (Sexp.List flags)
+      in
       let base_flags =
         match flags with
         | [] -> None
-        | flags ->
-          Some
-            (make_directive "FLG" (Sexp.List (List.map ~f:(fun s -> Sexp.Atom s) flags)))
+        | flags -> Some (flag_directive flags)
       in
       let pp_flags =
         match pp with
         | None -> None
-        | Some { flag; args } ->
-          Some
-            (make_directive "FLG" (Sexp.List [ Atom (Pp_kind.to_flag flag); Atom args ]))
+        | Some { flag; args } -> Some (flag_directive [ Pp_kind.to_flag flag; args ])
       in
       let open_flags =
         match opens with
         | [] -> None
-        | opens ->
-          let open_flags =
-            Ocaml_flags.open_flags opens |> List.map ~f:(fun x -> Sexp.Atom x)
-          in
-          Some (make_directive "FLG" (Sexp.List open_flags))
+        | opens -> Some (flag_directive (Ocaml_flags.open_flags opens))
       in
-      List.filter_opt [ base_flags; pp_flags; open_flags ]
+      let parameter_flags =
+        match parameters with
+        | [] -> None
+        | params ->
+          Some
+            (flag_directive
+               (List.concat_map params ~f:(fun m ->
+                  [ "-parameter"; Module_name.to_string m ])))
+      in
+      List.filter_opt [ base_flags; pp_flags; open_flags; parameter_flags ]
     in
     let unit_name = [ make_directive "UNIT_NAME" (Sexp.Atom unit_name) ] in
     let suffixes =
@@ -297,6 +309,7 @@ module Processed = struct
         hidden_src_dirs
         extensions
         indexes
+        parameters
     =
     let b = Buffer.create 256 in
     let printf = Printf.bprintf b in
@@ -327,6 +340,14 @@ module Processed = struct
         print "# FLG";
         List.iter flags ~f:(fun f -> printf " %s" (quote_for_dot_merlin f));
         print "\n");
+    let () =
+      match parameters with
+      | [] -> ()
+      | params ->
+        print "# FLG";
+        List.iter params ~f:(fun f -> printf " -parameter %s" (Module_name.to_string f));
+        print "\n"
+    in
     Buffer.contents b
   ;;
 
@@ -362,9 +383,11 @@ module Processed = struct
       let pp_one (source, { module_; opens; reader }) =
         let open Pp.O in
         let name = Module.name module_ in
-        let unit_name = Module_name.Unique.to_string (Module.obj_name module_) in
-        let pp = Module_name.Per_item.get pp_config name in
-        let sexp = to_sexp ~unit_name ~reader ~opens ~pp config in
+        let sexp =
+          let unit_name = Module_name.Unique.to_string (Module.obj_name module_) in
+          let pp = Module_name.Per_item.get pp_config name in
+          to_sexp ~unit_name ~reader ~opens ~pp config
+        in
         Pp.hvbox
           (Pp.textf "%s: %s" (Module_name.to_string name) (Path.Build.to_string source))
         ++ Pp.newline
@@ -426,6 +449,7 @@ module Processed = struct
                   ; flags
                   ; extensions
                   ; indexes
+                  ; parameters = _
                   }
               }
             ->
@@ -450,15 +474,16 @@ module Processed = struct
            hidden_obj_dirs
            hidden_src_dirs
            extensions
-           indexes)
+           indexes
+           init.config.parameters)
   ;;
 end
 
 let obj_dir_of_lib kind mode obj_dir =
   (match kind, mode with
-   | `Private, Lib_mode.Ocaml _ -> Obj_dir.byte_dir
+   | `Private, Compilation_mode.Ocaml -> Obj_dir.byte_dir
    | `Private, Melange -> Obj_dir.melange_dir
-   | `Public, Ocaml _ -> Obj_dir.public_cmi_ocaml_dir
+   | `Public, Ocaml -> Obj_dir.public_cmi_ocaml_dir
    | `Public, Melange -> Obj_dir.public_cmi_melange_dir)
     obj_dir
 ;;
@@ -479,7 +504,8 @@ module Unprocessed = struct
     ; objs_dirs : Path.Set.t
     ; extensions : string option Ml_kind.Dict.t list
     ; readers : string list String.Map.t
-    ; mode : Lib_mode.t
+    ; for_ : Compilation_mode.t
+    ; parameters : Module_name.t list Resolve.t
     }
 
   type t =
@@ -499,23 +525,24 @@ module Unprocessed = struct
         ~obj_dir
         ~dialects
         ~ident
-        ~modes
+        ~for_
+        ~parameters
     =
     (* Merlin shouldn't cause the build to fail, so we just ignore errors *)
-    let mode =
-      match modes with
-      | `Exe -> Lib_mode.Ocaml Byte
-      | `Melange_emit -> Melange
-      | `Lib (m : Lib_mode.Map.Set.t) -> Lib_mode.Map.Set.for_merlin m
-    in
     let objs_dirs =
-      Path.Set.singleton @@ obj_dir_of_lib `Private mode (Obj_dir.of_local obj_dir)
+      Path.Set.singleton @@ obj_dir_of_lib `Private for_ (Obj_dir.of_local obj_dir)
     in
-    let flags = Ocaml_flags.get flags mode in
+    let flags =
+      Ocaml_flags.get
+        flags
+        (match for_ with
+         | Melange -> Melange
+         | Ocaml -> Ocaml Byte)
+    in
     let { Dialect.DB.extensions; readers } = Dialect.DB.for_merlin dialects in
     let config =
       { stdlib_dir
-      ; mode
+      ; for_
       ; requires_compile
       ; requires_hidden
       ; flags
@@ -524,6 +551,7 @@ module Unprocessed = struct
       ; objs_dirs
       ; extensions
       ; readers
+      ; parameters
       }
     in
     { ident; config; modules }
@@ -553,7 +581,8 @@ module Unprocessed = struct
        with
        | None -> Action_builder.return None
        | Some args ->
-         let action =
+         let open Action_builder.O in
+         let+ action =
            let action = Action_unexpanded.Run args in
            let chdir = Expander.context expander |> Context_name.build_dir in
            Action_unexpanded.expand_no_targets
@@ -563,6 +592,7 @@ module Unprocessed = struct
              ~chdir
              ~what:"preprocessing actions"
              action
+             Sandbox_config.no_special_requirements
          in
          let pp_of_action exe args =
            match exe with
@@ -574,12 +604,11 @@ module Unprocessed = struct
              in
              Some { Processed.flag = Processed.Pp_kind.Pp; args }
          in
-         Action_builder.map action ~f:(fun act ->
-           match act.action with
-           | Run (exe, args) -> pp_of_action exe args
-           | Chdir (_, Run (exe, args)) -> pp_of_action exe args
-           | Chdir (_, Chdir (_, Run (exe, args))) -> pp_of_action exe args
-           | _ -> None))
+         (match action.action with
+          | Run (exe, args) -> pp_of_action exe args
+          | Chdir (_, Run (exe, args)) -> pp_of_action exe args
+          | Chdir (_, Chdir (_, Run (exe, args))) -> pp_of_action exe args
+          | _ -> None))
     | _ -> Action_builder.return None
   ;;
 
@@ -604,11 +633,11 @@ module Unprocessed = struct
       Some { Processed.flag = Processed.Pp_kind.Ppx; args }
   ;;
 
-  let src_dirs sctx lib =
+  let src_dirs sctx lib ~for_ =
     match Lib.Local.of_lib lib with
     | None -> Lib.info lib |> Lib_info.src_dir |> Path.Set.singleton |> Memo.return
     | Some lib ->
-      Dir_contents.modules_of_local_lib sctx lib
+      Dir_contents.modules_of_local_lib sctx lib ~for_
       >>| Modules.source_dirs
       >>| Path.Set.map ~f:Path.drop_optional_build_context
   ;;
@@ -622,20 +651,20 @@ module Unprocessed = struct
       ~f:(pp_flags ctx ~expander t.config.libname)
   ;;
 
-  let add_lib_dirs sctx mode libs =
-    Action_builder.of_memo
-      (Memo.parallel_map libs ~f:(fun lib ->
-         let+ dirs = src_dirs sctx lib in
-         lib, dirs)
-       >>| List.fold_left
-             ~init:(Path.Set.empty, Path.Set.empty)
-             ~f:(fun (src_dirs, obj_dirs) (lib, more_src_dirs) ->
-               ( Path.Set.union src_dirs more_src_dirs
-               , let public_cmi_dir =
-                   let info = Lib.info lib in
-                   obj_dir_of_lib `Public mode (Lib_info.obj_dir info)
-                 in
-                 Path.Set.add obj_dirs public_cmi_dir )))
+  let add_lib_dirs sctx ~for_ libs =
+    Memo.parallel_map libs ~f:(fun lib ->
+      let+ dirs = src_dirs sctx lib ~for_ in
+      lib, dirs)
+    >>| List.fold_left
+          ~init:(Path.Set.empty, Path.Set.empty)
+          ~f:(fun (src_dirs, obj_dirs) (lib, more_src_dirs) ->
+            ( Path.Set.union src_dirs more_src_dirs
+            , let public_cmi_dir =
+                let info = Lib.info lib in
+                obj_dir_of_lib `Public for_ (Lib_info.obj_dir info)
+              in
+              Path.Set.add obj_dirs public_cmi_dir ))
+    |> Action_builder.of_memo
   ;;
 
   let process
@@ -651,7 +680,8 @@ module Unprocessed = struct
              ; requires_hidden
              ; preprocess = _
              ; libname = _
-             ; mode
+             ; for_
+             ; parameters
              }
          } as t)
         sctx
@@ -660,24 +690,26 @@ module Unprocessed = struct
         ~expander
     =
     let open Action_builder.O in
+    let context = Super_context.context sctx in
     let+ config =
       let* stdlib_dir =
         Action_builder.of_memo
         @@
-        match t.config.mode with
-        | Ocaml _ -> Memo.return (Some stdlib_dir)
+        match t.config.for_ with
+        | Ocaml -> Memo.return (Some stdlib_dir)
         | Melange ->
           let open Memo.O in
-          let+ dirs = Melange_binary.where sctx ~loc:None ~dir in
-          (match dirs with
+          Melange_binary.where sctx ~loc:None ~dir
+          >>| (function
            | [] -> None
            | stdlib_dir :: _ -> Some stdlib_dir)
       in
-      let requires_compile = Resolve.peek requires_compile |> Result.value ~default:[] in
-      let requires_hidden = Resolve.peek requires_hidden |> Result.value ~default:[] in
-      let* requires_compile, requires_hidden =
-        match t.config.mode with
-        | Ocaml _ -> Action_builder.return (requires_compile, requires_hidden)
+      let* requires_compile =
+        let requires_compile =
+          Resolve.peek requires_compile |> Result.value ~default:[]
+        in
+        match t.config.for_ with
+        | Ocaml -> Action_builder.return requires_compile
         | Melange ->
           Action_builder.of_memo
             (let open Memo.O in
@@ -685,28 +717,32 @@ module Unprocessed = struct
              let libs = Scope.libs scope in
              Lib.DB.find libs (Lib_name.of_string "melange")
              >>= function
+             | None -> Memo.return requires_compile
              | Some lib ->
                let+ libs =
                  let* linking =
-                   let+ ocaml = Context.ocaml (Super_context.context sctx) in
-                   Dune_project.Implicit_transitive_deps.to_bool
-                     (Dune_project.implicit_transitive_deps
-                        (Scope.project scope)
-                        ocaml.version)
+                   let+ ocaml = Context.ocaml context in
+                   Dune_project.implicit_transitive_deps
+                     (Scope.project scope)
+                     ocaml.version
+                   |> Dune_project.Implicit_transitive_deps.to_bool
                  in
-                 Lib.closure [ lib ] ~linking
+                 Lib.closure [ lib ] ~linking ~for_:t.config.for_
                  |> Resolve.Memo.peek
                  >>| function
                  | Ok libs -> libs
                  | Error _ -> []
                in
-               List.concat [ requires_compile; libs ], requires_hidden
-             | None -> Memo.return (requires_compile, requires_hidden))
+               List.concat [ requires_compile; libs ])
       in
       let+ flags = flags
-      and+ indexes = Action_builder.of_memo (Ocaml_index.context_indexes sctx)
-      and+ deps_src_dirs, deps_obj_dirs = add_lib_dirs sctx mode requires_compile
-      and+ hidden_src_dirs, hidden_obj_dirs = add_lib_dirs sctx mode requires_hidden in
+      and+ indexes = Ocaml_index.context_indexes context
+      and+ deps_src_dirs, deps_obj_dirs = add_lib_dirs sctx ~for_ requires_compile
+      and+ hidden_src_dirs, hidden_obj_dirs =
+        let requires_hidden = Resolve.peek requires_hidden |> Result.value ~default:[] in
+        add_lib_dirs sctx ~for_ requires_hidden
+      in
+      let parameters = Resolve.peek parameters |> Result.value ~default:[] in
       let src_dirs =
         Path.Set.of_list_map ~f:Path.source more_src_dirs |> Path.Set.union deps_src_dirs
       in
@@ -721,8 +757,9 @@ module Unprocessed = struct
       ; flags
       ; extensions
       ; indexes
+      ; parameters
       }
-    and+ pp_config = pp_config t (Super_context.context sctx) ~expander in
+    and+ pp_config = pp_config t context ~expander in
     let per_file_config =
       (* And copy for each module the resulting pp flags *)
       modules
@@ -734,7 +771,10 @@ module Unprocessed = struct
           let config =
             { Processed.module_ = Module.set_pp m None
             ; opens = Modules.With_vlib.local_open modules m
-            ; reader = String.Map.find readers (Path.Build.extension src)
+            ; reader =
+                String.Map.find
+                  readers
+                  (Filename.Extension.Or_empty.to_string (Path.Build.extension src))
             }
           in
           (* we add the config with and without the extension, the latter is

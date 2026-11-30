@@ -6,7 +6,7 @@ module Effect = Bonsai.Effect
 open Bonsai.Let_syntax
 
 let sexp_of_computation
-  : type a. ?optimize:bool -> (local_ Bonsai.graph -> a Bonsai.t) -> Sexp.t
+  : type a. ?optimize:bool -> (Bonsai.graph @ local -> a Bonsai.t) -> Sexp.t
   =
   fun ?(optimize = true) c ->
   Bonsai.Private.top_level_handle c
@@ -3071,6 +3071,127 @@ module%test [@name "computation watcher"] _ = struct
        - lib/bonsai/test/of_bonsai_itself/test_cont_bonsai.ml:LINE:COL
       |}]
   ;;
+
+  let%expect_test "REGRESSION: values instrumented above a stitch are not \
+                   re-instrumented inside the stitch's branches"
+    =
+    (* [Enable_computation_watcher] used to give each realized bind branch a fresh
+       [value_id_observation_definition_positions] table, discarding the ids of values
+       already instrumented above the bind. A value used both above a bind and inside one
+       of its branches was then instrumented twice, so before the fix each watcher block
+       below was logged twice (queue length 2) rather than once. *)
+    let watcher_queue = Queue.create () in
+    let free_var = Bonsai.Expert.Var.create 3 in
+    let branch_var = Bonsai.Expert.Var.create true in
+    let component graph =
+      let free_var_value =
+        Bonsai.Expert.Var.value ~here:(create_location `Incr 0) free_var
+      in
+      Bonsai.Debug.watch_computation
+        ~here:(create_location `Watcher 0)
+        graph
+        ~f:(fun graph ->
+          let above =
+            let%arr above = free_var_value in
+            above + 1
+          in
+          let inside =
+            Bonsai.stitch
+              (module Bool)
+              (Bonsai.Expert.Var.value ~here:(create_location `Incr 1) branch_var)
+              graph
+              ~f:(fun (_ : bool) _graph ->
+                let%arr inside = free_var_value in
+                inside * 2)
+          in
+          let%arr _ = above
+          and _ = inside in
+          ( Effect.of_sync_fun (fun value -> Bonsai.Expert.Var.set free_var value)
+          , fun (_ : int) -> Effect.Ignore ))
+    in
+    let handle =
+      Handle.create
+        (module Result_spec)
+        (enable_computation_watcher ~watcher_queue component)
+    in
+    let log_queue_with_length () =
+      printf "watcher queue length: %d\n" (Queue.length watcher_queue);
+      log_queue watcher_queue
+    in
+    Handle.show handle;
+    log_queue_with_length ();
+    [%expect
+      {|
+      watcher queue length: 2
+      --------------------------------
+      Watched computation updated due to Incremental node at [Incremental-depth-1-location:LINE:COL]
+
+      Details: (incr_info ())
+
+      Watchers:
+       - Watcher-depth-0-location:LINE:COL
+      --------------------------------
+      Watched computation updated due to Incremental node at [Incremental-depth-0-location:LINE:COL]
+
+      Details: (incr_info ())
+
+      Watchers:
+       - Watcher-depth-0-location:LINE:COL
+
+      Updated computation depended on at:
+       - lib/bonsai/test/of_bonsai_itself/test_cont_bonsai.ml:LINE:COL
+      |}];
+    Handle.do_actions handle [ `A 100 ];
+    Handle.show handle;
+    log_queue_with_length ();
+    [%expect
+      {|
+      watcher queue length: 1
+      --------------------------------
+      Watched computation updated due to Incremental node at [Incremental-depth-0-location:LINE:COL]
+
+      Details: (incr_info ())
+
+      Watchers:
+       - Watcher-depth-0-location:LINE:COL
+
+      Updated computation depended on at:
+       - lib/bonsai/test/of_bonsai_itself/test_cont_bonsai.ml:LINE:COL
+      |}];
+    (* Switching branches re-instruments the newly-realized branch; ids recorded above the
+       bind should survive, so the later [free_var] update should still log once. *)
+    Bonsai.Expert.Var.set branch_var false;
+    Handle.show handle;
+    log_queue_with_length ();
+    [%expect
+      {|
+      watcher queue length: 1
+      --------------------------------
+      Watched computation updated due to Incremental node at [Incremental-depth-1-location:LINE:COL]
+
+      Details: (incr_info ())
+
+      Watchers:
+       - Watcher-depth-0-location:LINE:COL
+      |}];
+    Handle.do_actions handle [ `A 5 ];
+    Handle.show handle;
+    log_queue_with_length ();
+    [%expect
+      {|
+      watcher queue length: 1
+      --------------------------------
+      Watched computation updated due to Incremental node at [Incremental-depth-0-location:LINE:COL]
+
+      Details: (incr_info ())
+
+      Watchers:
+       - Watcher-depth-0-location:LINE:COL
+
+      Updated computation depended on at:
+       - lib/bonsai/test/of_bonsai_itself/test_cont_bonsai.ml:LINE:COL
+      |}]
+  ;;
 end
 
 let%expect_test "Setting cutoff on Bonsai values should not change previously set cutoffs"
@@ -3153,7 +3274,7 @@ let%expect_test "Cutoff propragates on named values regression" =
         Bonsai.Incr.value_cutoff tupled_input graph ~equal:(fun (old, _) (new_, _) ->
           phys_equal old new_)
       in
-      let%map left, _ = tupled_input in
+      let%arr left, _ = tupled_input in
       left
     in
     let right =
@@ -3161,10 +3282,10 @@ let%expect_test "Cutoff propragates on named values regression" =
         Bonsai.Incr.value_cutoff tupled_input graph ~equal:(fun (_, old) (_, new_) ->
           phys_equal old new_)
       in
-      let%map _, right = tupled_input in
+      let%arr _, right = tupled_input in
       right
     in
-    let%map left and right in
+    let%arr left and right in
     left, right
   in
   let handle =
@@ -3249,7 +3370,7 @@ let%expect_test "arrow-syntax" =
   let component _graph =
     let a = return "hi" in
     let b = return 5 in
-    let%map a and b in
+    let%arr a and b in
     sprintf "%s %d" a b
   in
   let handle = Handle.create (Result_spec.string (module String)) component in
@@ -3291,7 +3412,7 @@ let%expect_test "if%sub" =
 
 let%expect_test "call component" =
   let add_one x =
-    let%map x in
+    let%arr x in
     x + 1
   in
   let component input _graph = add_one input in
@@ -3315,10 +3436,10 @@ let%expect_test "store named in a ref (simple)" =
     let x =
       let a = opaque_const 5 graph in
       name_ref := Some a;
-      let%map a in
+      let%arr a in
       a
     in
-    let%map x
+    let%arr x
     and y = Option.value_exn !name_ref in
     x + y
   in
@@ -3331,7 +3452,7 @@ let%expect_test "after_display" =
   let component graph =
     let state, set_state = Bonsai.state 0 graph in
     let update =
-      let%map state and set_state in
+      let%arr state and set_state in
       set_state (state + 1)
     in
     let () = Bonsai.Edge.after_display update graph in
@@ -3354,10 +3475,10 @@ let%expect_test "after_display for updating a state" =
     let update =
       match%sub state with
       | None ->
-        let%map set_state and input in
+        let%arr set_state and input in
         Some (set_state (Some input))
       | Some state ->
-        let%map state and set_state and input in
+        let%arr state and set_state and input in
         if Int.equal state input then None else Some (set_state (Some input))
     in
     let () = Bonsai.Edge.after_display' update graph in
@@ -3392,7 +3513,7 @@ module%test Before_display = struct
     let component graph =
       let state, set_state = Bonsai.state 0 graph in
       let update =
-        let%map state and set_state in
+        let%arr state and set_state in
         set_state (state + 1)
       in
       let () = Bonsai.Edge.before_display update graph in
@@ -3415,10 +3536,10 @@ module%test Before_display = struct
       let update =
         match%sub state with
         | None ->
-          let%map set_state and input in
+          let%arr set_state and input in
           Some (set_state (Some input))
         | Some state ->
-          let%map state and set_state and input in
+          let%arr state and set_state and input in
           if Int.equal state input then None else Some (set_state (Some input))
       in
       let () = Bonsai.Edge.before_display' update graph in
@@ -3747,7 +3868,7 @@ let%expect_test "constant folded assoc path" =
         let x, _ = Bonsai.state 0 graph in
         let path = Bonsai.path graph in
         let%sub path, _ =
-          let%map path and x in
+          let%arr path and x in
           path, x
         in
         path)
@@ -3775,7 +3896,7 @@ let%expect_test "constant folded assoc lifecycles are unchanged" =
           ~f:(fun key _ graph ->
             Bonsai.Edge.lifecycle
               ~on_activate:
-                (let%map key in
+                (let%arr key in
                  Bonsai.Effect.print_s [%message (key : int)])
               graph;
             return ())
@@ -3801,7 +3922,7 @@ let%expect_test "constant map + simplifiable assoc ~f => constant map proper eva
       (return (String.Map.of_alist_exn [ "hello", 0; "world", 5 ]))
       graph
       ~f:(fun _ v _graph ->
-        let%map v in
+        let%arr v in
         v + 100)
   in
   let module Model = struct
@@ -4131,7 +4252,7 @@ let%expect_test "wrap" =
           model
         | Active (result, _) -> String.length result + model)
       ~f:(fun model inject _graph ->
-        let%map model and inject in
+        let%arr model and inject in
         Int.to_string model, inject)
   in
   let handle =
@@ -4180,7 +4301,7 @@ let%expect_test "wrap_n" =
         ~n:Two
         ~f:(fun model inject _graph ->
           let model_as_string =
-            let%map model in
+            let%arr model in
             Int.to_string model
           in
           model_as_string, inject)
@@ -4254,10 +4375,10 @@ let%expect_test "match%sub repro" =
   let component current_page _graph =
     match%sub current_page with
     | Loading x ->
-      let%map x in
+      let%arr x in
       "loading " ^ x
     | Search_results s ->
-      let%map s in
+      let%arr s in
       sprintf "search results %d" s
   in
   let var = Bonsai.Expert.Var.create (Loading "hello") in
@@ -4316,30 +4437,24 @@ let%expect_test "let%sub patterns" =
 
 let%expect_test "sub constant folding optimization" =
   let component _graph =
-    let%map a = return 5
+    let%arr a = return 5
     and b = return 6 in
     a + b
   in
   print_s (sexp_of_computation ~optimize:false component);
-  [%expect
-    {|
-    (Sub
-      (from (Return (value (Mapn (inputs (Constant Constant))))))
-      (via (Test 0))
-      (into (Return (value (Mapn (inputs ((Named (uid (Test 0))))))))))
-    |}];
+  [%expect {| (Return (value (Mapn (inputs (Constant Constant))))) |}];
   print_s (sexp_of_computation component);
   [%expect {| (Return (value Constant)) |}]
 ;;
 
-let%expect_test "let%map constant folding optimization" =
+let%expect_test "let%arr constant folding optimization" =
   let component _graph =
     let a =
-      let%map a = return 5 in
+      let%arr a = return 5 in
       a + 1
     in
     let b = return 6 in
-    let%map a and b in
+    let%arr a and b in
     a + b
   in
   print_s (sexp_of_computation ~optimize:false component);
@@ -4348,11 +4463,7 @@ let%expect_test "let%map constant folding optimization" =
     (Sub
       (from (Return (value (Mapn (inputs (Constant))))))
       (via (Test 0))
-      (into (
-        Sub
-        (from (Return (value (Mapn (inputs ((Named (uid (Test 0))) Constant))))))
-        (via (Test 1))
-        (into (Return (value (Mapn (inputs ((Named (uid (Test 1))))))))))))
+      (into (Return (value (Mapn (inputs ((Named (uid (Test 0))) Constant)))))))
     |}];
   print_s (sexp_of_computation component);
   [%expect {| (Return (value Constant)) |}]
@@ -4392,12 +4503,12 @@ let%expect_test "map > lazy" =
     let children =
       Bonsai.assoc (module Int) children graph ~f:(fun _ v graph ->
         let depth =
-          let%map depth in
+          let%arr depth in
           depth + 1
         in
         Bonsai.delay graph ~f:(fun graph -> f ~t:v ~depth graph))
     in
-    let%map label and children and depth in
+    let%arr label and children and depth in
     [%message label (depth : int) (children : Sexp.t Int.Map.t)]
   in
   let t_var = Bonsai.Expert.Var.create { M.label = "hi"; children = Int.Map.empty } in
@@ -4432,12 +4543,12 @@ let%expect_test "map > fix2" =
       let children =
         Bonsai.assoc (module Int) children graph ~f:(fun _ v ->
           let depth =
-            let%map depth in
+            let%arr depth in
             depth + 1
           in
           recurse v depth)
       in
-      let%map label and children and depth in
+      let%arr label and children and depth in
       [%message label (depth : int) (children : Sexp.t Int.Map.t)])
   in
   let t_var = Bonsai.Expert.Var.create { M.label = "hi"; children = Int.Map.empty } in
@@ -4464,19 +4575,19 @@ let%expect_test "Using fix to implement mutual recursion (collatz)" =
   let step ~f state even odd graph =
     let%sub n, depth = state in
     let n =
-      let%map n in
+      let%arr n in
       f n
     in
     let is_even =
-      let%map n in
+      let%arr n in
       n % 2 = 0
     in
     let depth =
-      let%map depth in
+      let%arr depth in
       depth + 1
     in
     let state =
-      let%map n and depth in
+      let%arr n and depth in
       n, depth
     in
     if%sub is_even then even state graph else odd state graph
@@ -4488,19 +4599,19 @@ let%expect_test "Using fix to implement mutual recursion (collatz)" =
   let odd state graph =
     Bonsai.fix state graph ~f:(fun ~recurse state graph ->
       let one =
-        let%map n, _ = state in
+        let%arr n, _ = state in
         n = 1
       in
       if%sub one
       then (
-        let%map _, depth = state in
+        let%arr _, depth = state in
         depth)
       else step ~f:(fun n -> (3 * n) + 1) state (even recurse) recurse graph)
   in
   let even = even odd in
   let collatz n graph =
     let state =
-      let%map n in
+      let%arr n in
       n, -1
     in
     step ~f:(fun x -> x) state even odd graph
@@ -5585,11 +5696,11 @@ module%test [@name "inactive delivery"] _ = struct
               Bonsai.both state inject)
         in
         let res =
-          let%map map in
+          let%arr map in
           Map.to_alist map |> List.map ~f:(fun (k, (v, _)) -> k, v)
         in
         let setter =
-          let%map map in
+          let%arr map in
           fun (i, v) -> (Map.find_exn map i |> Tuple2.get2) v
         in
         res, setter
@@ -5741,11 +5852,11 @@ module%test [@name "inactive delivery"] _ = struct
               Bonsai.both model inject)
         in
         let res =
-          let%map map in
+          let%arr map in
           Map.to_alist map |> List.map ~f:(fun (k, (v, _)) -> k, v)
         in
         let setter =
-          let%map map in
+          let%arr map in
           fun (i, v) -> (Map.find_exn map i |> Tuple2.get2) v
         in
         res, setter
@@ -5913,7 +6024,7 @@ module%test [@name "testing Bonsai internals"] _ = struct
               ~equal:[%equal: String.t]
               graph
           in
-          let%map state and set_state in
+          let%arr state and set_state in
           { State_with_setter.state; set_state })
     in
     let handle =
@@ -5979,7 +6090,7 @@ let%expect_test "multiple maps respect cutoff" =
 
 let%expect_test "let syntax is collapsed upon eval" =
   let computation _graph =
-    let%mapn () = opaque_const_value ()
+    let%arr () = opaque_const_value ()
     and () = opaque_const_value ()
     and () = opaque_const_value ()
     and () = opaque_const_value ()
@@ -6096,7 +6207,7 @@ let%expect_test "constant_folding on assoc containing a lifecycle that depends o
           Bonsai.Edge.lifecycle
             graph
             ~on_activate:
-              (let%map a in
+              (let%arr a in
                Ui_effect.print_s [%message a])
         in
         data)
@@ -6224,7 +6335,7 @@ let%expect_test "actor" =
     let _, effect =
       Bonsai.actor ~default_model:0 ~recv:(fun _ctx v () -> v + 1, v) graph
     in
-    let%map effect in
+    let%arr effect in
     let%bind.Bonsai.Effect i = effect () in
     print_int_effect i
   in
@@ -6266,7 +6377,7 @@ let%expect_test "actor sending events to itself" =
               Effect.print_s [%message (result : int)]));
         (), i * 2)
     in
-    let%map effect in
+    let%arr effect in
     fun x -> Effect.ignore_m (effect x)
   in
   let handle =
@@ -6920,7 +7031,8 @@ module%test Clock_every = struct
   ;;
 
   module%test
-    [@name "Resilience against bugs from action time being equal to span time"] _ =
+    [@name "Resilience against bugs from action time being equal to span time"]
+    _ =
   struct
     (* This test is the only one that initially presented a race condition. Although the
        other kinds of clocks' implementations did not have a race condition when first
@@ -7352,7 +7464,7 @@ module%test Clock_every = struct
                 ~when_to_start_next_effect
                 ~trigger_on_activate:false
                 (Bonsai.return (Time_ns.Span.of_sec 3.0))
-                (let%map set_state in
+                (let%arr set_state in
                  let%bind.Effect () =
                    (Effect.of_sync_fun (fun () ->
                       print_endline "[tick tock] - (state := false)"))
@@ -7363,7 +7475,7 @@ module%test Clock_every = struct
               return true
             | false ->
               Bonsai.Edge.after_display
-                (let%map set_state in
+                (let%arr set_state in
                  let%bind.Effect () =
                    (Effect.of_sync_fun (fun () -> print_endline "(state := true)")) ()
                  in
@@ -8025,7 +8137,7 @@ module%test Clock_every = struct
           ~when_to_start_next_effect:`Every_multiple_of_period_non_blocking
           ~trigger_on_activate:true
           (Bonsai.return (Time_ns.Span.of_sec 3.0))
-          (let%map inject in
+          (let%arr inject in
            inject ())
           graph;
         return ()
@@ -8055,7 +8167,7 @@ let%expect_test "wait_after_display" =
   let component graph =
     let effect name =
       let wait_after_display = Bonsai.Edge.wait_after_display graph in
-      let%map wait_after_display in
+      let%arr wait_after_display in
       let%bind.Effect () = wait_after_display in
       Effect.print_s [%message "after display" (name : string)]
     in
@@ -8135,7 +8247,7 @@ let%expect_test "wait_after_display" =
 let%expect_test "wait_after_display twice in a row" =
   let component graph =
     let wait_after_display = Bonsai.Edge.wait_after_display graph in
-    let%map wait_after_display in
+    let%arr wait_after_display in
     let%bind.Effect () = wait_after_display in
     let%bind.Effect () = wait_after_display in
     Effect.print_s [%message "after display"]
@@ -8167,7 +8279,7 @@ let%expect_test "wait_after_display twice in a row" =
 let%expect_test "wait_after_display works with [recompute_view_until_stable]" =
   let component graph =
     let wait_after_display = Bonsai.Edge.wait_after_display graph in
-    let%map wait_after_display in
+    let%arr wait_after_display in
     let%bind.Effect () = wait_after_display in
     let%bind.Effect () = wait_after_display in
     let%bind.Effect () = wait_after_display in
@@ -8204,7 +8316,7 @@ let%expect_test "wait_before_display" =
       graph;
     let wait_before_display = Bonsai.Edge.wait_before_display graph in
     let wait_after_display = Bonsai.Edge.wait_after_display graph in
-    let%map wait_before_display and wait_after_display in
+    let%arr wait_before_display and wait_after_display in
     let%bind.Effect () = wait_before_display in
     let%bind.Effect () = Effect.print_s [%message "waited for before_display 1"] in
     let%bind.Effect () = wait_before_display in
@@ -8259,7 +8371,7 @@ let%expect_test "wait_before_display" =
 let%expect_test "sleep" =
   let component graph =
     let sleep = Bonsai.Clock.sleep graph in
-    let%map sleep in
+    let%arr sleep in
     fun seconds ->
       let%bind.Effect () = sleep (Time_ns.Span.of_sec seconds) in
       Effect.print_s [%message "after sleep" (seconds : float)]
@@ -8310,7 +8422,7 @@ let%expect_test "sleep" =
 let%expect_test "sleep twice in a row" =
   let component graph =
     let sleep = Bonsai.Clock.sleep graph in
-    let%map sleep in
+    let%arr sleep in
     let%bind.Effect () = sleep Time_ns.Span.zero in
     let%bind.Effect () = sleep Time_ns.Span.zero in
     Effect.print_s [%message "slept"]
@@ -8340,7 +8452,7 @@ let%expect_test "sleep twice in a row" =
 let%expect_test "recompute_view_until_stable does not notice sleep effects" =
   let component graph =
     let sleep = Bonsai.Clock.sleep graph in
-    let%map sleep in
+    let%arr sleep in
     let%bind.Effect () = sleep Time_ns.Span.zero in
     let%bind.Effect () = sleep Time_ns.Span.zero in
     let%bind.Effect () = sleep Time_ns.Span.zero in
@@ -8388,7 +8500,7 @@ let%expect_test "sleep works even when switching between inactive and active" =
     match%sub Bonsai.Expert.Var.value active_var with
     | true ->
       let sleep = Bonsai.Clock.sleep graph in
-      let%map sleep in
+      let%arr sleep in
       fun seconds ->
         let%bind.Effect () = sleep (Time_ns.Span.of_sec seconds) in
         Effect.print_s [%message "after sleep" (seconds : float)]
@@ -8566,7 +8678,7 @@ let%expect_test "Clock.now" =
   let component graph =
     let get_time = Bonsai.Clock.get_current_time graph in
     Bonsai.Edge.after_display
-      (let%map get_time in
+      (let%arr get_time in
        let%bind.Effect now = get_time in
        Effect.print_s [%sexp (now : Time_ns.Alternate_sexp.t)])
       graph;
@@ -8622,7 +8734,7 @@ let chain_computation graph =
     ~callback:set_d
     c
     graph;
-  Bonsai.Let_syntax.Let_syntax.map4 a b c d ~f:(sprintf "a:%s b:%s c:%s d:%s")
+  Bonsai.Let_syntax.Let_syntax.arr4 a b c d ~f:(sprintf "a:%s b:%s c:%s d:%s")
 ;;
 
 (* $MDX part-end *)
@@ -8658,7 +8770,7 @@ let%expect_test "infinite chain!" =
   let computation graph =
     let state, set_state = Bonsai.state 0 graph in
     let callback =
-      let%map set_state in
+      let%arr set_state in
       fun new_state -> set_state (new_state + 1)
     in
     Bonsai.Edge.on_change
@@ -8677,12 +8789,12 @@ let%expect_test "infinite chain!" =
 
 let%expect_test "computation.all_map" =
   let component graph =
-    let%map map =
+    let%arr map =
       List.fold
         [ (1, fun _graph -> Bonsai.return "a"); (2, fun _graph -> Bonsai.return "b") ]
         ~init:(Bonsai.return Int.Map.empty)
         ~f:(fun acc (key, c) ->
-          let%map acc
+          let%arr acc
           and data = c graph in
           Map.add_exn acc ~key ~data)
     in
@@ -8936,7 +9048,7 @@ let%expect_test "~yoink~ peek" =
     let state, set_state = Bonsai.state 0 graph in
     let peek_state = Bonsai.peek state graph in
     Bonsai_extra.Effects.exactly_once
-      (let%map peek_state and set_state in
+      (let%arr peek_state and set_state in
        let%bind.Bonsai.Effect () = set_state 1 in
        let%bind.Bonsai.Effect s =
          match%bind.Effect peek_state with
@@ -8967,7 +9079,7 @@ let%expect_test "bonk" =
         graph
     in
     let bonk = Bonsai_extra.Effects.bonk graph in
-    let%map inject_message and bonk in
+    let%arr inject_message and bonk in
     ( inject_message "immediate"
     , bonk (inject_message "bonked")
     , bonk (bonk (inject_message "double bonked")) )
@@ -9036,7 +9148,7 @@ let%expect_test "bonk sorts a list" =
         Bonsai.both model inject)
     in
     let bonk = Bonsai_extra.Effects.bonk graph in
-    let%map items, inject_item = items_and_inject_item
+    let%arr items, inject_item = items_and_inject_item
     and bonk
     and reset in
     let func l =
@@ -9084,7 +9196,7 @@ let%expect_test "effect-lazy" =
   let on = Bonsai.Expert.Var.create true in
   let component graph =
     let on_deactivate =
-      let%map message = Bonsai.Expert.Var.value message in
+      let%arr message = Bonsai.Expert.Var.value message in
       let a =
         print_endline "computing a...";
         Effect.print_s [%sexp "a", (message : string)]
@@ -9134,7 +9246,7 @@ let%expect_test "id_gen" =
   let component graph =
     let next = Id.component graph in
     Bonsai.Edge.after_display
-      (let%map next in
+      (let%arr next in
        let%bind.Bonsai.Effect id = next in
        Ui_effect.print_s [%sexp (id : Id.t)])
       graph;
@@ -9160,7 +9272,7 @@ let%expect_test "id_gen prime" =
   let component graph =
     let get_next, most_recent = Id.component' graph in
     Bonsai.Edge.after_display
-      (let%map get_next in
+      (let%arr get_next in
        let%bind.Bonsai.Effect id = get_next in
        Ui_effect.print_s [%message (id : Id.t)])
       graph;
@@ -9299,7 +9411,7 @@ let%expect_test "with_self_effect" =
     Bonsai_extra.Fixed_point.with_self_effect
       ~f:(fun input graph ->
         let number, set_number = Bonsai.state 0 graph in
-        let%map number and set_number and input in
+        let%arr number and set_number and input in
         let effect action =
           match action with
           | Result_spec.Print ->
@@ -9451,7 +9563,7 @@ let%expect_test "portal 2" =
 let%expect_test "pipe" =
   let component graph =
     let push, pop = Bonsai_extra.Pipe.pipe graph in
-    let%map push and pop in
+    let%arr push and pop in
     let pop s =
       let%bind.Bonsai.Effect a = pop in
       Ui_effect.print_s [%sexp "pop", (s : string), (a : string)]
@@ -9513,7 +9625,7 @@ let%expect_test "multi-thunk" =
       Id.create ())
   in
   let component graph =
-    let%map a = id graph
+    let%arr a = id graph
     and b = id graph in
     sprintf "%s %s" (Id.to_string a) (Id.to_string b)
   in
@@ -9539,7 +9651,7 @@ let%expect_test "evaluation of pure values under a match%sub" =
             ~on_activate:(return (Effect.print_s [%message "activating!"]))
             graph
         in
-        let%map depending_on = Bonsai.Expert.Var.value depending_on in
+        let%arr depending_on = Bonsai.Expert.Var.value depending_on in
         print_s [%message "doing work" (depending_on : int)];
         depending_on
       | false -> assert false
@@ -9592,7 +9704,7 @@ let%expect_test "evaluation of pure values under an assoc" =
               ~on_activate:(return (Effect.print_s [%message "activating!"]))
               graph
           in
-          let%map depending_on = Bonsai.Expert.Var.value depending_on
+          let%arr depending_on = Bonsai.Expert.Var.value depending_on
           and () = data in
           print_s [%message "doing work" (depending_on : int)];
           depending_on)
@@ -9640,7 +9752,7 @@ let%expect_test "evaluation of pure values as an input to an assoc (with a state
   let determines_use = Bonsai.Expert.Var.create false in
   let component graph =
     let input_map =
-      let%map depending_on = Bonsai.Expert.Var.value depending_on in
+      let%arr depending_on = Bonsai.Expert.Var.value depending_on in
       print_endline "doing work";
       Int.Map.of_alist_exn [ depending_on, () ]
     in
@@ -9686,7 +9798,7 @@ let%expect_test "evaluation of pure values as an input to an assoc (with a \
   let determines_use = Bonsai.Expert.Var.create false in
   let component graph =
     let input_map =
-      let%map depending_on = Bonsai.Expert.Var.value depending_on in
+      let%arr depending_on = Bonsai.Expert.Var.value depending_on in
       print_endline "doing work";
       Int.Map.of_alist_exn [ depending_on, () ]
     in
@@ -9750,7 +9862,7 @@ let%expect_test "evaluation of pure values as an input to an assoc (without a st
   let determines_use = Bonsai.Expert.Var.create false in
   let component graph =
     let input_map =
-      let%map depending_on = Bonsai.Expert.Var.value depending_on in
+      let%arr depending_on = Bonsai.Expert.Var.value depending_on in
       print_endline "doing work";
       Int.Map.of_alist_exn [ depending_on, () ]
     in
@@ -9876,7 +9988,7 @@ let%expect_test "thunk-storage" =
   let component graph =
     if%sub Bonsai.Expert.Var.value var
     then (
-      let%map id = id graph in
+      let%arr id = id graph in
       Id.to_string id)
     else return ""
   in
@@ -9913,7 +10025,7 @@ let%expect_test "action dropped in match%sub" =
       Bonsai.Edge.lifecycle
         graph
         ~on_activate:
-          (let%map inject and set_x in
+          (let%arr inject and set_x in
            let%bind.Effect () = set_x false in
            (* This call to [inject] below successfully schedules the effect, but the
               effect never gets run because the effect that just got executed switched
@@ -9967,7 +10079,7 @@ let%expect_test "let%pattern_map cutoff destruction" =
   let var = Bonsai.Expert.Var.create (0, 0) in
   let value = Bonsai.Expert.Var.value var in
   let component _graph =
-    let%pattern_map a, _ = value in
+    let%arr a, _ = value in
     print_endline "performing work!";
     a
   in
@@ -10040,7 +10152,7 @@ module%test [@name "regression"] _ = struct
     let state = Bonsai.Expert.Var.value state_var in
     let a _graph = Bonsai.map state ~f:State.a in
     let component b graph =
-      let%map a = a graph
+      let%arr a = a graph
       and b in
       printf "Recomputing ; a = %d\n" a;
       a + b
@@ -10063,7 +10175,7 @@ module%test [@name "regression"] _ = struct
     let state = Bonsai.Expert.Var.value state_var in
     let a _graph = Bonsai.map state ~f:State.a in
     let component b graph =
-      let%map a = a graph
+      let%arr a = a graph
       and b in
       printf "Recomputing ; a = %d\n" a;
       a + b
@@ -10115,7 +10227,7 @@ let%expect_test "ordering behavior of skeleton traversal" =
       match%sub all_values with
       | () -> return ()
     in
-    let%map () = all_values
+    let%arr () = all_values
     and () = c1
     and () = c2
     and _ = c3
@@ -10204,28 +10316,13 @@ let%expect_test "ordering behavior of skeleton traversal" =
     value - 2x13-1_2
     value - 2x13-1x2_3
     computation - 2x14_14
-    computation - 2x14-1_1
-    value - 2x14-1_2
-    value - 2x14-1x2_3
-    value - 2x14-1-2_1
-    computation - 2x15_15
-    computation - 2x15-1_1
-    value - 2x15-1_2
-    value - 2x15-1x2_3
-    value - 2x15-1-2_1
-    computation - 2x16_16
-    computation - 2x16-1_1
-    value - 2x16-1_2
-    value - 2x16-1x2_3
-    value - 2x16-1-2_1
-    computation - 2x17_17
-    computation - 2x17-1_1
-    value - 2x17-1_2
-    value - 2x17-1x2_3
-    value - 2x17-1-2_1
-    computation - 2x18_18
-    value - 2x18_19
-    value - 2x18-1_1
+    value - 2x14_15
+    value - 2x14-1_1
+    value - 2x15_16
+    value - 2x14-3_1
+    value - 2x14-4_1
+    value - 2x14-4-1_1
+    value - 2x14-5_1
     |}]
 ;;
 
@@ -10244,7 +10341,7 @@ let%expect_test "on_activate lifecycle events are run the second frame after the
         graph
     in
     let on_activate =
-      let%map inject in
+      let%arr inject in
       inject ()
     in
     Bonsai.Edge.lifecycle ~on_activate graph;
@@ -10430,7 +10527,7 @@ module%test [@name "Action delivery paths"] _ = struct
       let _, inject2 = dummy_sm1 graph in
       let _, inject3 = dummy_sm0 graph in
       let _, inject4 = dummy_sm1 graph in
-      let%map inject1 and inject2 and inject3 and inject4 in
+      let%arr inject1 and inject2 and inject3 and inject4 in
       inject1 (), inject2 (), inject3 (), inject4 ()
     in
     let module Action = struct
@@ -10490,7 +10587,7 @@ module%test [@name "Action delivery paths"] _ = struct
       let (model, inject), inject_reset =
         Bonsai.with_model_resetter_n graph ~n:Two ~f:(fun graph -> Bonsai.state 0 graph)
       in
-      let%map model and inject and inject_reset in
+      let%arr model and inject and inject_reset in
       model, inject_reset, inject
     in
     let module Action = struct
@@ -10544,7 +10641,7 @@ module%test [@name "Action delivery paths"] _ = struct
           let state, inject = Bonsai.state 0 graph in
           reset, state, inject)
       in
-      let%map model and inject and inject_reset in
+      let%arr model and inject and inject_reset in
       model, inject_reset, inject
     in
     let module Action = struct
@@ -10609,7 +10706,7 @@ module%test [@name "Action delivery paths"] _ = struct
               in
               Bonsai.both model inject)
           in
-          let%map inject_outer
+          let%arr inject_outer
           and inject_reset
           and _model, inject = model_and_inject in
           inject_outer (), inject_reset, inject ())
@@ -10669,7 +10766,7 @@ module%test [@name "Action delivery paths"] _ = struct
             ~apply_action:(fun _context () () -> ())
             graph
         in
-        let%map inject in
+        let%arr inject in
         inject ()
       | true ->
         Bonsai.delay graph ~f:(fun graph ->
@@ -10679,7 +10776,7 @@ module%test [@name "Action delivery paths"] _ = struct
               ~apply_action:(fun _context () () -> ())
               graph
           in
-          let%map inject in
+          let%arr inject in
           inject ())
     in
     let module Action = struct
@@ -10725,7 +10822,7 @@ module%test [@name "Action delivery paths"] _ = struct
             ~apply_action:(fun _context () () -> ())
             graph
         in
-        let%map inject in
+        let%arr inject in
         inject ())
     in
     let module Action = struct
@@ -10999,7 +11096,7 @@ let%expect_test "demonstrate peek locality" =
       Bonsai.Edge.lifecycle
         graph
         ~on_activate:
-          (let%map state and set_state and outer_peek and inner_peek in
+          (let%arr state and set_state and outer_peek and inner_peek in
            let%bind.Effect () = set_state (state + 1) in
            let%bind.Effect from_inner_peek = inner_peek
            and from_outer_peek = outer_peek in

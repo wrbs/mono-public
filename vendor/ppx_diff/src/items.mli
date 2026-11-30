@@ -5,7 +5,7 @@
    [sig_items], the same should be true for [concat [t1 ; t2 ; ...]]
 *)
 
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type t =

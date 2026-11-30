@@ -63,7 +63,7 @@ module Expert : sig
     -> buf:Bigstring.t
     -> pos:int
     -> len:int
-    -> local_ [ `Closed | `Flushed of unit Deferred.t global ]
+    -> [ `Closed | `Flushed of unit Deferred.t global ] @ local
 end
 
 (** Like [Rpc.Pipe_rpc.Direct_stream_writer.Group], but with the ability to maintain

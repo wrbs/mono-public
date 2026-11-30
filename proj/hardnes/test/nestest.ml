@@ -355,9 +355,9 @@ let run_sim ~enable_waves =
      | Some waves ->
        Hardcaml_waveterm.Waveform.print
          waves
-         ~wave_width:2
+         ~wave_scale:2
          ~display_width:120
-         ~start_cycle:(sim.cycles - 16)
+         ~start_time:(2 * (sim.cycles - 16))
      | None -> print_endline "NOTE: consider turning on ~enable_waves for more debug info");
     Lookback.iter lookback ~f:(fun line -> print_endline (Trace_line.to_string line))
   in

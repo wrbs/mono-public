@@ -48,19 +48,19 @@ let start_of_data = 8
 (* Direct access to the words of the underlying [Bytes.t], without doing anything to
    handle the odd bits at the end. *)
 module Direct : sig @@ portable
-  val unsafe_get_64 : local_ Bytes.t @ read -> byte_index:int -> I64.t
-  val unsafe_set_64 : local_ Bytes.t -> byte_index:int -> I64.t -> unit
-  val unsafe_get_32 : local_ Bytes.t @ read -> byte_index:int -> I32.t
+  val unsafe_get_64 : Bytes.t @ local read -> byte_index:int -> I64.t
+  val unsafe_set_64 : Bytes.t @ local -> byte_index:int -> I64.t -> unit
+  val unsafe_get_32 : Bytes.t @ local read -> byte_index:int -> I32.t
 end = struct
   external unsafe_get_64
-    :  local_ Bytes.t @ read
+    :  Bytes.t @ local read
     -> int
     -> int64
     @@ portable
     = "%caml_bytes_get64u"
 
   external unsafe_set_64
-    :  local_ Bytes.t
+    :  Bytes.t @ local
     -> int
     -> int64
     -> unit
@@ -68,7 +68,7 @@ end = struct
     = "%caml_bytes_set64u"
 
   external unsafe_get_32
-    :  local_ Bytes.t @ read
+    :  Bytes.t @ local read
     -> int
     -> int32
     @@ portable
@@ -111,18 +111,18 @@ let[@inline] mask ~bit = I64.( lsl ) #1L (bit land 63)
    bitset might not be a perfect multiple of 64. *)
 module Bounds = struct
   type t =
-    { complete_words : int (* The number of complete valid 64-bit words in [bytes]. *)
-    ; last_word_bitmask : I64.t
-    (* A mask of the valid bits in the last word of [bytes]. *)
-    }
+    #{ complete_words : int (* The number of complete valid 64-bit words in [bytes]. *)
+     ; last_word_bitmask : I64.t
+     (* A mask of the valid bits in the last word of [bytes]. *)
+     }
 end
 
 let[@inline] bounds t : Bounds.t =
   let bit_capacity = bit_capacity t in
   exclave_
-  { complete_words = bit_capacity lsr 6
-  ; last_word_bitmask = I64.(mask ~bit:bit_capacity - #1L)
-  }
+  #{ complete_words = bit_capacity lsr 6
+   ; last_word_bitmask = I64.(mask ~bit:bit_capacity - #1L)
+   }
 ;;
 
 module Masked : sig @@ portable
@@ -131,18 +131,18 @@ module Masked : sig @@ portable
      The last iteration of that for loop points to a word with only some bits as
      officially part of the bitset. You probably want to use [unsafe_set] to mutate the
      bitset, as it will automatically mask out those invalid bits on the last iteration. *)
-  val for_loop_end : local_ Bounds.t -> int [@@zero_alloc]
+  val for_loop_end : Bounds.t @ local -> int [@@zero_alloc]
 
   (* Indexing out of bounds is undefined behavior. Setting into the last word (the one at
      index [complete_words]) automatically masks. *)
-  val unsafe_set : local_ Bytes.t -> local_ Bounds.t -> word_index:int -> I64.t -> unit
+  val unsafe_set : Bytes.t @ local -> Bounds.t @ local -> word_index:int -> I64.t -> unit
 end = struct
   (* For loops through masked values need to include one extra word at the end, to handle
      the last word bitmask. Remember that for loop bounds are inclusive... *)
-  let[@inline] for_loop_end (t : Bounds.t) = t.complete_words
+  let[@inline] for_loop_end (t : Bounds.t) = t.#complete_words
 
   let[@inline] unsafe_set bytes (bounds : Bounds.t) ~word_index v =
-    let%tydi { complete_words; last_word_bitmask } = bounds in
+    let%tydi #{ complete_words; last_word_bitmask } = bounds in
     let mask =
       I64.select (word_index < complete_words) #0xFFFF_FFFF_FFFF_FFFFL last_word_bitmask
     in
@@ -163,10 +163,10 @@ let rec is_empty_loop bytes ~for_loop_end ~word_index =
 
 (* Returns 0 if reading out of bounds of the bitset, branchfree. *)
 let[@inline] read_word_for_eq bytes (bounds : Bounds.t) ~word_index =
-  let effective_index = Int.min word_index bounds.complete_words in
+  let effective_index = Int.min word_index bounds.#complete_words in
   let effective_byte_index = byte_index_of_word_index ~word_index:effective_index in
   Direct.unsafe_get_64 bytes ~byte_index:effective_byte_index
-  |> I64.select (word_index > bounds.complete_words) #0L
+  |> I64.select (word_index > bounds.#complete_words) #0L
 ;;
 
 let rec equal_loop bytes1 bounds1 bytes2 bounds2 ~for_loop_end ~word_index =
@@ -234,14 +234,14 @@ let[@cold] [@zero_alloc assume] invariant t =
   let bounds = bounds t in
   [%test_result: int]
     byte_len
-    ~expect:(byte_index_of_word_index ~word_index:(bounds.complete_words + 1));
+    ~expect:(byte_index_of_word_index ~word_index:(bounds.#complete_words + 1));
   let last_word =
     Direct.unsafe_get_64
       t
-      ~byte_index:(byte_index_of_word_index ~word_index:bounds.complete_words)
+      ~byte_index:(byte_index_of_word_index ~word_index:bounds.#complete_words)
   in
   let last_word_bits_outside_bitmask =
-    I64.(last_word land lnot bounds.last_word_bitmask)
+    I64.(last_word land lnot bounds.#last_word_bitmask)
   in
   (* don't allocate the Int64.t unless the check fails *)
   if I64.(last_word_bits_outside_bitmask <> #0L)
@@ -333,7 +333,7 @@ module T = struct
     done;
     if dst_end <= src_end
     then (
-      let%tydi { complete_words = word_index; last_word_bitmask } = dst_bounds in
+      let%tydi #{ complete_words = word_index; last_word_bitmask } = dst_bounds in
       let byte_index = byte_index_of_word_index ~word_index in
       let last_src_word = Direct.unsafe_get_64 src ~byte_index in
       let out_of_bounds_bitmask = I64.(lnot) last_word_bitmask in
@@ -391,7 +391,7 @@ module T = struct
   ;;
 
   let complement_inplace t =
-    let%tydi { complete_words; last_word_bitmask } = bounds t in
+    let%tydi #{ complete_words; last_word_bitmask } = bounds t in
     (* Directly complement every complete word, then complement and mask the final
        incomplete word. *)
     for word_index = 0 to complete_words - 1 do
@@ -450,8 +450,8 @@ module T = struct
     let r = I64.Ref.create_local #0L in
     let open I64.Ref.O in
     let open I64.O in
-    let a_complete_words = (bounds a).complete_words in
-    let b_complete_words = (bounds b).complete_words in
+    let a_complete_words = (bounds a).#complete_words in
+    let b_complete_words = (bounds b).#complete_words in
     (* this also iterates through the word at the end, not just the complete words *)
     let shared_complete_words = Int.min a_complete_words b_complete_words in
     for word_index = 0 to shared_complete_words do
@@ -466,7 +466,7 @@ module T = struct
   let[@zero_alloc] num_members t =
     let count = I64.Ref.create_local #0L in
     let open I64.Ref.O in
-    let%tydi { complete_words; last_word_bitmask } = bounds t in
+    let%tydi #{ complete_words; last_word_bitmask } = bounds t in
     for word_index = 0 to complete_words - 1 do
       let byte_index = byte_index_of_word_index ~word_index in
       let v = Direct.unsafe_get_64 t ~byte_index in
@@ -568,7 +568,7 @@ module T = struct
     fill_data t '\xFF';
     (* mask off the extra bits at the end of the last word *)
     let bounds = bounds t in
-    let word_index = bounds.complete_words in
+    let word_index = bounds.#complete_words in
     Masked.unsafe_set t bounds ~word_index #0xFFFF_FFFF_FFFF_FFFFL;
     invariant_in_test t
   ;;
@@ -607,8 +607,8 @@ module T = struct
     Bytes.blit ~src ~src_pos:start_of_data ~dst ~dst_pos:start_of_data ~len:blit_len;
     let src_bounds = bounds src in
     let dst_bounds = bounds dst in
-    let src_complete_words = src_bounds.complete_words in
-    let dst_complete_words = dst_bounds.complete_words in
+    let src_complete_words = src_bounds.#complete_words in
+    let dst_complete_words = dst_bounds.#complete_words in
     (* Copy the last word with masking if [src] is at least as long as [dst]. Don't want
        to index out of bounds if [src] is shorter. *)
     if src_complete_words >= dst_complete_words

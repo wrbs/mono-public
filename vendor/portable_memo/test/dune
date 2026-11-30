@@ -3,4 +3,4 @@
  (public_name portable_memo.test)
  (libraries core expect_test_helpers_core portable_memo)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

@@ -151,6 +151,10 @@ let app ~dimensions (local_ graph) =
       ~handler:(Bonsai.return (fun _event -> Effect.Ignore))
       graph
   in
+  let handler =
+    let%arr handler in
+    fun event -> Captured_or_ignored.capture (handler event)
+  in
   ~view, ~handler
 ;;
 
@@ -158,5 +162,5 @@ let command =
   Command.async_or_error
     ~summary:{|Click handler example - demonstrates mouse click handling in bonsai_term|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

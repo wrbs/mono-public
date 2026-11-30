@@ -49,7 +49,7 @@ and[@tail_mod_cons] append_and_concat_map_list ys xs ~f =
   | y :: ys -> y :: append_and_concat_map_list ys xs ~f
 ;;
 
-let[@tail_mod_cons] concat_map (x :: xs) ~f =
+let concat_map (x :: xs) ~f =
   let (y :: ys) = f x in
   y :: append_and_concat_map_list ys xs ~f
 ;;

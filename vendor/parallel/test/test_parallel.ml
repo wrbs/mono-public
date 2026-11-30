@@ -1,5 +1,6 @@
 open! Core
 open! Import
+open Expect_test_helpers_core
 
 let rec fib n =
   match n with
@@ -102,12 +103,88 @@ module Test_scheduler (Scheduler : Common.Scheduler) = struct
     [%expect {| 21.000000 |}]
   ;;
 
+  let%expect_test "forks reraise the leftmost exception" =
+    Scheduler.parallel (fun parallel ->
+      let fail i parallel =
+        Parallel.heartbeat parallel ~n:1;
+        failwith (Int.to_string i)
+      in
+      require_does_raise (fun () ->
+        let [ (); (); () ] = Parallel.fork_join parallel [ fail 0; fail 1; fail 2 ] in
+        ());
+      require_does_raise (fun () ->
+        let #((), ()) = Parallel.fork_join2 parallel (fail 0) (fail 1) in
+        ());
+      require_does_raise (fun () ->
+        let #((), (), ()) = Parallel.fork_join3 parallel (fail 0) (fail 1) (fail 2) in
+        ());
+      require_does_raise (fun () ->
+        let #((), (), (), ()) =
+          Parallel.fork_join4 parallel (fail 0) (fail 1) (fail 2) (fail 3)
+        in
+        ());
+      require_does_raise (fun () ->
+        let #((), (), (), (), ()) =
+          Parallel.fork_join5 parallel (fail 0) (fail 1) (fail 2) (fail 3) (fail 4)
+        in
+        ())
+      [@nontail]);
+    [%expect
+      {|
+      (Failure 0)
+      (Failure 0)
+      (Failure 0)
+      (Failure 0)
+      (Failure 0)
+      |}]
+  ;;
+
   let%expect_test "for" =
     Scheduler.parallel (fun parallel ->
       let a = Atomic.make 0 in
       Parallel.for_ parallel ~start:0 ~stop:10 ~f:(fun _ i -> Atomic.add a i);
       printf "%d" (Atomic.get a));
     [%expect {| 45 |}]
+  ;;
+
+  let%expect_test "empty for at min_value" =
+    Scheduler.parallel (fun parallel ->
+      let test start =
+        try
+          Parallel.for_ parallel ~start ~stop:Int.min_value ~f:(fun _ _ ->
+            failwith "visited an empty range");
+          print_endline "empty"
+        with
+        | exn -> print_s [%sexp (exn : exn)]
+      in
+      test Int.min_value;
+      test 0;
+      test Int.max_value [@nontail]);
+    [%expect
+      {|
+      empty
+      empty
+      empty
+      |}]
+  ;;
+
+  let%expect_test "for near integer bounds" =
+    Scheduler.parallel (fun parallel ->
+      List.iter
+        [ Int.min_value; -3; Int.max_value - 6 ]
+        ~f:(fun start ->
+          let visits = Iarray.init 6 ~f:(fun _ -> Atomic.make 0) in
+          Parallel.for_ parallel ~start ~stop:(start + 6) ~f:(fun _ i ->
+            Atomic.incr visits.:(i - start));
+          print_s
+            [%sexp (Iarray.map visits ~f:(fun count -> Atomic.get count) : int iarray)])
+      [@nontail]);
+    [%expect
+      {|
+      (1 1 1 1 1 1)
+      (1 1 1 1 1 1)
+      (1 1 1 1 1 1)
+      |}]
   ;;
 
   let%expect_test "fold" =

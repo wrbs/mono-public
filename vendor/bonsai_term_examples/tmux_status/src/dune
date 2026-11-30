@@ -1,0 +1,7 @@
+(library
+ (name bonsai_term_tmux_status_example)
+ (public_name bonsai_term_examples.tmux_status)
+ (libraries async bonsai_term bonsai_term_components.spinner
+   bonsai_term_components.tmux_status core)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))

@@ -1074,7 +1074,7 @@ module Make (Row_id : Id) (Column_id : Id) (Sort_spec : Sort_spec) = struct
         in
         let on_click =
           Option.value_map (Column.sort_by data) ~default:[] ~f:(fun _ ->
-            [ Attr.on_click (fun ev ->
+            [ Attr.on_click_js_of_ocaml (fun ev ->
                 match override_on_click with
                 | Some on_click -> on_click key ev
                 | None -> inject (Action.Sort_column_clicked key))

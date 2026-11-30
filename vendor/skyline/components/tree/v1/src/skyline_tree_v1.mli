@@ -26,6 +26,22 @@ module Decoration : sig
   [@@deriving sexp_of]
 end
 
+module Chevron_alignment : sig
+  (** Controls how the collapse/expand chevron of parent rows is vertically aligned
+      against the row contents.
+
+      The default, [Center], centers the chevron against the whole row contents.
+
+      If row contents can wrap onto multiple lines (e.g. long path segments in a narrow
+      sidebar), prefer [First_line]: it keeps the chevron aligned with the first line of
+      text instead of floating in the middle of the wrapped block, where it is ambiguous
+      which row it belongs to. For single-line rows the two render (near) identically. *)
+  type t =
+    | Center
+    | First_line
+  [@@deriving sexp_of, compare, equal]
+end
+
 module Path : sig
   (** The path of a given element. Paths are forward-slash separated strings. *)
   type t = string Nonempty_list.t [@@deriving sexp_of, compare]
@@ -86,6 +102,9 @@ end
     - If [highlight] is provided, the item at the given path will be highlighted in the
       rendered tree.
 
+    - [chevron_alignment] controls how the collapse/expand chevron is vertically aligned
+      against the row contents; see {!Chevron_alignment}.
+
     - [segment] and [item] can be used to change the apperance of row contents are
       rendered. The default simply renders the path segment for the given row in the tree
       using [Path.Segment.component].
@@ -124,6 +143,7 @@ val component
   -> ?decoration:(Path.t -> 'a option -> Decoration.t)
   -> ?alternating_row_background:bool
   -> ?disable_keyboard_navigation:bool
+  -> ?chevron_alignment:Chevron_alignment.t
   -> ?has_external_children:(Path.t -> 'a -> bool)
   -> ?segment:
        (Path.t Bonsai.t

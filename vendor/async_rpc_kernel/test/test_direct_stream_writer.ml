@@ -99,8 +99,9 @@ let%expect_test "[Direct_stream_writer.Expert.schedule_write] becomes determined
       let writer = !saved_writer |> Option.value_exn in
       let%bind () = Rpc.Pipe_rpc.Direct_stream_writer.closed writer in
       let%bind scheduled_response = Ivar.read scheduled_response in
-      print_s ([%sexp_of: unit Deferred.t option] scheduled_response);
-      [%expect {| ((Full ())) |}];
+      let%bind () = Option.value_exn scheduled_response in
+      print_endline "buffer released";
+      [%expect {| buffer released |}];
       let%bind reason = Rpc.Pipe_rpc.close_reason metadata in
       print_s ([%sexp_of: Rpc.Pipe_close_reason.t] reason);
       [%expect
@@ -109,6 +110,70 @@ let%expect_test "[Direct_stream_writer.Expert.schedule_write] becomes determined
          (Connection_closed
           ((("Connection closed by local side:" Rpc.Connection.close)
             (connection_description ("Client connected via TCP" 0.0.0.0:PORT))))))
+        |}];
+      return ())
+;;
+
+let%expect_test "a buffer given to [Direct_stream_writer.Expert.schedule_write] before \
+                 the stream starts must not be released for reuse until the transport \
+                 has flushed it"
+  =
+  let payload_len = 16 in
+  let response = Bigstring.init payload_len ~f:(fun (_ : int) -> 'a') in
+  let buf = Bin_prot.Writer.to_bigstring [%bin_writer: Bigstring.Stable.V1.t] response in
+  let payload_pos = Bigstring.length buf - payload_len in
+  with_server_and_client'
+    ~rpc:rpc_with_pushback
+    ~on_writer:(fun writer ->
+      (* Put ~100MB of filler in front of the response we care about so that the transport
+         cannot flush it until the client has read most of the filler. *)
+      let filler = Bigstring.create 1_000_000 in
+      let filler_buf =
+        Bin_prot.Writer.to_bigstring [%bin_writer: Bigstring.Stable.V1.t] filler
+      in
+      for _ = 1 to 100 do
+        match
+          Rpc.Pipe_rpc.Direct_stream_writer.Expert.schedule_write
+            writer
+            ~buf:filler_buf
+            ~pos:0
+            ~len:(Bigstring.length filler_buf)
+        with
+        | `Flushed { global = (_ : unit Deferred.t) } -> ()
+        | `Closed -> failwith "unexpectedly closed"
+      done;
+      (match
+         Rpc.Pipe_rpc.Direct_stream_writer.Expert.schedule_write
+           writer
+           ~buf
+           ~pos:0
+           ~len:(Bigstring.length buf)
+       with
+       | `Closed -> failwith "unexpectedly closed"
+       | `Flushed { global = released } ->
+         (* As soon as the library says it's safe to reuse the buffer, overwrite the
+            payload section of the buffer with 'b's. *)
+         upon released (fun () ->
+           Bigstring.memset buf ~pos:payload_pos ~len:payload_len 'b'));
+      (* Close the DSW before the stream starts - this is the case in which a direct
+         stream writer will continue to write to its transport even after it has been
+         closed (because updates have been queued up and will be written after the stream
+         starts even if the DSW was closed) *)
+      Rpc.Pipe_rpc.Direct_stream_writer.close writer)
+    ~f:(fun (_ : (Socket.Address.Inet.t, int) Tcp.Server.t) connection ->
+      let%bind pipe, (_ : Rpc.Pipe_rpc.Metadata.t) =
+        Rpc.Pipe_rpc.dispatch_exn rpc_with_pushback connection ()
+      in
+      let%bind updates = Pipe.to_list pipe in
+      printf "received %d updates\n" (List.length updates);
+      printf "last update payload: %s\n" (Bigstring.to_string (List.last_exn updates));
+      (* The client (correctly) observes the bytes that were scheduled ('a's) even though
+         we queued up a job to overwrite them with 'b's as soon as the buffer was
+         released. *)
+      [%expect
+        {|
+        received 101 updates
+        last update payload: aaaaaaaaaaaaaaaa
         |}];
       return ())
 ;;
@@ -306,3 +371,72 @@ let%expect_test "[Direct_stream_writer.Group]: [send_last_value_on_add] works wi
     let%bind () = Pipe.read_exn pipe2 in
     Deferred.unit)
 ;;
+
+module%test [@name "[close_with_error]"] _ = struct
+  let test ~on_writer =
+    with_server_and_client'
+      ~rpc
+      ~on_writer
+      ~f:(fun (_ : (Socket.Address.Inet.t, int) Tcp.Server.t) connection ->
+        let%bind pipe, metadata = Rpc.Pipe_rpc.dispatch_exn rpc connection () in
+        let%bind () =
+          Pipe.iter_without_pushback pipe ~f:(fun i ->
+            print_s [%message "update" ~_:(i : int)])
+        in
+        let%map reason = Rpc.Pipe_rpc.close_reason metadata in
+        Expect_test_helpers_core.print_s
+          ~hide_positions:true
+          ~hide_paths:true
+          ([%sexp_of: Rpc.Pipe_close_reason.t] reason))
+  ;;
+
+  let%expect_test "after the stream has started, closes it with the error" =
+    let%map () =
+      test ~on_writer:(fun writer ->
+        Rpc.Pipe_rpc.Direct_stream_writer.write_without_pushback writer 1
+        |> (ignore : [ `Ok | `Closed ] -> unit);
+        upon (Rpc.Pipe_rpc.Direct_stream_writer.started writer) (fun () ->
+          Rpc.Pipe_rpc.Direct_stream_writer.close_with_error
+            writer
+            (Error.of_string "went wrong mid-stream")))
+    in
+    [%expect
+      {|
+      (update 1)
+      (Error (
+        Uncaught_exn (
+          (location "server-side pipe_rpc computation")
+          (exn      "went wrong mid-stream"))))
+      |}]
+  ;;
+
+  let%expect_test "before the stream has started, silently drops the error and the \
+                   stream ends with a clean eof (see its documentation)"
+    =
+    let%map () =
+      test ~on_writer:(fun writer ->
+        Rpc.Pipe_rpc.Direct_stream_writer.close_with_error
+          writer
+          (Error.of_string "dropped error"))
+    in
+    [%expect {| Closed_remotely |}]
+  ;;
+
+  let%expect_test "on an already-closed writer, is a no-op" =
+    let%map () =
+      test ~on_writer:(fun writer ->
+        Rpc.Pipe_rpc.Direct_stream_writer.write_without_pushback writer 1
+        |> (ignore : [ `Ok | `Closed ] -> unit);
+        upon (Rpc.Pipe_rpc.Direct_stream_writer.started writer) (fun () ->
+          Rpc.Pipe_rpc.Direct_stream_writer.close writer;
+          Rpc.Pipe_rpc.Direct_stream_writer.close_with_error
+            writer
+            (Error.of_string "error after close")))
+    in
+    [%expect
+      {|
+      (update 1)
+      Closed_remotely
+      |}]
+  ;;
+end

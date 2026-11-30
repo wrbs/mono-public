@@ -3,7 +3,7 @@ module T = Stored_reversed
 open T
 
 module Elem : sig
-  type t [@@deriving sexp_of, compare, equal]
+  type t [@@deriving sexp_of, compare ~localize, equal ~localize]
 
   include Quickcheckable with type t := t
 end =
@@ -95,8 +95,8 @@ let%test_unit "compare" =
   (* Comparison is just passed through. *)
   let check_comparison x y =
     [%test_result: int]
-      ~expect:([%compare: Elem.t list] (to_list_rev x) (to_list_rev y))
-      ([%compare: Elem.t list t] x y)
+      ~expect:(([%compare: Elem.t list] [@mode local]) (to_list_rev x) (to_list_rev y))
+      (([%compare: Elem.t list t] [@mode local]) x y)
   in
   Quickcheck.test
     [%quickcheck.generator: Elem.t list t * Elem.t list t]
@@ -112,8 +112,8 @@ let%test_unit "equal" =
   (* Equal is just passed through. *)
   let check_comparison x y =
     [%test_result: bool]
-      ~expect:([%equal: Elem.t list] (to_list_rev x) (to_list_rev y))
-      ([%equal: Elem.t list t] x y)
+      ~expect:(([%equal: Elem.t list] [@mode local]) (to_list_rev x) (to_list_rev y))
+      (([%equal: Elem.t list t] [@mode local]) x y)
   in
   Quickcheck.test
     [%quickcheck.generator: Elem.t list t * Elem.t list t]

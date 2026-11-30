@@ -14,7 +14,7 @@ exception Empty
 exception Already_full
 
 let () =
-  Printexc.Safe.register_printer (function
+  Basement.Stdlib_shim.Printexc.Safe.register_printer (function
     | Poisoned -> Some "Poisoned"
     | Frozen -> Some "Frozen"
     | Empty -> Some "Empty"

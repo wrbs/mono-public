@@ -47,7 +47,7 @@ val create
   :  ?wrap_around:bool Bonsai.t
   -> (module Comparable.S_plain with type t = 'id)
   -> 'id Iarray.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'id t Bonsai.t * ('id Action.t -> 'id option Effect.t) Bonsai.t
 
 (** [item_attr t] returns a function to build per-item attributes.

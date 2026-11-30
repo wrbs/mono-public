@@ -12,25 +12,27 @@ let ( <--- ) = Simulator.( <--- )
 module Make (Comb : Logic.S) = struct
   module Signal = Hardcaml.Signal
 
-  let to_bool sim_signal =
+  let is_true sim_signal =
     let bits = ( !! ) sim_signal in
     assert (Comb.width bits = 1);
-    Comb.to_bool bits
+    Comb.is_true bits
   ;;
 
   let is_edge sim_signal edge =
     let bits = ( !! ) sim_signal in
     assert (Comb.width bits = 1);
-    let last_bits = Simulator.Signal.read_last sim_signal in
+    let last = Simulator.Signal.read_last sim_signal in
     match (edge : Hardcaml.Edge.t) with
-    | Rising -> Comb.to_bool bits && not (Comb.to_bool last_bits)
-    | Falling -> (not (Comb.to_bool bits)) && Comb.to_bool last_bits
+    | Rising -> Comb.is_rising_edge ~last bits
+    | Falling -> Comb.is_falling_edge ~last bits
   ;;
 
-  let level_to_bool level =
+  let is_at_level sim_signal level =
+    let bits = ( !! ) sim_signal in
+    assert (Comb.width bits = 1);
     match (level : Hardcaml.Level.t) with
-    | Low -> false
-    | High -> true
+    | High -> Comb.is_true bits
+    | Low -> Comb.is_false bits
   ;;
 
   let compile_reg ~to_sim_signal signal ~source reg =
@@ -74,20 +76,20 @@ module Make (Comb : Logic.S) = struct
         fun () ->
           if is_edge sim_clock clock_edge
           then
-            if to_bool sim_clear
+            if is_true sim_clear
             then sim_target <-- !!(value_or_zero sim_clear_to)
             else sim_target <-- !!sim_source
       | None, Some sim_enable ->
         fun () ->
           if is_edge sim_clock clock_edge
-          then if to_bool sim_enable then sim_target <-- !!sim_source
+          then if is_true sim_enable then sim_target <-- !!sim_source
       | Some sim_clear, Some sim_enable ->
         fun () ->
           if is_edge sim_clock clock_edge
           then
-            if to_bool sim_clear
+            if is_true sim_clear
             then sim_target <-- !!(value_or_zero sim_clear_to)
-            else if to_bool sim_enable
+            else if is_true sim_enable
             then sim_target <-- !!sim_source
     in
     (* Optionally add in the reset signal *)
@@ -96,7 +98,7 @@ module Make (Comb : Logic.S) = struct
       | None -> assign_with_optional_clear_or_enable
       | Some sim_reset ->
         fun () ->
-          if Bool.( = ) (to_bool sim_reset) (level_to_bool reset_level)
+          if is_at_level sim_reset reset_level
           then sim_target <-- !!(value_or_zero sim_reset_to)
           else assign_with_optional_clear_or_enable ()
     in
@@ -130,13 +132,20 @@ module Make (Comb : Logic.S) = struct
     let sim_write_data = to_sim_signal write_data in
     ( [ !&sim_write_clock ]
     , fun () ->
-        if is_edge sim_write_clock Rising && to_bool sim_write_enable
+        (* The write enable is a condition, so an X or Z enable does not write - the
+           address is not even looked at. *)
+        if is_edge sim_write_clock Rising && is_true sim_write_enable
         then (
-          let address = Comb.to_int_trunc !!sim_write_address in
-          if Comb.compare memory_array.(address) !!sim_write_data <> 0
+          let address = !!sim_write_address in
+          (* An enabled write to an X or Z address is dropped rather than corrupting the
+             whole memory. *)
+          if Comb.is_pure address
           then (
-            memory_array.(address) <- !!sim_write_data;
-            Simulator.Version_signal.increment memory_version)) )
+            let address = Comb.to_int_trunc address in
+            if Comb.compare memory_array.(address) !!sim_write_data <> 0
+            then (
+              memory_array.(address) <- !!sim_write_data;
+              Simulator.Version_signal.increment memory_version))) )
   ;;
 
   let compile_multiport_mem ~memories ~to_sim_signal memory_uid write_ports =
@@ -149,10 +158,15 @@ module Make (Comb : Logic.S) = struct
     in
     let read_processes =
       List.map read_ports ~f:(fun { Memory_read_port.read_address; read_data } ->
+        let data_width = Comb.width !!read_data in
         ( [ Simulator.Signal.id read_address; Simulator.Signal.id memory_version ]
         , fun () ->
-            let address = Comb.to_int_trunc !!read_address in
-            read_data <-- array.(address) ))
+            let address = !!read_address in
+            (* Reads are combinational, so there is no enable to test - an X or Z address
+               reads all X. *)
+            if Comb.is_pure address
+            then read_data <-- array.(Comb.to_int_trunc address)
+            else read_data <-- Comb.undefined data_width ))
     in
     read_processes @ write_processes
   ;;
@@ -238,30 +252,51 @@ module Make (Comb : Logic.S) = struct
       comb_process (fun () -> Simulator.Signal.read output_signal)
   ;;
 
-  let create_from_signal ~signal =
-    let width = Signal.width signal in
-    let initial_value =
-      match signal with
-      | Reg { register = { initialize_to = Some initialize_to; _ }; _ } ->
-        Comb.of_bits initialize_to
-      | _ -> Comb.zero width
-    in
-    Comb.create_signal ~initial_value width
+  let random_bits ~width ~random_state =
+    let bits = Hardcaml.Bits.Mutable.create width in
+    Hardcaml.Bits.Mutable.randomize ~random_state bits;
+    Hardcaml.Bits.Mutable.to_bits bits |> Comb.of_bits
   ;;
 
-  let make_simulator_signals graph =
+  let create_from_signal ~register_start_at ~signal =
+    let width = Signal.width signal in
+    match (signal : Signal.t), (register_start_at : Start_at.t) with
+    (* A register with an explicit power up value starts from it. *)
+    | Reg { register = { initialize_to = Some initialize_to; _ }; _ }, _ ->
+      Comb.create_signal ~initial_value:(Comb.of_bits initialize_to) width
+    | Reg { register = { initialize_to = None; _ }; _ }, Zero ->
+      Comb.create_signal ~initial_value:(Comb.zero width) width
+    | Reg { register = { initialize_to = None; _ }; _ }, Randomized random_state ->
+      Comb.create_signal ~initial_value:(random_bits ~width ~random_state) width
+    | _ -> Comb.create_signal width
+  ;;
+
+  let make_simulator_signals ~register_start_at graph =
     Hardcaml.Signal_graph.fold
       graph
       ~init:(Map.empty (module Signal.Type.Uid))
       ~f:(fun acc signal ->
         if not (Signal.is_empty signal)
         then (
-          let data = create_from_signal ~signal in
+          let data = create_from_signal ~register_start_at ~signal in
           Map.add_exn acc ~key:(Signal.uid signal) ~data)
         else acc)
   ;;
 
-  let create_memories ~to_sim_signal graph =
+  let initial_memory_array_values ~initialize_to ~size ~memory_start_at ~width =
+    match initialize_to, (memory_start_at : Start_at.t) with
+    | Some initialize_to, _ -> Array.map initialize_to ~f:Comb.of_bits
+    | None, Undefined ->
+      let value = Comb.undefined width in
+      Array.create ~len:size value
+    | None, Zero ->
+      let value = Comb.zero width in
+      Array.create ~len:size value
+    | None, Randomized random_state ->
+      Array.init size ~f:(fun _ -> random_bits ~width ~random_state)
+  ;;
+
+  let create_memories ~memory_start_at ~to_sim_signal graph =
     let memories =
       Hardcaml.Signal_graph.fold
         graph
@@ -275,9 +310,11 @@ module Make (Comb : Logic.S) = struct
               ~key:(Signal.uid signal)
               ~data:
                 { Memory_data.array =
-                    (match initialize_to with
-                     | None -> Array.create ~len:size (Comb.zero data_width)
-                     | Some initialize_to -> Array.map initialize_to ~f:Comb.of_bits)
+                    initial_memory_array_values
+                      ~initialize_to
+                      ~size
+                      ~memory_start_at
+                      ~width:data_width
                 ; read_ports = []
                 }
           | _ -> acc)
@@ -297,8 +334,8 @@ module Make (Comb : Logic.S) = struct
       | _ -> acc)
   ;;
 
-  let make_processes ~to_sim_signal ~external_insts ~delay graph =
-    let memories = create_memories ~to_sim_signal graph in
+  let make_processes ~memory_start_at ~to_sim_signal ~external_insts ~delay graph =
+    let memories = create_memories ~memory_start_at ~to_sim_signal graph in
     let processes =
       Hardcaml.Signal_graph.fold graph ~init:[] ~f:(fun acc signal ->
         if Signal.is_empty signal
@@ -348,7 +385,9 @@ module Make (Comb : Logic.S) = struct
   ;;
 
   let aux_create ~processes ~find_sim_signal ~memories =
-    let fake_sim_signal signal = create_from_signal ~signal in
+    let fake_sim_signal signal =
+      create_from_signal ~register_start_at:Undefined ~signal
+    in
     { processes; find_sim_signal; fake_sim_signal; memories }
   ;;
 
@@ -403,20 +442,23 @@ module Make (Comb : Logic.S) = struct
   let circuit_to_processes
     ?(delay = fun _ -> 0)
     ?(external_insts = inst_not_supported)
+    ~(config : Config.t)
     circuit
-    ~combine_wires
     =
     let signal_graph = Hardcaml.Circuit.signal_graph circuit in
     with_maybe_combined_wires
       ~signal_graph
-      ~combine_wires
+      ~combine_wires:config.combine_wires
       ~internally_traced_signals:[]
       ~f:(fun ~signal_graph ~internally_traced_signals ->
         assert (List.is_empty internally_traced_signals);
-        let signal_map = make_simulator_signals signal_graph in
+        let signal_map =
+          make_simulator_signals ~register_start_at:config.register_start_at signal_graph
+        in
         let find_sim_signal = make_find_sim_signal signal_map ~map_uid:Fn.id in
         let processes, memories =
           make_processes
+            ~memory_start_at:config.memory_start_at
             ~external_insts
             ~to_sim_signal:find_sim_signal
             ~delay
@@ -442,6 +484,9 @@ module Make (Comb : Logic.S) = struct
   ;;
 
   let make_sim_signals_by_new_uids ~old_uid_signal_kinds ~old_signal_by_old_uid =
+    (* The hybrid simulator is backed by cyclesim, which starts registers at zero, so we
+       do the same here rather than following the evsim [Config.t]. *)
+    let create_from_signal = create_from_signal ~register_start_at:Zero in
     old_uid_signal_kinds
     |> Map.to_alist
     |> List.concat_map
@@ -695,8 +740,7 @@ module Make (Comb : Logic.S) = struct
         update_outputs_signal <-- Comb.( ~: ) !!update_outputs_signal;
         is_initial_run := false)
       else if match sim_reset_and_level with
-              | Some (reset_signal, level) ->
-                Bool.( = ) (to_bool reset_signal) (level_to_bool level)
+              | Some (reset_signal, level) -> is_at_level reset_signal level
               | None -> false
       then (
         Cyclesim.reset cyclesim;
@@ -811,6 +855,7 @@ module Make (Comb : Logic.S) = struct
             List.map floating_circuit ~f:(fun { circuit; new_signals_by_original_uids } ->
               let floating_processes, memories =
                 make_processes
+                  ~memory_start_at:Zero
                   ~external_insts
                   ~to_sim_signal:(fun signal -> find_sim_signal ~new_signal:signal)
                   ~delay
@@ -848,7 +893,7 @@ module Make (Comb : Logic.S) = struct
               Map.set
                 sim_signals_by_old_uid
                 ~key:(Signal.uid signal)
-                ~data:(create_from_signal ~signal))
+                ~data:(create_from_signal ~register_start_at:Zero ~signal))
         in
         let memories =
           List.fold

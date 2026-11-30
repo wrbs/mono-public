@@ -58,7 +58,7 @@ let%expect_test "monadic fold" =
       type 'a t =
         | Return of 'a
         | Effect of bool * 'a t
-      [@@deriving compare, sexp_of, quickcheck]
+      [@@deriving compare ~localize, sexp_of, quickcheck]
 
       let return a = Return a
       let map = `Define_using_bind

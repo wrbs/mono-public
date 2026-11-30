@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 (** For abstract types ([type t = Existing_module.t]), we assume the referenced module

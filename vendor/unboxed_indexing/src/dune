@@ -1,0 +1,9 @@
+(library
+ (name unboxed_indexing)
+ (public_name unboxed_indexing)
+ (libraries base unboxed.float32 unboxed.float32_u unboxed.int32_u
+   unboxed.int64_u unboxed.nativeint_u stdlib_stable
+   stdlib_upstream_compatible)
+ (ocamlopt_flags :standard -O3)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

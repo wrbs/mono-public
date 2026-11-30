@@ -1,10 +1,10 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 module Key = struct
   type t = string list
 
   let create x = x
-  let equal = List.equal String.equal
+  let equal a b = List.equal a b ~eq:String.equal
   let to_list x = x
 end
 

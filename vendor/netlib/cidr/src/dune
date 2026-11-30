@@ -1,0 +1,6 @@
+(library
+ (name cidr)
+ (public_name netlib.cidr)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality ppx_int63_literal))
+ (libraries core net_stringable sockaddr))

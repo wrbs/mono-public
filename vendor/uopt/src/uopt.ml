@@ -43,7 +43,7 @@ let%template[@inline] some_local (x @ c local p) = exclave_
 ;;
 
 let[@inline] [@zero_alloc] unsafe_value (t : 'a t) : 'a = Obj.magic t
-let unsafe_value_local : local_ 'a t -> local_ 'a = Obj.magic
+let unsafe_value_local : 'a t @ local -> 'a @ local = Obj.magic
 let[@inline] [@zero_alloc] is_none t = phys_equal t (get_none ())
 let[@inline] [@zero_alloc] is_some t = not (is_none t)
 let[@inline] invariant invariant_a t = if is_some t then invariant_a (unsafe_value t)

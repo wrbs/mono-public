@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 open! Ast_builder.Default
 
@@ -14,9 +14,11 @@ end
 let () =
   Driver.Cookies.add_handler (fun cookies ->
     Build_unit_cookie.value
-    := Driver.Cookies.get_res cookies Build_unit_cookie.name Ast_pattern.(estring __)
-       |> Result.ok
-       |> Option.join)
+    := match
+         Driver.Cookies.get_res cookies Build_unit_cookie.name Ast_pattern.(estring __)
+       with
+       | Ok opt -> opt
+       | Error _ -> None)
 ;;
 
 let underscore_to_dashes_lowercase s =

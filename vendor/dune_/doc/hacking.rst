@@ -54,10 +54,10 @@ Here are the most common commands you'll be running:
    $ ./dune.exe build @foo
 
 
-Note that tests are currently written for version 5.3.0 of the OCaml compiler.
+Note that tests are currently written for version 5.4.0 of the OCaml compiler.
 Some tests depend on the specific wording of compilation errors which can change
 between compiler versions, so to reliably run the tests make sure that
-``ocaml.5.3.0`` is installed. The ``TEST_OCAMLVERSION`` in the ``Makefile`` at
+``ocaml.5.4.0`` is installed. The ``TEST_OCAMLVERSION`` in the ``Makefile`` at
 the root of the Dune repo contains the current compiler version for which tests
 are written.
 
@@ -106,6 +106,16 @@ For integration tests, we use a system similar to `Cram tests
    multi
    line
 
+These tests must be reproducible, so it is often necessary to filter command
+output to show only relevant parts. This also prevents tests from breaking due
+to unrelated changes and makes them easier to read.
+
+For tests that run on multiple platforms, use only commands available
+everywhere. When platform-specific functionality is needed, Cram tests can use
+``dune_cmd``, an OCaml tool that provides portable implementations of common
+operations: file statistics, waiting for files to appear, waiting for
+filesystem clocks to advance, and a subset of sed features with clearer syntax.
+
 .. _ppx_expect:      https://github.com/janestreet/ppx_expect
 
 .. seealso::
@@ -128,6 +138,47 @@ This has the following effects:
 This list is not exhaustive and may change in the future. In order to find the
 exact behaviour, it is recommended to search for ``INSIDE_DUNE`` in the
 codebase.
+
+Inspecting Traces with jq
+-------------------------
+
+Dune writes trace events to ``_build/trace.csexp`` in canonical s-expression
+format. Use ``dune trace cat`` to read and convert these events to JSON (one
+object per line). The test suite includes a shared jq library at
+``test/blackbox-tests/dune.jq`` with helper functions for common patterns.
+
+.. code:: console
+
+   # Use the shared library with include
+   $ dune trace cat | jq 'include "dune"; processes'
+
+   # Filter events by category
+   $ dune trace cat | jq 'select(.cat == "cache")'
+
+Use the ``-s`` (slurp) flag when you need to collect all events into an array,
+for example when counting, sorting, or accessing first/last events:
+
+.. code:: console
+
+   $ dune trace cat | jq -s '[ .[] | select(.cat == "cache") ] | length'
+   $ dune trace cat | jq -s 'first | {name, cat}'
+
+Enable additional trace categories with ``DUNE_TRACE`` (see
+``src/dune_trace/category.ml`` for the full list):
+
+.. code:: console
+
+   $ export DUNE_TRACE=cache
+   $ dune build && dune trace cat | jq 'include "dune"; cacheMisses'
+
+For deterministic test output, use helpers like ``redactCommandTimes`` to
+replace timing values that vary between runs:
+
+.. code:: console
+
+   $ dune trace cat | jq 'include "dune"; select(.cat == "cram") | .args | redactCommandTimes'
+
+.. seealso:: :doc:`advanced/profiling-dune` for loading traces into chrome://tracing
 
 Guidelines
 ----------
@@ -194,6 +245,48 @@ We have the following shells for specific tasks:
 - For running the Coq tests, you can use ``nix develop .#coq``. NB: Coq native
   is not currently installed; this will cause some of the tests to fail. It's
   currently better to fallback to opam in this case.
+- We don't have yet a Nix setup for running the Rocq tests, as of
+  today, there are two classes of tests:
+  + ``make test-rocq``: these work well on a regular Dune opam dev switch
+  + ``make test-rocq-native``: these require the Rocq native compiler to run, and thus need OCaml 4.x
+
+Testing Reverse Dependencies
+============================
+
+You can test how changes to Dune affect reverse dependencies (packages that
+depend on Dune) using Nix. The ``revdeps`` flake output builds OCaml packages
+with a specified version of Dune.
+
+.. code:: console
+
+   # Build lwt with current version of dune
+   $ nix build .#revdeps.x86_64-linux.lwt --override-input revdeps-dune path:.
+
+   # Build base and core with dune 3.20.2
+   $ nix build .#revdeps.x86_64-linux.{base,core} --override-input revdeps-dune github:ocaml/dune/3.20.2
+
+   # Build all revdeps
+   $ nix build .#revdeps.x86_64-linux.all --override-input revdeps-dune path:.
+
+Bisecting Regressions
+---------------------
+
+To find which commit broke a reverse dependency, use ``git bisect`` with
+``--no-checkout`` to keep the current flake in place while varying the Dune
+source:
+
+.. code:: console
+
+   $ git bisect start --no-checkout
+   $ git bisect bad HEAD
+   $ git bisect good 3.16.0
+
+   $ git bisect run sh -c 'nix build .#revdeps.x86_64-linux.lwt --override-input revdeps-dune "github:ocaml/dune/$(git rev-parse BISECT_HEAD)"' 
+
+The ``--no-checkout`` flag ensures that the working tree stays on the current
+branch (with the working ``revdeps`` output), while ``BISECT_HEAD`` points to
+the commit being tested. The Dune source is fetched from GitHub for each
+bisect step.
 
 Releasing Dune
 ==============
@@ -286,7 +379,7 @@ Such languages must be enabled in the ``dune`` project file separately:
 
 .. code:: dune
 
-   (lang dune 3.20)
+   (lang dune {{latest}})
    (using coq 0.8)
 
 If such extensions are experimental, it's recommended that they pass

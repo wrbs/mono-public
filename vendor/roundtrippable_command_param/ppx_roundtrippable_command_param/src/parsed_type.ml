@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 type t =
@@ -34,8 +34,8 @@ let of_core_type core_type =
   | Ptyp_constr _ ->
     Location.raise_errorf
       ~loc:core_type.ptyp_loc
-      !"ppx_roundtrippable_command_param only supports ['a] and ['a option], where ['a] \
-        should be a non-parameterized type"
+      "ppx_roundtrippable_command_param only supports ['a] and ['a option], where ['a] \
+       should be a non-parameterized type"
   | _ ->
     Location.raise_errorf
       ~loc:core_type.ptyp_loc

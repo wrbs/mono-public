@@ -1,0 +1,19 @@
+(library
+ (foreign_stubs
+  (language c)
+  (names ox_kernel_test_stubs)
+  (flags -I %{workspace_root}/lib/ox/kernel/src))
+ (name ox_kernel_test)
+ (public_name ox.kernel_test)
+ (libraries base base_bigstring base_quickcheck expect_test_helpers_base
+   unboxed.float32 native_witness.kernel ox_kernel stdio stdlib_stable
+   unboxed_datatypes)
+ (preprocess
+  (pps ppx_box ppx_let ppx_assert ppx_tydi ppx_compare
+    base_quickcheck.ppx_quickcheck ppx_expect ppx_for_loop ppx_here ppx_with
+    ppx_globalize ppx_pipebang ppx_sexp_conv ppx_sexp_message ppx_sexp_value
+    ppx_shorthand ppx_string ppx_template)))
+
+(alias
+ (name default)
+ (deps inline_tests_runner.bc))

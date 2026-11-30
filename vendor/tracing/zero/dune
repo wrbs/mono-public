@@ -2,5 +2,5 @@
  (name tracing_zero)
  (public_name tracing.tracing_zero)
  (preprocess
-  (pps ppx_jane))
+  (pps ppx_jane -compare-require-explicit-locality))
  (libraries core core_kernel.iobuf core_unix.time_stamp_counter))

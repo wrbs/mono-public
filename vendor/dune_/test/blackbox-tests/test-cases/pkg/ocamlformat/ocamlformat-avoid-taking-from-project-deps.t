@@ -5,7 +5,6 @@ dependencies.
 If the dev-tool feature is not enabled then "dune fmt" should invoke the
 "ocamlformat" executable from the project's regular package dependencies.
 
-  $ . ./helpers.sh
   $ mkrepo
 
   $ make_fake_ocamlformat "0.26.2"
@@ -13,7 +12,6 @@ If the dev-tool feature is not enabled then "dune fmt" should invoke the
 
   $ make_ocamlformat_opam_pkg "0.26.2"
   $ make_ocamlformat_opam_pkg "0.26.3"
-
 
 Make a project that depends on the fake ocamlformat.0.26.2:
   $ make_project_with_dev_tool_lockdir
@@ -27,7 +25,7 @@ Update dune-project to add the dependency on OCamlFormat.
   > EOF
 
 Lock and build the project to make OCamlFormat from the project dependencies available.
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - ocamlformat.0.26.2
 
@@ -35,8 +33,11 @@ Run "dune fmt" without the dev-tools feature enabled. This should invoke the oca
 executable from the package dependencies (ie., 'ocamlformat.0.26.2').
   $ dune fmt --preview
   File "foo.ml", line 1, characters 0-0:
-  Error: Files _build/default/foo.ml and _build/default/.formatted/foo.ml
-  differ.
+  --- foo.ml
+  +++ .formatted/foo.ml
+  @@ -1 +1 @@
+  -let () = print_endline "Hello, world"
+  +formatted with version 0.26.2
   [1]
   $ cat _build/default/.formatted/foo.ml
   formatted with version 0.26.2
@@ -45,11 +46,14 @@ Format using the dev-tools feature, it does not invoke the OCamlFormat binary fr
 the project dependencies (0.26.2) but instead builds and runs the OCamlFormat binary as a
 dev-tool (0.26.3).
   $ DUNE_CONFIG__LOCK_DEV_TOOL=enabled dune fmt
-  Solution for dev-tools.locks/ocamlformat:
+  Solution for _build/.dev-tools.locks/ocamlformat:
   - ocamlformat.0.26.3
   File "foo.ml", line 1, characters 0-0:
-  Error: Files _build/default/foo.ml and _build/default/.formatted/foo.ml
-  differ.
+  --- foo.ml
+  +++ .formatted/foo.ml
+  @@ -1 +1 @@
+  -let () = print_endline "Hello, world"
+  +formatted with version 0.26.3
   Promoting _build/default/.formatted/foo.ml to foo.ml.
   [1]
   $ cat foo.ml
@@ -59,11 +63,14 @@ Retry, without dev-tools feature and without cleaning. This time it uses the OCa
 binary from the project dependencies rather than the dev-tool. This exercises the
 behavior when OCamlFormat is installed simultaneously as both a dev-tool and as a
 regular package dependency.
-  $ rm -rf dev-tools.locks/ocamlformat
+  $ rm -r "${dev_tool_lock_dir}"
   $ dune fmt --preview
   File "foo.ml", line 1, characters 0-0:
-  Error: Files _build/default/foo.ml and _build/default/.formatted/foo.ml
-  differ.
+  --- foo.ml
+  +++ .formatted/foo.ml
+  @@ -1 +1 @@
+  -formatted with version 0.26.3
+  +formatted with version 0.26.2
   [1]
   $ cat _build/default/.formatted/foo.ml
   formatted with version 0.26.2

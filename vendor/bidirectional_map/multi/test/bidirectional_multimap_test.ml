@@ -3,7 +3,7 @@ open Base_quickcheck.Export
 open Expect_test_helpers_base
 
 module Key = struct
-  type t = int [@@deriving compare, equal, hash, sexp]
+  type t = int [@@deriving compare ~localize, equal ~localize, hash, sexp]
 
   include (val Comparator.make ~compare ~sexp_of_t)
 
@@ -14,7 +14,7 @@ end
 
 module T = struct
   type t = Bidirectional_multimap.M(Key)(Key).t
-  [@@deriving compare, equal, hash, sexp, quickcheck]
+  [@@deriving compare ~localize, equal ~localize, hash, sexp, quickcheck]
 end
 
 module _ : module type of Bidirectional_multimap = struct
@@ -38,11 +38,11 @@ module _ : module type of Bidirectional_multimap = struct
       end)
       ~f:(fun t ->
         let alist = Bidirectional_multimap.to_alist t in
-        (match List.find_a_dup alist ~compare:[%compare: int * int] with
+        (match List.find_a_dup alist ~compare:([%compare: int * int] [@mode local]) with
          | None -> ()
          | Some (left_key, right_key) ->
            print_cr [%message "duplicate binding" (left_key : Key.t) (right_key : Key.t)]);
-        require (List.is_sorted alist ~compare:[%compare: Key.t * Key.t]))
+        require (List.is_sorted alist ~compare:([%compare: Key.t * Key.t] [@mode local])))
   ;;
 
   let length = Bidirectional_multimap.length
@@ -119,7 +119,7 @@ module _ : module type of Bidirectional_multimap = struct
         require_equal
           (module Bool)
           (Bidirectional_multimap.mem_binding t l r)
-          (List.mem alist (l, r) ~equal:[%equal: Key.t * Key.t]))
+          (List.mem alist (l, r) ~equal:([%equal: Key.t * Key.t] [@mode local])))
   ;;
 
   let number_of_bindings_for_left_key =
@@ -197,7 +197,7 @@ module _ : module type of Bidirectional_multimap = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Set.M(Key).t [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.find_left t l)
           (List.filter_map alist ~f:(fun (other_l, r) ->
@@ -216,7 +216,7 @@ module _ : module type of Bidirectional_multimap = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Set.M(Key).t [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.find_right t r)
           (List.filter_map alist ~f:(fun (l, other_r) ->
@@ -235,7 +235,7 @@ module _ : module type of Bidirectional_multimap = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Set.M(Key).t option [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t option [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.find_left_if_nonempty t l)
           (let set =
@@ -257,7 +257,7 @@ module _ : module type of Bidirectional_multimap = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Set.M(Key).t option [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t option [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.find_right_if_nonempty t r)
           (let set =
@@ -278,7 +278,7 @@ module _ : module type of Bidirectional_multimap = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t list [@@deriving equal, sexp_of]
+            type t = Key.t list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.lefts t)
           (Bidirectional_multimap.to_alist t
@@ -296,7 +296,7 @@ module _ : module type of Bidirectional_multimap = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t list [@@deriving equal, sexp_of]
+            type t = Key.t list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.rights t)
           (List.map ~f:snd (Bidirectional_multimap.to_alist t)
@@ -313,7 +313,7 @@ module _ : module type of Bidirectional_multimap = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Set.M(Key).t Map.M(Key).t [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t Map.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.left_to_right t)
           (Bidirectional_multimap.to_alist t
@@ -331,7 +331,7 @@ module _ : module type of Bidirectional_multimap = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Set.M(Key).t Map.M(Key).t [@@deriving equal, sexp_of]
+            type t = Set.M(Key).t Map.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.right_to_left t)
           (Bidirectional_multimap.to_alist t
@@ -352,7 +352,7 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.iter t ~f:(fun l r -> Queue.enqueue queue (l, r));
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Queue.to_list queue)
           (Bidirectional_multimap.to_alist t))
@@ -368,7 +368,7 @@ module _ : module type of Bidirectional_multimap = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.fold t ~init:[] ~f:(fun l r acc -> (l, r) :: acc))
           (Bidirectional_multimap.to_alist t |> List.rev))
@@ -454,10 +454,10 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist t)
-          (List.dedup_and_sort alist ~compare:[%compare: int * int]))
+          (List.dedup_and_sort alist ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let add = Bidirectional_multimap.add
@@ -474,11 +474,11 @@ module _ : module type of Bidirectional_multimap = struct
           Bidirectional_multimap.invariant ignore ignore modified_t;
           require_equal
             (module struct
-              type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+              type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
             end)
             (Bidirectional_multimap.to_alist modified_t)
             (Bidirectional_multimap.to_alist t
-             |> List.merge [ l, r ] ~compare:[%compare: int * int]))
+             |> List.merge [ l, r ] ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let set = Bidirectional_multimap.set
@@ -493,12 +493,12 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist modified_t)
           (Bidirectional_multimap.to_alist t
            |> List.filter ~f:(fun (other_l, other_r) -> other_l <> l || other_r <> r)
-           |> List.merge [ l, r ] ~compare:[%compare: int * int]))
+           |> List.merge [ l, r ] ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let remove_left = Bidirectional_multimap.remove_left
@@ -513,7 +513,7 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist modified_t)
           (Bidirectional_multimap.to_alist t
@@ -532,7 +532,7 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist modified_t)
           (Bidirectional_multimap.to_alist t
@@ -551,7 +551,7 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist modified_t)
           (Bidirectional_multimap.to_alist t
@@ -570,7 +570,7 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist modified_t)
           (Bidirectional_multimap.to_alist t
@@ -591,7 +591,7 @@ module _ : module type of Bidirectional_multimap = struct
         require_equal
           (module struct
             type t = (Key.t * Key.t) list * (Key.t * Key.t) list
-            [@@deriving equal, sexp_of]
+            [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist keeps, Bidirectional_multimap.to_alist drops)
           (Bidirectional_multimap.to_alist t
@@ -610,12 +610,12 @@ module _ : module type of Bidirectional_multimap = struct
         Bidirectional_multimap.invariant ignore ignore t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_multimap.to_alist t)
           (List.concat
              [ Bidirectional_multimap.to_alist t1; Bidirectional_multimap.to_alist t2 ]
-           |> List.dedup_and_sort ~compare:[%compare: int * int]))
+           |> List.dedup_and_sort ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   (** Deriving *)
@@ -631,13 +631,15 @@ module _ : module type of Bidirectional_multimap = struct
       let round_trip = T.t_of_sexp sexp in
       require_equal
         (module struct
-          type t = T.t [@@deriving equal, sexp_of]
+          type t = T.t [@@deriving equal ~localize, sexp_of]
         end)
         round_trip
         t)
   ;;
 
-  let equal_m__t = Bidirectional_multimap.equal_m__t
+  let%template[@mode m = (global, local)] equal_m__t =
+    (Bidirectional_multimap.equal_m__t [@mode m])
+  ;;
 
   let%expect_test _ =
     quickcheck_m
@@ -656,7 +658,9 @@ module _ : module type of Bidirectional_multimap = struct
           (not (Bidirectional_multimap.mem_binding t l r)))
   ;;
 
-  let compare_m__t = Bidirectional_multimap.compare_m__t
+  let%template[@mode m = (global, local)] compare_m__t =
+    (Bidirectional_multimap.compare_m__t [@mode m])
+  ;;
 
   let%expect_test _ =
     quickcheck_m
@@ -668,7 +672,7 @@ module _ : module type of Bidirectional_multimap = struct
           (module Ordering)
           (Ordering.of_int (T.compare t1 t2))
           (Ordering.of_int
-             ([%compare: (Key.t * Key.t list) list]
+             (([%compare: (Key.t * Key.t list) list] [@mode local])
                 (Bidirectional_multimap.to_alist t1
                  |> List.Assoc.sort_and_group ~compare:Key.compare)
                 (Bidirectional_multimap.to_alist t2

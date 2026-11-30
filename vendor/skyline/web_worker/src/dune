@@ -2,5 +2,5 @@
  (name web_worker)
  (public_name skyline.web_worker)
  (preprocess
-  (pps ppx_jane js_of_ocaml-ppx))
+  (pps ppx_jane js_of_ocaml-ppx -compare-require-explicit-locality))
  (libraries core js_of_ocaml))

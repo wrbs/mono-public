@@ -22,6 +22,19 @@
 
    (type $bytes (array (mut i8)))
 
+   (@if $portable-int
+   (@then
+      (import "portableint" "int_val_32_exn"
+         (func $int_val_32_exn (param (ref eq)) (param (ref eq)) (result i32)))
+      (import "portableint" "bool_val"
+         (func $bool_val (param (ref eq)) (result i32)))
+      (import "portableint" "checked_portable_int_val_32"
+         (func $length_val (param (ref eq)) (result i32)))
+      (import "portableint" "portable_int_val_32"
+         (func $portable_int_val_32 (param (ref eq)) (result i32)))
+   ))
+
+
    (export "caml_bytes_equal" (func $caml_string_equal))
    (func $caml_string_equal (export "caml_string_equal")
       (param $p1 (ref eq)) (param $p2 (ref eq)) (result (ref eq))
@@ -48,9 +61,15 @@
    (export "caml_bytes_notequal" (func $caml_string_notequal))
    (func $caml_string_notequal (export "caml_string_notequal")
       (param $p1 (ref eq)) (param $p2 (ref eq)) (result (ref eq))
+      (@if $portable-int
+      (@then
+         (return
+            (ref.i31 (i32.eqz (call $bool_val (call $caml_string_equal (local.get $p1) (local.get $p2)))))))
+      (@else
       (return
          (ref.i31 (i32.eqz (i31.get_u (ref.cast (ref i31)
             (call $caml_string_equal (local.get $p1) (local.get $p2))))))))
+      ))
 
    (func $string_compare
       (param $p1 (ref eq)) (param $p2 (ref eq)) (result i32)
@@ -87,31 +106,31 @@
 
    (export "caml_bytes_compare" (func $caml_string_compare))
    (func $caml_string_compare (export "caml_string_compare")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
-      (ref.i31 (call $string_compare (local.get 0) (local.get 1))))
+      (param $v1 (ref eq)) (param $v2 (ref eq)) (result (ref eq))
+      (ref.i31 (call $string_compare (local.get $v1) (local.get $v2))))
 
    (export "caml_bytes_lessequal" (func $caml_string_lessequal))
    (func $caml_string_lessequal (export "caml_string_lessequal")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
-      (ref.i31 (i32.le_s (call $string_compare (local.get 0) (local.get 1))
+      (param $v1 (ref eq)) (param $v2 (ref eq)) (result (ref eq))
+      (ref.i31 (i32.le_s (call $string_compare (local.get $v1) (local.get $v2))
                          (i32.const 0))))
 
    (export "caml_bytes_lessthan" (func $caml_string_lessthan))
    (func $caml_string_lessthan (export "caml_string_lessthan")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
-      (ref.i31 (i32.lt_s (call $string_compare (local.get 0) (local.get 1))
+      (param $v1 (ref eq)) (param $v2 (ref eq)) (result (ref eq))
+      (ref.i31 (i32.lt_s (call $string_compare (local.get $v1) (local.get $v2))
                          (i32.const 0))))
 
    (export "caml_bytes_greaterequal" (func $caml_string_greaterequal))
    (func $caml_string_greaterequal (export "caml_string_greaterequal")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
-      (ref.i31 (i32.ge_s (call $string_compare (local.get 0) (local.get 1))
+      (param $v1 (ref eq)) (param $v2 (ref eq)) (result (ref eq))
+      (ref.i31 (i32.ge_s (call $string_compare (local.get $v1) (local.get $v2))
                          (i32.const 0))))
 
    (export "caml_bytes_greaterthan" (func $caml_string_greaterthan))
    (func $caml_string_greaterthan (export "caml_string_greaterthan")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
-      (ref.i31 (i32.gt_s (call $string_compare (local.get 0) (local.get 1))
+      (param $v1 (ref eq)) (param $v2 (ref eq)) (result (ref eq))
+      (ref.i31 (i32.gt_s (call $string_compare (local.get $v1) (local.get $v2))
                          (i32.const 0))))
 
    (export "caml_bytes_of_string" (func $caml_string_of_bytes))
@@ -124,10 +143,18 @@
    (func (export "caml_create_bytes") (export "caml_create_local_bytes")
       (param $len (ref eq)) (result (ref eq))
       (local $l i32)
+      (@if $portable-int
+      (@then
+         (local.set $l (call $length_val (local.get $len))))
+      (@else
       (local.set $l (i31.get_s (ref.cast (ref i31) (local.get $len))))
+      ))
       (if (i32.lt_s (local.get $l) (i32.const 0))
          (then (call $caml_invalid_argument (global.get $Bytes_create))))
       (array.new $bytes (i32.const 0) (local.get $l)))
+
+   (@string $bytes_blit "Bytes.blit")
+   (@string $bytes_fill "Bytes.fill")
 
    (export "caml_blit_bytes" (func $caml_blit_string))
    (func $caml_blit_string (export "caml_blit_string")
@@ -136,10 +163,22 @@
       (param $n (ref eq)) (result (ref eq))
       (array.copy $bytes $bytes
          (ref.cast (ref $bytes) (local.get $v2))
+         (@if $portable-int
+         (@then (call $int_val_32_exn (local.get $i2) (global.get $bytes_blit)))
+         (@else
          (i31.get_s (ref.cast (ref i31) (local.get $i2)))
+         ))
          (ref.cast (ref $bytes) (local.get $v1))
+         (@if $portable-int
+         (@then (call $int_val_32_exn (local.get $i1) (global.get $bytes_blit)))
+         (@else
          (i31.get_s (ref.cast (ref i31) (local.get $i1)))
+         ))
+         (@if $portable-int
+         (@then (call $int_val_32_exn (local.get $n) (global.get $bytes_blit)))
+         (@else
          (i31.get_s (ref.cast (ref i31) (local.get $n))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_fill_bytes")
@@ -147,9 +186,23 @@
       (param $len (ref eq)) (param $init (ref eq))
       (result (ref eq))
       (array.fill $bytes (ref.cast (ref $bytes) (local.get $v))
+         (@if $portable-int
+         (@then (call $int_val_32_exn (local.get $offset)
+                   (global.get $bytes_fill)))
+         (@else
          (i31.get_u (ref.cast (ref i31) (local.get $offset)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $init)))
+         (@else
          (i31.get_u (ref.cast (ref i31) (local.get $init)))
+         ))
+         (@if $portable-int
+         (@then (call $int_val_32_exn (local.get $len)
+                   (global.get $bytes_fill)))
+         (@else
          (i31.get_u (ref.cast (ref i31) (local.get $len))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (export "caml_string_geti8" (func $caml_bytes_geti8))
@@ -185,6 +238,17 @@
                      (i32.add (local.get $p) (i32.const 1)))
                   (i32.const 8))))
 
+   (export "caml_string_get16u" (func $caml_bytes_get16u))
+   (func $caml_bytes_get16u (export "caml_bytes_get16u")
+      (param $v (ref eq)) (param $p i32) (result i32)
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $v)))
+      (i32.or
+         (array.get_u $bytes (local.get $s) (local.get $p))
+         (i32.shl (array.get_u $bytes (local.get $s)
+                     (i32.add (local.get $p) (i32.const 1)))
+                  (i32.const 8))))
+
    (export "caml_string_get32" (func $caml_bytes_get32))
    (func $caml_bytes_get32 (export "caml_bytes_get32")
       (param $v (ref eq)) (param $p i32) (result i32)
@@ -195,6 +259,25 @@
       (if (i32.ge_u (i32.add (local.get $p) (i32.const 3))
                     (array.len (local.get $s)))
          (then (call $caml_bound_error)))
+      (i32.or
+         (i32.or
+            (array.get_u $bytes (local.get $s) (local.get $p))
+            (i32.shl (array.get_u $bytes (local.get $s)
+                        (i32.add (local.get $p) (i32.const 1)))
+                     (i32.const 8)))
+         (i32.or
+            (i32.shl (array.get_u $bytes (local.get $s)
+                        (i32.add (local.get $p) (i32.const 2)))
+                     (i32.const 16))
+            (i32.shl (array.get_u $bytes (local.get $s)
+                        (i32.add (local.get $p) (i32.const 3)))
+                     (i32.const 24)))))
+
+   (export "caml_string_get32u" (func $caml_bytes_get32u))
+   (func $caml_bytes_get32u (export "caml_bytes_get32u")
+      (param $v (ref eq)) (param $p i32) (result i32)
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $v)))
       (i32.or
          (i32.or
             (array.get_u $bytes (local.get $s) (local.get $p))
@@ -257,6 +340,49 @@
                               (i32.add (local.get $p) (i32.const 7))))
                         (i64.const 56))))))
 
+   (export "caml_string_get64u" (func $caml_bytes_get64u))
+   (func $caml_bytes_get64u (export "caml_bytes_get64u")
+      (param $v (ref eq)) (param $p i32) (result i64)
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $v)))
+      (i64.or
+         (i64.or
+            (i64.or
+               (i64.extend_i32_u
+                  (array.get_u $bytes (local.get $s) (local.get $p)))
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 1))))
+                        (i64.const 8)))
+            (i64.or
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 2))))
+                        (i64.const 16))
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 3))))
+                        (i64.const 24))))
+         (i64.or
+            (i64.or
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 4))))
+                        (i64.const 32))
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 5))))
+                        (i64.const 40)))
+            (i64.or
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 6))))
+                        (i64.const 48))
+               (i64.shl (i64.extend_i32_u
+                           (array.get_u $bytes (local.get $s)
+                              (i32.add (local.get $p) (i32.const 7))))
+                        (i64.const 56))))))
+
    (func (export "caml_bytes_set8")
       (param (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
       (local $s (ref $bytes))
@@ -270,9 +396,9 @@
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_bytes_set16")
-      (param (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
+      (param $vs (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
       (local $s (ref $bytes))
-      (local.set $s (ref.cast (ref $bytes) (local.get 0)))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
       (if (i32.lt_s (local.get $p) (i32.const 0))
          (then (call $caml_bound_error)))
       (if (i32.ge_u (i32.add (local.get $p) (i32.const 1))
@@ -284,10 +410,20 @@
          (i32.shr_u (local.get $v) (i32.const 8)))
       (ref.i31 (i32.const 0)))
 
-   (func (export "caml_bytes_set32")
-      (param (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
+   (func (export "caml_bytes_set16u")
+      (param $vs (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
       (local $s (ref $bytes))
-      (local.set $s (ref.cast (ref $bytes) (local.get 0)))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
+      (array.set $bytes (local.get $s) (local.get $p) (local.get $v))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 1))
+         (i32.shr_u (local.get $v) (i32.const 8)))
+      (ref.i31 (i32.const 0)))
+
+   (func (export "caml_bytes_set32")
+      (param $vs (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
       (if (i32.lt_s (local.get $p) (i32.const 0))
          (then (call $caml_bound_error)))
       (if (i32.ge_u (i32.add (local.get $p) (i32.const 3))
@@ -305,15 +441,60 @@
          (i32.shr_u (local.get $v) (i32.const 24)))
       (ref.i31 (i32.const 0)))
 
-   (func (export "caml_bytes_set64")
-      (param (ref eq)) (param $p i32) (param $v i64) (result (ref eq))
+   (func (export "caml_bytes_set32u")
+      (param $vs (ref eq)) (param $p i32) (param $v i32) (result (ref eq))
       (local $s (ref $bytes))
-      (local.set $s (ref.cast (ref $bytes) (local.get 0)))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
+      (array.set $bytes (local.get $s) (local.get $p) (local.get $v))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 1))
+         (i32.shr_u (local.get $v) (i32.const 8)))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 2))
+         (i32.shr_u (local.get $v) (i32.const 16)))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 3))
+         (i32.shr_u (local.get $v) (i32.const 24)))
+      (ref.i31 (i32.const 0)))
+
+   (func (export "caml_bytes_set64")
+      (param $vs (ref eq)) (param $p i32) (param $v i64) (result (ref eq))
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
       (if (i32.lt_s (local.get $p) (i32.const 0))
          (then (call $caml_bound_error)))
       (if (i32.ge_u (i32.add (local.get $p) (i32.const 7))
                     (array.len (local.get $s)))
          (then (call $caml_bound_error)))
+      (array.set $bytes (local.get $s) (local.get $p)
+         (i32.wrap_i64 (local.get $v)))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 1))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 8))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 2))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 16))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 3))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 24))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 4))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 32))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 5))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 40))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 6))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 48))))
+      (array.set $bytes (local.get $s)
+         (i32.add (local.get $p) (i32.const 7))
+         (i32.wrap_i64 (i64.shr_u (local.get $v) (i64.const 56))))
+      (ref.i31 (i32.const 0)))
+
+   (func (export "caml_bytes_set64u")
+      (param $vs (ref eq)) (param $p i32) (param $v i64) (result (ref eq))
+      (local $s (ref $bytes))
+      (local.set $s (ref.cast (ref $bytes) (local.get $vs)))
       (array.set $bytes (local.get $s) (local.get $p)
          (i32.wrap_i64 (local.get $v)))
       (array.set $bytes (local.get $s)

@@ -7,7 +7,7 @@ val last_value
   :  equal:('a -> 'a -> bool)
   -> 'a Bonsai.t
   -> 'a Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 (** A general purpose combinator for overriding a Bonsai.t with a [setter]. The returned
@@ -19,5 +19,5 @@ val last_value
 val last_value_update_or_override
   :  equal:('a -> 'a -> bool)
   -> default_model:'a Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> ('a * ('a -> unit Bonsai.Effect.t)) Bonsai.t

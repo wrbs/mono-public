@@ -24,10 +24,11 @@ let test (type a) (sexp_of_a : a -> Sexp.t) ~input parser =
 (* Built-in types: int, float, string, bool.
    - Parsing and shape for each primitive
    - Negative int to confirm sign handling *)
-Unstring.print_shape [%unstring: string];;
+Unstring.print_shape [%unstring: (string[@pattern.any])];;
 Unstring.print_shape [%unstring: int];;
 Unstring.print_shape [%unstring: float];;
 Unstring.print_shape [%unstring: bool];;
+Unstring.print_shape [%unstring: (char[@char Any])];;
 [%unstring: int] |> test [%sexp_of: int] ~input:"-123"
 
 [%%expect
@@ -37,6 +38,7 @@ Unstring.print_shape [%unstring: bool];;
 «(- ‖ + ‖ "")
  (⟦.0-9⟧⋆ ⟦.0-9⟧ ("" ‖ ⟦Ee⟧ (- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧) ‖ nan ‖ inf)»
 false ‖ true
+«·»
 -123
 |}]
 
@@ -55,15 +57,25 @@ print_endline (restring (-7))
 -7
 |}]
 
-(* String with [@chars]: restrict allowed characters.
+(* String with [@pattern.embed]: restrict allowed characters.
    - Digit, Alpha, Not Whitespace
    - Specific character via [Char] *)
 ;;
 
-Unstring.print_shape [%unstring: (string[@chars Digit])];;
-Unstring.print_shape [%unstring: (string[@chars Alpha])];;
-Unstring.print_shape [%unstring: (string[@chars Not Whitespace])];;
-Unstring.print_shape [%unstring: (string[@chars Char '-'])]
+Unstring.print_shape
+  [%unstring: (string[@pattern.embed Unstring.multiple (Unstring.char Digit)])]
+;;
+
+Unstring.print_shape
+  [%unstring: (string[@pattern.embed Unstring.multiple (Unstring.char Alpha)])]
+;;
+
+Unstring.print_shape
+  [%unstring: (string[@pattern.embed Unstring.multiple (Unstring.char (Not Whitespace))])]
+;;
+
+Unstring.print_shape
+  [%unstring: (string[@pattern.embed Unstring.multiple (Unstring.char (Char '-'))])]
 
 [%%expect
   {|
@@ -73,23 +85,153 @@ Unstring.print_shape [%unstring: (string[@chars Char '-'])]
 «-⋆»
 |}]
 
-(* Option type with [@some] and [@none] attributes.
-   - Some case and None case
-   - Shape showing the alternation *)
+(* Chars with [@char]: restrict allowed characters.
+   - Digit, Alpha, Not Whitespace
+   - Specific character via [Char] *)
 ;;
 
-Unstring.print_shape [%unstring: (int option[@some "%{_}"] [@none "none"])];;
-
-[%unstring: (int option[@some "%{_}"] [@none "none"])]
-|> test [%sexp_of: int option] ~input:"42"
-;;
-
-[%unstring: (int option[@some "%{_}"] [@none "none"])]
-|> test [%sexp_of: int option] ~input:"none"
+Unstring.print_shape [%unstring: (char[@char Digit])];;
+Unstring.print_shape [%unstring: (char[@char Alpha])];;
+Unstring.print_shape [%unstring: (char[@char Not Whitespace])];;
+Unstring.print_shape [%unstring: (char[@char Char '-'])];;
+[%unstring: (char[@char Alpha])] |> test [%sexp_of: char] ~input:"c"
 
 [%%expect
   {|
-«(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ‖ none
+«⟦\d⟧»
+«⟦\a⟧»
+«⟦^\s⟧»
+«-»
+c
+|}]
+
+(* Strings with [@pattern]: capture the input consumed by an arbitrary pattern. *)
+
+let embedded_pattern = Unstring.lit "embedded";;
+
+Unstring.print_shape [%unstring: (string[@pattern "literal"])];;
+[%unstring: (string[@pattern "literal"])] |> test [%sexp_of: string] ~input:"literal";;
+[%unstring: (string[@pattern.pcre "[0-9]+"])] |> test [%sexp_of: string] ~input:"123";;
+[%unstring: (string[@pattern.pcre "[0-9]+"])] |> test [%sexp_of: string] ~input:"abc";;
+[%unstring: (string[@pattern.any])] |> test [%sexp_of: string] ~input:"arbitrary contents"
+;;
+
+[%unstring: (string[@pattern.embed embedded_pattern])]
+|> test [%sexp_of: string] ~input:"embedded"
+
+[%%expect
+  {|
+«literal»
+literal
+123
+No parse found
+"arbitrary contents"
+embedded
+|}]
+
+(* Chars with [@char]: capture one character accepted by the given filter. *)
+;;
+
+[%unstring: (char[@char Digit])] |> test [%sexp_of: char] ~input:"7";;
+[%unstring: (char[@char Digit])] |> test [%sexp_of: char] ~input:"x";;
+[%unstring: (char[@char Fun Char.is_uppercase])] |> test [%sexp_of: char] ~input:"X"
+
+[%%expect
+  {|
+7
+No parse found
+X
+|}]
+
+(* Patterns constrain unstringing but do not constrain restringing. *)
+
+let _, restring = [%unstring.with_restring: (string[@pattern.pcre "[0-9]+"])];;
+
+print_s [%sexp (restring "not digits" : string)]
+
+let _, restring = [%unstring.with_restring: (char[@char Digit])];;
+
+print_s [%sexp (restring 'x' : string)]
+
+[%%expect
+  {|
+"not digits"
+x
+|}]
+
+(* [@stringable] parses text matching the given format with [of_string], and restringing
+   uses [to_string]. *)
+
+module Id = struct
+  type t = int [@@deriving sexp_of]
+
+  let of_string string = string |> String.chop_prefix_exn ~prefix:"id-" |> Int.of_string
+  let to_string id = [%string "id-%{id#Int}"]
+end
+
+let unstring, restring = [%unstring.with_restring: (Id.t[@stringable.pcre "id-[0-9]+"])];;
+
+Unstring.print_shape unstring;;
+unstring |> test [%sexp_of: Id.t] ~input:"id-42";;
+unstring |> test [%sexp_of: Id.t] ~input:"42";;
+print_endline (restring 7)
+
+[%%expect
+  {|
+«id- ⟦\d⟧⋆ ⟦\d⟧»
+42
+No parse found
+id-7
+|}]
+
+(* [@stringable] also works on fields of derived types. *)
+
+module Record_with_stringable_field = struct
+  type t = { id : (Id.t[@stringable "id-" [%pcre "[0-9]+"]]) }
+  [@@deriving unstring ~restring, sexp_of] [@@format "record:%{id}"]
+end
+;;
+
+Record_with_stringable_field.unstring
+|> test [%sexp_of: Record_with_stringable_field.t] ~input:"record:id-123"
+;;
+
+print_endline (Record_with_stringable_field.restring { id = 123 })
+
+[%%expect
+  {|
+((id 123))
+record:id-123
+|}]
+
+(* The type must be named [t], so that [of_string] and [to_string] can be found in its
+   module. *)
+
+let _ = [%unstring: (int[@stringable.any])]
+
+[%%expect
+  {|
+Line 1, characters 21-24:
+Error: Expected a sweeksified type, got int
+|}]
+
+(* Option type with [@none] attribute.
+   - A PCRE format accepts two spellings of the None case
+   - Restring chooses the first spelling as its canonical output *)
+;;
+
+Unstring.print_shape [%unstring: (int option[@none [%pcre "none|None"]])];;
+
+[%unstring: (int option[@none [%pcre "none|None"]])]
+|> test [%sexp_of: int option] ~input:"42"
+;;
+
+[%unstring: (int option[@none [%pcre "none|None"]])]
+|> test [%sexp_of: int option] ~input:"None"
+
+[%%expect
+  {|
+«(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ‖ none ‖ None
 (42)
 ()
 |}]
@@ -97,7 +239,7 @@ Unstring.print_shape [%unstring: (int option[@some "%{_}"] [@none "none"])];;
 (* [%unstring.with_restring: option] *)
 
 let _unstring, restring =
-  [%unstring.with_restring: (int option[@some "%{_}"] [@none "none"])]
+  [%unstring.with_restring: (int option[@none [%pcre "none|None"]])]
 ;;
 
 print_endline (restring (Some 42));;
@@ -115,12 +257,9 @@ none
 ;;
 
 Unstring.print_shape [%unstring: (unit[@unit "()"])];;
+Unstring.print_shape [%unstring: ((unit[@unit "Some ()"]) option[@none "None"])];;
 
-Unstring.print_shape
-  [%unstring: ((unit[@unit "()"]) option[@some "Some %{_}"] [@none "None"])]
-;;
-
-[%unstring: ((unit[@unit "()"]) option[@some "Some %{_}"] [@none "None"])]
+[%unstring: ((unit[@unit "Some ()"]) option[@none "None"])]
 |> test [%sexp_of: unit option] ~input:"Some ()"
 
 [%%expect
@@ -133,7 +272,7 @@ Unstring.print_shape
 (* [%unstring.with_restring: unit] and unit inside option *)
 
 let _unstring, restring =
-  [%unstring.with_restring: ((unit[@unit "()"]) option[@some "Some %{_}"] [@none "None"])]
+  [%unstring.with_restring: ((unit[@unit "Some ()"]) option[@none "None"])]
 ;;
 
 print_endline (restring (Some ()));;
@@ -175,7 +314,7 @@ Green
 
 (* [@custom] attribute: override the default lookup with a custom parser.
    - On a bare type
-   - Inside a format string *)
+   - Inside a format expression *)
 ;;
 
 let my_parser = Unstring.(lit "yes" |> map ~f:(fun () -> true)) in
@@ -190,7 +329,7 @@ true
 ;;
 
 let my_parser = Unstring.(lit "yes" |> map ~f:(fun () -> true)) in
-Unstring.print_shape [%unstring ("flag=%{_}" : (bool[@custom my_parser]))]
+Unstring.print_shape [%unstring ("flag=" _ : (bool[@custom my_parser]))]
 
 [%%expect
   {|
@@ -199,7 +338,7 @@ flag=yes
 
 (* [@custom_restring] attribute: override the restring lookup with a custom function.
    - On a bare type via [%unstring.with_restring]
-   - Inside a format string *)
+   - Inside a format expression *)
 ;;
 
 let my_parser = Unstring.(lit "yes" |> map ~f:(fun () -> true))
@@ -221,7 +360,7 @@ let my_parser = Unstring.(lit "yes" |> map ~f:(fun () -> true))
 and my_restring b = if b then "yes" else "no" in
 let _unstring, restring =
   [%unstring.with_restring
-    ("flag=%{_}" : (bool[@custom my_parser] [@custom_restring my_restring]))]
+    ("flag=" _ : (bool[@custom my_parser] [@custom_restring my_restring]))]
 in
 print_endline (restring true);
 print_endline (restring false)
@@ -264,9 +403,9 @@ value= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ‖ empty
 |}]
 
 (* ============================================================ *)
-(* [%unstring ("format" : type)]: format string with type       *)
+(* [%unstring ("format" : type)]: format expression with type       *)
 (* *)
-(* Ad-hoc parsing without defining types. The format string *)
+(* Ad-hoc parsing without defining types. The format expression *)
 (* determines the shape; the type annotation determines the *)
 (* result type. *)
 (* ============================================================ *)
@@ -302,9 +441,9 @@ x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " y=" «(- ‖ + ‖ "") ⟦\d⟧�
    - 3 holes shuffled *)
 ;;
 
-Unstring.print_shape [%unstring ("%{2} %{1}" : int * string)];;
+Unstring.print_shape [%unstring ("%{2} %{1}" : int * (string[@pattern.any]))];;
 
-[%unstring ("%{2} %{1}" : int * string)]
+[%unstring ("%{2} %{1}" : int * (string[@pattern.any]))]
 |> test [%sexp_of: int * string] ~input:"hello 42"
 
 [%%expect
@@ -314,9 +453,10 @@ Unstring.print_shape [%unstring ("%{2} %{1}" : int * string)];;
 |}]
 ;;
 
-Unstring.print_shape [%unstring ("%{2} %{3} %{1}" : bool * int * string)];;
+Unstring.print_shape [%unstring ("%{2} %{3} %{1}" : bool * int * (string[@pattern.any]))]
+;;
 
-[%unstring ("%{2} %{3} %{1}" : bool * int * string)]
+[%unstring ("%{2} %{3} %{1}" : bool * int * (string[@pattern.any]))]
 |> test [%sexp_of: bool * int * string] ~input:"7 goodbye true"
 
 [%%expect
@@ -325,9 +465,9 @@ Unstring.print_shape [%unstring ("%{2} %{3} %{1}" : bool * int * string)];;
 (true 7 goodbye)
 |}]
 
-(* Labeled tuple with %[{name}].
+(* Labeled tuple with named holes.
    - Labels in natural order
-   - Labels in different order than format (alphabetical in result) *)
+   - Labels in different order than the format expression (alphabetical in the result) *)
 ;;
 
 Unstring.print_shape [%unstring ("x=%{x} y=%{y}" : x:int * y:int)];;
@@ -342,14 +482,19 @@ x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " y=" «(- ‖ + ‖ "") ⟦\d⟧�
 |}]
 ;;
 
-Unstring.print_shape [%unstring ("name:%{name}, age:%{age}" : age:int * name:string)];;
+Unstring.print_shape
+  [%unstring
+    ("name:" name [%pcre ", +" [%plain "age:"]] age
+     : age:int * name:(string[@pattern.any]))]
+;;
 
-[%unstring ("name:%{name}, age:%{age}" : age:int * name:string)]
+[%unstring
+  ("name:" name [%pcre ", +" [%plain "age:"]] age : age:int * name:(string[@pattern.any]))]
 |> test [%sexp_of: age:int * name:string] ~input:"name:Alice, age:30"
 
 [%%expect
   {|
-name: «·⋆» ", age:" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+name: «·⋆» , " "⋆ " age:" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
 ((~age 30) (~name Alice))
 |}]
 
@@ -369,15 +514,15 @@ Unstring.print_shape [%unstring "hello world"];;
 (* [%unstring: type] with [@format] for tuples *)
 (* *)
 (* Tuple types require [@format] specifying the layout. *)
-(* Unlabeled tuples use %{1}, %{2}; labeled use %{name}.       *)
+(* Unlabeled tuples use numbered holes; labeled tuples use named holes. *)
 (* ============================================================ *)
 
 (* Unlabeled tuple with [@format] *)
 ;;
 
-Unstring.print_shape [%unstring: (int * int[@format "(%{1},%{2})"])];;
+Unstring.print_shape [%unstring: (int * int[@format "(" 1 "," 2 ")"])];;
 
-[%unstring: (int * int[@format "(%{1},%{2})"])]
+[%unstring: (int * int[@format "(" 1 "," 2 ")"])]
 |> test [%sexp_of: int * int] ~input:"(10,20)"
 
 [%%expect
@@ -401,19 +546,24 @@ x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ", y=" «(- ‖ + ‖ "") ⟦\d⟧�
 |}]
 
 (* ============================================================ *)
-(* [%unstring: type] for lists with [@sep] *)
+(* [%unstring: type] for lists with [@repeated] *)
 (* *)
-(* Lists require a [@sep] attribute for the separator. *)
+(* Lists require a [@repeated] attribute for the separator. *)
 (* - Non-empty list *)
 (* - Multi-character separator *)
 (* - Empty list (empty string input) *)
 (* ============================================================ *)
 ;;
 
-Unstring.print_shape [%unstring: (int list[@sep ","])];;
-[%unstring: (int list[@sep ","])] |> test [%sexp_of: int list] ~input:"1,2,3";;
-[%unstring: (int list[@sep ", "])] |> test [%sexp_of: int list] ~input:"10, 20, 30";;
-[%unstring: (int list[@sep ","])] |> test [%sexp_of: int list] ~input:""
+Unstring.print_shape [%unstring: (int list[@repeated _ ~sep:","])];;
+[%unstring: (int list[@repeated _ ~sep:","])] |> test [%sexp_of: int list] ~input:"1,2,3"
+;;
+
+[%unstring: (int list[@repeated _ ~sep:", "])]
+|> test [%sexp_of: int list] ~input:"10, 20, 30"
+;;
+
+[%unstring: (int list[@repeated _ ~sep:","])] |> test [%sexp_of: int list] ~input:""
 
 [%%expect
   {|
@@ -423,12 +573,75 @@ Unstring.print_shape [%unstring: (int list[@sep ","])];;
 ()
 |}]
 
+let bounded_2_to_3 = [%unstring: (int list[@repeated 2 3 ~sep:","])];;
+
+bounded_2_to_3 |> test [%sexp_of: int list] ~input:"1";;
+bounded_2_to_3 |> test [%sexp_of: int list] ~input:"1,2";;
+bounded_2_to_3 |> test [%sexp_of: int list] ~input:"1,2,3";;
+bounded_2_to_3 |> test [%sexp_of: int list] ~input:"1,2,3,4";;
+
+[%unstring: (int list[@repeated 2 _ ~sep:","])]
+|> test [%sexp_of: int list] ~input:"1,2,3,4"
+;;
+
+[%unstring: (int list[@repeated _ 2 ~sep:","])] |> test [%sexp_of: int list] ~input:"1,2"
+
+[%%expect
+  {|
+No parse found
+(1 2)
+(1 2 3)
+No parse found
+(1 2 3 4)
+(1 2)
+|}]
+
 (* [%unstring.with_restring: list] *)
 
-let _unstring, restring = [%unstring.with_restring: (int list[@sep ","])];;
+let _unstring, restring = [%unstring.with_restring: (int list[@repeated _ ~sep:","])];;
 
 print_endline (restring [ 1; 2; 3 ]);;
 print_endline (restring [])
+
+[%%expect
+  {|
+1,2,3
+|}]
+
+(* ============================================================ *)
+(* Unstring.Export_extra: Nonempty lists *)
+(* ============================================================ *)
+
+open Unstring.Export_extra;;
+
+Unstring.print_shape [%unstring: (int Nonempty_list.t[@repeated _ ~sep:","])];;
+
+[%unstring: (int Nonempty_list.t[@repeated _ ~sep:","])]
+|> test [%sexp_of: int Nonempty_list.t] ~input:"1,2,3"
+;;
+
+[%unstring: (int Nonempty_list.t[@repeated _ ~sep:","])]
+|> test [%sexp_of: int Nonempty_list.t] ~input:"1"
+;;
+
+[%unstring: (int Nonempty_list.t[@repeated _ ~sep:","])]
+|> test [%sexp_of: int Nonempty_list.t] ~input:""
+
+[%%expect
+  {|
+«(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» (, «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»)⋆
+(1 2 3)
+(1)
+No parse found
+|}]
+
+(* [%unstring.with_restring: Nonempty_list.t] *)
+
+let _unstring, restring =
+  [%unstring.with_restring: (int Nonempty_list.t[@repeated _ ~sep:","])]
+;;
+
+print_endline (restring (1 :: [ 2; 3 ]))
 
 [%%expect
   {|
@@ -457,7 +670,9 @@ x=42
 
 (* Unlabeled tuple *)
 
-let unstring, restring = [%unstring.with_restring ("(%{1},%{2})" : int * string)];;
+let unstring, restring =
+  [%unstring.with_restring ("(%{1},%{2})" : int * (string[@pattern.any]))]
+;;
 
 unstring |> test [%sexp_of: int * string] ~input:"(42,hello)";;
 print_endline (restring (42, "hello"))
@@ -471,7 +686,8 @@ print_endline (restring (42, "hello"))
 (* Labeled tuple *)
 
 let unstring, restring =
-  [%unstring.with_restring ("name:%{name}, age:%{age}" : name:string * age:int)]
+  [%unstring.with_restring
+    ("name:%{name}, age:%{age}" : name:(string[@pattern.any]) * age:int)]
 ;;
 
 unstring |> test [%sexp_of: name:string * age:int] ~input:"name:Alice, age:30";;
@@ -488,7 +704,7 @@ name:Alice, age:30
 let unstring, restring = [%unstring.with_restring "hello world"];;
 
 unstring |> test [%sexp_of: unit] ~input:"hello world";;
-print_endline restring
+print_endline (restring ())
 
 [%%expect
   {|
@@ -506,7 +722,7 @@ hello world
 (* Parameterized record *)
 
 module Wrapper = struct
-  type 'a t = { value : 'a } [@@deriving unstring, sexp_of] [@@format "%{value}"]
+  type 'a t = { value : 'a } [@@deriving unstring, sexp_of] [@@format value]
 end
 ;;
 
@@ -524,7 +740,7 @@ Unstring.print_shape [%unstring: int Wrapper.t];;
 module Result_like = struct
   type 'a t =
     | Ok of 'a [@format "ok:%{_}"]
-    | Error of string [@format "error:%{_}"]
+    | Error of (string[@pattern.any]) [@format "error:%{_}"]
   [@@deriving unstring, sexp_of]
 end
 ;;
@@ -565,7 +781,7 @@ Unstring.print_shape [%unstring: [ base | `C [@format "c"] ]];;
 
 [%%expect
   {|
-(a ‖ b) ‖ c
+a ‖ b ‖ c
 A
 C
 |}]
@@ -594,19 +810,20 @@ type base_with_payload =
 [@@deriving unstring ~restring, sexp_of]
 ;;
 
-Unstring.print_shape [%unstring: [ base_with_payload | `Z of (string[@format "z=%{_}"]) ]]
+Unstring.print_shape
+  [%unstring: [ base_with_payload | `Z of (string[@pattern.any] [@format "z=%{_}"]) ]]
 ;;
 
-[%unstring: [ base_with_payload | `Z of (string[@format "z=%{_}"]) ]]
+[%unstring: [ base_with_payload | `Z of (string[@pattern.any] [@format "z=%{_}"]) ]]
 |> test [%sexp_of: [ base_with_payload | `Z of string ]] ~input:"x=99"
 ;;
 
-[%unstring: [ base_with_payload | `Z of (string[@format "z=%{_}"]) ]]
+[%unstring: [ base_with_payload | `Z of (string[@pattern.any] [@format "z=%{_}"]) ]]
 |> test [%sexp_of: [ base_with_payload | `Z of string ]] ~input:"z=hello"
 
 [%%expect
   {|
-(x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ‖ y) ‖ z= «·⋆»
+x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ‖ y ‖ z= «·⋆»
 (X 99)
 (Z hello)
 |}]
@@ -615,7 +832,8 @@ Unstring.print_shape [%unstring: [ base_with_payload | `Z of (string[@format "z=
 ;;
 
 let _unstring, restring =
-  [%unstring.with_restring: [ base_with_payload | `Z of (string[@format "z=%{_}"]) ]]
+  [%unstring.with_restring:
+    [ base_with_payload | `Z of (string[@pattern.any] [@format "z=%{_}"]) ]]
 in
 print_endline (restring (`X 99));
 print_endline (restring `Y);
@@ -635,22 +853,18 @@ z=hello
 (* uses of the extension. *)
 (* ============================================================ *)
 
-(* Missing [@some] and [@none] for option *)
+(* Missing [@none] for option *)
 
 let _ = [%unstring: int option]
 
 [%%expect
   {|
-Line 1, characters 24-30:
-Error: This expression has type
-         some:(int Unstring.t -> int Unstring.t) ->
-         none:unit Unstring.t -> int option Unstring.t
+Line 1, characters 20-30:
+Error: This expression has type none:unit Unstring.t -> int option Unstring.t
        but an expression was expected of type
          'a Unstring.t
-        Hint: option types require [@some "..."] and [@none "..."] attributes to specify the format for Some and None cases.
-Line 0:
-  Hint: This function application is partial,
-  maybe some arguments are missing.
+        Hint: option types require a [@none "..."] attribute to specify the format for the None case.
+Hint: This function application is partial, maybe some arguments are missing.
 |}]
 
 (* Polymorphic variant missing [@format] *)
@@ -669,24 +883,23 @@ let _ = [%unstring: int * int]
 
 [%%expect
   {|
-Line 1, characters 8-30:
+Line 1, characters 20-29:
 Error: [@format] is required for tuple types
 |}]
 
-(* List missing [@sep] *)
+(* List missing [@repeated] *)
 
 let _ = [%unstring: int list]
 
 [%%expect
   {|
-Line 1, characters 24-28:
-Error: This expression has type sep:unit Unstring.t -> int list Unstring.t
+Line 1, characters 20-28:
+Error: This expression has type
+         repeated:Unstring.Repeated.t -> int list Unstring.t
        but an expression was expected of type
          'a Unstring.t
-        Hint: list types require a [@sep "..."] attribute to specify the separator between elements.
-Line 0:
-  Hint: This function application is partial,
-  maybe some arguments are missing.
+        Hint: list types require a [@repeated _ ~sep:"..."] attribute to specify repetition.
+Hint: This function application is partial, maybe some arguments are missing.
 |}]
 
 (* Type variable outside of parameterized type context *)
@@ -695,7 +908,7 @@ let _ = [%unstring: 'a]
 
 [%%expect
   {|
-Line 1, characters 8-23:
+Line 1, characters 20-22:
 Error: Type variable 'a' not found
 |}]
 
@@ -706,7 +919,7 @@ let (_ : _ Unstring.t) = [%unstring ("%{x}" : int)]
 [%%expect
   {|
 Line 1, characters 38-42:
-Error: The format string is expected to contain the hole %{_} but no such hole found
+Error: The format expression is expected to contain the hole %{_} but no such hole found
 |}]
 
 (* Missing placeholder for single-value type *)
@@ -716,17 +929,17 @@ let (_ : _ Unstring.t) = [%unstring ("hello" : int)]
 [%%expect
   {|
 Line 1, characters 38-43:
-Error: The format string is expected to contain the hole %{_} but no such hole found
+Error: The format expression is expected to contain the hole %{_} but no such hole found
 |}]
 
-(* Placeholder in unit format string *)
+(* Placeholder in unit format expression *)
 
-let (_ : _ Unstring.t) = [%unstring ("%{_}" : unit)]
+let (_ : _ Unstring.t) = [%unstring "%{_}"]
 
 [%%expect
   {|
-Line 1, characters 38-42:
-Error: The hole %{_} inside the format string does not correspond to any field
+Line 1, characters 37-41:
+Error: The hole %{_} inside the format expression does not correspond to any field
 |}]
 
 (* Unknown label in labeled tuple format *)
@@ -737,5 +950,5 @@ Error: The hole %{_} inside the format string does not correspond to any field
 [%%expect
   {|
 Line 1, characters 36-45:
-Error: The format string is expected to contain the hole %{y} but no such hole found
+Error: The format expression is expected to contain the hole %{y} but no such hole found
 |}]

@@ -771,12 +771,35 @@ let%expect_test "Children" =
     |}]
 ;;
 
-let%expect_test "Modul on a tag" =
+let%expect_test "Module on a tag" =
   test {|<%{EXPR#Foo}></>|};
   [%expect
     {|
     same output between ppx_html and ppx_html_kernel
 
     Foo.to_string EXPR []
+    |}]
+;;
+
+let%expect_test "Can parse Css values with both interpolations (expect different result)" =
+  test {|<div css="display: %{`Px 1#Css_gen.Length}; height: #{"1px"}"></div>|};
+  [%expect
+    {|
+    Difference between ppx_html and ppx_html_kernel
+
+    PPX_HTML:
+    Html_syntax.Node.div
+      ~attrs:[([%css "display: %{(`Px 1)#Css_gen.Length}; height: #{(\"1px\")};"] :
+             Virtual_dom.Vdom.Attr.t)] []
+
+    PPX_HTML_KERNEL (diff):
+    === DIFF HUNK ===
+      Html_syntax.Node.div
+    -|  ~attrs:[([%css "display: %{(`Px 1)#Css_gen.Length}; height: #{(\"1px\")};"] :
+    -|         Virtual_dom.Vdom.Attr.t)] []
+    +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
+    +|            ([%string
+    +|               "display: %{(`Px 1)#Css_gen.Length}; height: #{(\"1px\")}"])]
+    +|  []
     |}]
 ;;

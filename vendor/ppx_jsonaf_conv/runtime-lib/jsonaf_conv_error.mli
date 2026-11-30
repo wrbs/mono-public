@@ -1,3 +1,5 @@
+@@ portable
+
 (** Error functions for jsonaf conversions.
 
     All functions in this module raise exceptions and are intended to be called only by

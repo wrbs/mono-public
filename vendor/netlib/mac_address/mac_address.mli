@@ -12,8 +12,11 @@ include%template Comparator.S [@modality portable] with type t := t
 (** [of_string] and [t_of_sexp] accept any string-style notation (see [String_style]
     below). They accept both lowercase and uppercase hex digits. [to_string] and
     [sexp_of_t] use [Dash] style and lowercase hex digits. *)
-include
-  Identifiable.S_plain with type t := t and type comparator_witness := comparator_witness
+include%template
+  Identifiable.S_plain
+  [@mode local] [@modality portable]
+  with type t := t
+   and type comparator_witness := comparator_witness
 
 include%template Sexplib0.Sexpable.Sexp_of [@alloc stack] with type t := t
 
@@ -111,8 +114,9 @@ module Stable : sig
   module V2 : sig
     type nonrec t = t [@@deriving sexp_grammar]
 
-    include
+    include%template
       Stable_comparable.With_stable_witness.V1
+      [@mode local]
       with type t := t
        and type comparator_witness = comparator_witness
 

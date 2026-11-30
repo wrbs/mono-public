@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type t
@@ -353,11 +353,6 @@ let create_function_body
   Specific_implementation.create_expression ~loc ~constructor_declarations ~local
 ;;
 
-(** Generates a list of modules that are used as the parameters.
-
-    e.g.
-
-    [ module Name_subproduct = [%typed_fields type t = int * int] ; ... ] *)
 let subproduct_type_id_modules
   (type a)
   (module Specific_implementation : Product_kind.S with type t = a)
@@ -366,56 +361,60 @@ let subproduct_type_id_modules
   ~core_type_params
   =
   let open (val Syntax.builder loc) in
-  List.filter_mapi elements_to_convert ~f:(fun index (element, granularity) ->
-    match granularity with
-    | Type_kind.Shallow -> None
-    | Type_kind.Deep { minimum_needed_parameter_ids; _ } ->
-      Some
-        (let subproduct_module_name =
-           generate_subproduct_module_name (module Specific_implementation) index element
-         in
-         let module_name = [%string "%{subproduct_module_name}_type_ids"] in
-         let type_ = Specific_implementation.to_type element in
-         let initial_ident =
-           pmod_ident (Ldot (Lident subproduct_module_name, "Type_ids") |> Located.mk)
-         in
-         let module_expr_with_functor_application =
-           match type_.ptyp_desc with
-           | Ptyp_constr (_, params) ->
-             let param_name_to_index =
-               Type_kind.generate_param_name_to_index ~core_type_params
-             in
-             let mapper = Type_kind.create_mapper ~loc param_name_to_index in
-             List.fold params ~init:initial_ident ~f:(fun acc param ->
-               let functor_parameter =
-                 pmod_structure
-                   [ pstr_type
-                       Recursive
-                       [ type_declaration
-                           ~name:(Located.mk "t")
-                           ~params:[]
-                           ~cstrs:[]
-                           ~kind:Ptype_abstract
-                           ~private_:Public
-                           ~manifest:(Some (mapper#core_type param))
-                           ()
-                       ]
-                   ]
-               in
-               pmod_apply acc functor_parameter)
-           | _ ->
-             List.fold
-               (List.sort minimum_needed_parameter_ids ~compare:Int.compare)
-               ~init:initial_ident
-               ~f:(fun acc id ->
-                 pmod_apply
-                   acc
-                   (pmod_ident (Lident [%string "T%{(id + 1)#Int}"] |> Located.mk)))
-         in
-         pstr_module
-           (module_binding
-              ~name:(Some module_name |> Located.mk)
-              ~expr:module_expr_with_functor_application)))
+  List.mapi elements_to_convert ~f:(fun index (element, granularity) ->
+    let type_id, binding =
+      match granularity with
+      | Type_kind.Shallow ->
+        Located.mk (Lident (Specific_implementation.name index element)), None
+      | Type_kind.Deep { minimum_needed_parameter_ids; _ } ->
+        let subproduct_module_name =
+          generate_subproduct_module_name (module Specific_implementation) index element
+        in
+        let type_ids_module = Ldot (Lident subproduct_module_name, "Type_ids") in
+        let functor_ = pmod_ident (Located.mk type_ids_module) in
+        let args =
+          match (Specific_implementation.to_type element).ptyp_desc with
+          | Ptyp_constr (_, params) ->
+            let param_name_to_index =
+              Type_kind.generate_param_name_to_index ~core_type_params
+            in
+            let mapper = Type_kind.create_mapper ~loc param_name_to_index in
+            List.map params ~f:(fun param ->
+              pmod_structure
+                [ pstr_type
+                    Recursive
+                    [ type_declaration
+                        ~name:(Located.mk "t")
+                        ~params:[]
+                        ~cstrs:[]
+                        ~kind:Ptype_abstract
+                        ~private_:Public
+                        ~manifest:(Some (mapper#core_type param))
+                        ()
+                    ]
+                ])
+          | _ ->
+            minimum_needed_parameter_ids
+            |> List.sort ~compare:Int.compare
+            |> List.map ~f:(fun id ->
+              pmod_ident (Lident [%string "T%{(id + 1)#Int}"] |> Located.mk))
+        in
+        let type_ids_module, binding =
+          match Helpers.apply_functor ~loc functor_ args with
+          | None ->
+            (* Access the portable [type_id] directly: aliasing the parameterless
+               [Type_ids] would capture a nonportable module in the enclosing functor. *)
+            type_ids_module, None
+          | Some expr ->
+            let module_name = [%string "%{subproduct_module_name}_type_ids"] in
+            ( Lident module_name
+            , Some
+                (pstr_module
+                   (module_binding ~name:(Some module_name |> Located.mk) ~expr)) )
+        in
+        Located.mk (Ldot (type_ids_module, "type_id")), binding
+    in
+    ((element, granularity), type_id), binding)
 ;;
 
 (** Generates a list of type ids definitions.
@@ -444,9 +443,9 @@ let type_ids
       in
       Some
         [%stri
-          let ([%p pvar (Specific_implementation.name index element)] :
-                [%t mapper#core_type (Specific_implementation.to_type element)]
-                  Base.Type_equal.Id.t)
+          let [%p pvar (Specific_implementation.name index element)]
+            : [%t mapper#core_type (Specific_implementation.to_type element)]
+                Base.Type_equal.Id.t
             =
             Base.Type_equal.Id.create__portable
               ~name:[%e estring (Specific_implementation.name index element)]
@@ -470,7 +469,7 @@ let type_id_function_body
   =
   let open (val Syntax.builder loc) in
   let cases =
-    List.mapi elements_to_convert ~f:(fun index (element, granularity) ->
+    List.mapi elements_to_convert ~f:(fun index ((element, granularity), type_id) ->
       let variant_name =
         Specific_implementation.name index element |> String.capitalize
       in
@@ -479,26 +478,15 @@ let type_id_function_body
           (Located.mk (Lident variant_name))
           (generate_constructor_payload ~loc granularity)
       in
-      let type_id = Located.mk (Lident (Specific_implementation.name index element)) in
+      let type_id = pexp_ident type_id in
       let rhs =
         match granularity with
-        | Type_kind.Shallow -> pexp_ident type_id
-        | Type_kind.Deep _ ->
-          let subproduct_module_name =
-            generate_subproduct_module_name (module Specific_implementation) index element
-          in
-          let subproduct_module_typed_field_name =
-            [%string "%{subproduct_module_name}_type_ids"]
-          in
-          let subproduct_type_id_function_expression =
-            pexp_ident
-              (Ldot (Lident subproduct_module_typed_field_name, "type_id") |> Located.mk)
-          in
-          [%expr [%e subproduct_type_id_function_expression] subproduct]
+        | Type_kind.Shallow -> type_id
+        | Type_kind.Deep _ -> [%expr [%e type_id] subproduct]
       in
       case ~lhs:pattern ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize0_function_body
@@ -532,7 +520,7 @@ let globalize0_function_body
       in
       case ~lhs ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize_packed_function_body_generic
@@ -586,7 +574,7 @@ let globalize_packed_function_body_generic
         in
         Some (case ~lhs ~guard:None ~rhs)))
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize_packed_function_body
@@ -760,7 +748,7 @@ let pack_body_generic
         in
         Some (case ~lhs ~guard:None ~rhs:(Type_kind.exclave_if_local ~loc ~local rhs))))
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let pack_body
@@ -1434,7 +1422,9 @@ let generate_base_module_expr_for_singleton_for_any_parameter_length
         ~init:(pexp_newtype (Located.mk unique_id) None initial_expression)
         ~f:(fun name acc -> pexp_newtype (Located.mk name) None acc)
     in
-    let vb = value_binding ~pat:(ppat_var (Located.mk "get")) ~expr ~modes:[] in
+    let vb =
+      value_binding ~pat:(ppat_var (Located.mk "get")) ~expr ~constraint_:None ~modes:[]
+    in
     pstr_value Nonrecursive [ vb ]
   in
   let set =
@@ -1472,7 +1462,9 @@ let generate_base_module_expr_for_singleton_for_any_parameter_length
         ~init:(pexp_newtype (Located.mk unique_id) None initial_expression)
         ~f:(fun name acc -> pexp_newtype (Located.mk name) None acc)
     in
-    let vb = value_binding ~pat:(ppat_var (Located.mk "set")) ~expr ~modes:[] in
+    let vb =
+      value_binding ~pat:(ppat_var (Located.mk "set")) ~expr ~constraint_:None ~modes:[]
+    in
     pstr_value Nonrecursive [ vb ]
   in
   pmod_structure

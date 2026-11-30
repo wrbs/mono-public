@@ -16,10 +16,10 @@ module Stable : sig
     [@@deriving bin_io, equal ~localize, quickcheck, sexp, stable_witness]
 
     val get
-      :  (from:'v -> to_:'v -> local_ 'v_diff Optional_diff.t)
+      :  (from:'v -> to_:'v -> 'v_diff Optional_diff.t @ local)
       -> from:('k, 'v, 'cmp) Map.t
       -> to_:('k, 'v, 'cmp) Map.t
-      -> local_ ('k, 'v, 'v_diff) t Optional_diff.t
+      -> ('k, 'v, 'v_diff) t Optional_diff.t @ local
 
     val apply_exn
       :  ('v -> 'v_diff -> 'v)
@@ -28,10 +28,10 @@ module Stable : sig
       -> ('k, 'v, 'cmp) Map.t
 
     val of_list_exn
-      :  ('v_diff list -> local_ 'v_diff Optional_diff.t)
+      :  ('v_diff list -> 'v_diff Optional_diff.t @ local)
       -> ('v -> 'v_diff -> 'v)
       -> ('k, 'v, 'v_diff) t list
-      -> local_ ('k, 'v, 'v_diff) t Optional_diff.t
+      -> ('k, 'v, 'v_diff) t Optional_diff.t @ local
 
     module Make (M : sig
         module Key : sig

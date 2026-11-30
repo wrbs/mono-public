@@ -79,7 +79,7 @@ module Style = struct
         ]
   ;;
 
-  let separator = {%css|border-top: 1px solid %{Colors.Border.default#Css_gen.Color};|}
+  let separator = {%css|border-top: 1px solid %{Colors.Css_values.Border.default};|}
 
   let close_button size =
     Attr.many
@@ -95,8 +95,8 @@ module Style = struct
              position: absolute;
 
              /* Those offsets are manually adjusted in screenshot testing to "feel" good */
-             top: %{spacing (pad_y *. 0.75)#Css_gen.Length};
-             right: %{spacing pad_x#Css_gen.Length};
+             top: #{spacing (pad_y *. 0.75)#Css_gen.Length};
+             right: #{spacing pad_x#Css_gen.Length};
            |})
         ])
   ;;
@@ -154,7 +154,7 @@ module Content = struct
   ;;
 end
 
-let view ?test_selector ?(size = `Md) ?(attrs = []) children =
+let view ?test_selector ?(size = `Sm) ?(attrs = []) children =
   [%html
     {|
       <dialog
@@ -184,7 +184,13 @@ module Section = struct
     [%html
       {|
         <section
-          %{Style.section ~is_first ~is_last ~close_button_present ~scrollable ~full_bleed size}
+          %{Style.section
+              ~is_first
+              ~is_last
+              ~close_button_present
+              ~scrollable
+              ~full_bleed
+              size}
           %{Bonsai.Test_selector.attr_of_opt test_selector}
           *{attrs}
         >

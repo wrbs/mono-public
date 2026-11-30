@@ -6,7 +6,8 @@ open Subatomic
 [%%template
 module
   [@synchro.explicit name = (unsync, sync), impl = (unsync, sync)]
-  [@mode.explicit maybe_contended = (uncontended, contended)] Test_one (Impl : sig
+  [@mode.explicit maybe_contended = (uncontended, contended)]
+  Test_one (Impl : sig
   @@ portable
     type ('a : value_or_null) t
 

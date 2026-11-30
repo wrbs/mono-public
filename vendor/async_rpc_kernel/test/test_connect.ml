@@ -18,10 +18,11 @@ let%expect_test "connect and close" =
   let%bind conn = Mock_peer.connect t >>| Result.ok_exn in
   [%expect
     {|
-    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11))
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
     (Send
-     (Metadata_v2
-      ((identification ()) (menu (((descriptions ()) (digests ())))))))
+     (Metadata_v4
+      ((identification ()) (menu (((descriptions ()) (kinds (())) (digests ()))))
+       (metadata ()))))
     |}];
   let%bind () = Scheduler.yield_until_no_jobs_remain () in
   [%expect {| (Send Heartbeat) |}];
@@ -57,8 +58,8 @@ let%expect_test "close immediately after handshake (with close message sent)" =
     {|
     (Send
      (message
-      ("00000000  0c fd 52 50 43 00 01 02  03 04 05 06 07 08 09 0a  |..RPC...........|"
-       "00000010  0b                                                |.|")))
+      ("00000000  0f fd 52 50 43 00 01 02  03 04 05 06 07 08 09 0a  |..RPC...........|"
+       "00000010  0b 0c 0d fd 56 52 47 00                           |....VRG.|")))
     (Send
      (message
       ("00000000  04 00 01 00                                       |....|")))
@@ -108,11 +109,14 @@ let%expect_test "close with grace period" =
   let%bind conn = Mock_peer.connect ~implementations t >>| Result.ok_exn in
   [%expect
     {|
-    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11))
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
     (Send
-     (Metadata_v2
+     (Metadata_v4
       ((identification ())
-       (menu (((descriptions (((name unit) (version 1)))) (digests ())))))))
+       (menu
+        (((descriptions (((name unit) (version 1)))) (kinds ((Rpc)))
+          (digests ()))))
+       (metadata ()))))
     |}];
   let%bind () =
     Time_source.advance_by_alarms_by time_source (Time_ns.Span.of_int_sec 5)
@@ -170,6 +174,124 @@ let%expect_test "close with grace period" =
   return ()
 ;;
 
+let%expect_test "malformed menu in handshake fails the connection" =
+  (* A peer sending a malformed V4 menu fails [Menu.of_v4_response]'s validation. Note the
+     failure surfaces as a raise to the caller's monitor rather than as a
+     [Handshake_error]. *)
+  let test menu =
+    let t =
+      Mock_peer.create
+        { when_reader_waits = `Carry_on_until_end_of_batch
+        ; when_waiting_done = `Read_more
+        }
+    in
+    Mock_peer.expect
+      t
+      [%bin_reader: Test_helpers.Header.t]
+      [%sexp_of: Test_helpers.Header.t];
+    Mock_peer.expect
+      t
+      [%bin_reader: Protocol.Message.nat0_t]
+      [%sexp_of: _ Protocol.Message.t];
+    Mock_peer.write
+      ~don't_read_yet:()
+      t
+      [%bin_writer: Test_helpers.Header.t]
+      Test_helpers.Header.latest;
+    Mock_peer.write_message
+      t
+      Protocol.Message.bin_writer_nat0_t
+      (Protocol.Message.Metadata_v3 { identification = Null; menu = This menu });
+    Expect_test_helpers_async.require_does_raise_async (fun () -> Mock_peer.connect t)
+  in
+  (* [kinds] length disagrees with [descriptions] *)
+  let%bind () =
+    test
+      (Menu.For_testing.create_response_unchecked
+         ~descriptions:[| { name = "foo"; version = 1 } |]
+         ~kinds:(This [||])
+         ~digests:Null)
+  in
+  [%expect
+    {|
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
+    (Send
+     (Metadata_v4
+      ((identification ()) (menu (((descriptions ()) (kinds (())) (digests ()))))
+       (metadata ()))))
+    ("Invalid rpc menu: field length differs from [descriptions]"
+     (field_name   kinds)
+     (descriptions 1)
+     (field_length 0))
+    |}];
+  (* a kind disagrees with the constructor of the corresponding digest *)
+  let%bind () =
+    test
+      (Menu.For_testing.create_response_unchecked
+         ~descriptions:[| { name = "foo"; version = 1 } |]
+         ~kinds:(This [| One_way |])
+         ~digests:
+           (This
+              [| Rpc
+                   { query = Bin_shape.eval_to_digest [%bin_shape: unit]
+                   ; response = Bin_shape.eval_to_digest [%bin_shape: unit]
+                   }
+              |]))
+  in
+  [%expect
+    {|
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
+    (Send
+     (Metadata_v4
+      ((identification ()) (menu (((descriptions ()) (kinds (())) (digests ()))))
+       (metadata ()))))
+    ("Invalid rpc menu: kind disagrees with shape digest"
+     (description (
+       (name    foo)
+       (version 1)))
+     (kind One_way)
+     (digest (
+       Rpc
+       (query    86ba5df747eec837f0b391dd49f33f9e)
+       (response 86ba5df747eec837f0b391dd49f33f9e))))
+    |}];
+  return ()
+;;
+
+let%expect_test "send menu without kinds to a peer that predates rpc kinds" =
+  let t =
+    Mock_peer.create
+      { when_reader_waits = `Carry_on_until_end_of_batch; when_waiting_done = `Read_more }
+  in
+  Mock_peer.expect
+    t
+    [%bin_reader: Test_helpers.Header.t]
+    [%sexp_of: Test_helpers.Header.t];
+  Mock_peer.expect
+    t
+    [%bin_reader: Protocol.Message.nat0_t]
+    [%sexp_of: _ Protocol.Message.t];
+  let%bind conn = Mock_peer.connect ~send_handshake:(Some `v11) t >>| Result.ok_exn in
+  [%expect
+    {|
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
+    (Send
+     (Metadata_v2
+      ((identification ()) (menu (((descriptions ()) (digests ())))))))
+    |}];
+  let%bind () = Async_rpc_kernel.Rpc.Connection.close conn in
+  [%expect
+    {|
+    (Close_started
+     (("Connection closed by local side:" Rpc.Connection.close)
+      (connection_description <created-directly>)))
+    Close_writer
+    Close_reader
+    Close_finished
+    |}];
+  return ()
+;;
+
 let%expect_test "will not send close started message to old peer" =
   let t =
     Mock_peer.create
@@ -186,7 +308,7 @@ let%expect_test "will not send close started message to old peer" =
   let%bind conn = Mock_peer.connect ~send_handshake:(Some `v8) t >>| Result.ok_exn in
   [%expect
     {|
-    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11))
+    (Send (4411474 1 2 3 4 5 6 7 8 9 10 11 12 13 4674134))
     (Send
      (Metadata_v2
       ((identification ()) (menu (((descriptions ()) (digests ())))))))

@@ -1,6 +1,7 @@
+module%template [@mode c = (contended, uncontended)] Internal = struct
 type 'a state =
   | Partial of 'a partial
-  | Done    of int * 'a
+  | Done    of int * 'a @@ c
   | Fail    of int * string list * string
 
 and 'a partial =
@@ -20,3 +21,4 @@ let state_to_result x = match x with
   | Done(_, v)          -> Ok v
   | Partial _           -> Error "incomplete input"
   | Fail(_, marks, err) -> Error (fail_to_string marks err)
+end

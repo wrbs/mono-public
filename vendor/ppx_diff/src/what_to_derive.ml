@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 open! Ppxlib
 
 module Entry = struct
@@ -120,7 +120,7 @@ let create ?extra (td : type_declaration) how_to_diff sig_or_struct ~builder =
   let default =
     (List.filter
        deriving
-       ~f:(Set.mem Entry.(Set.of_list (module Entry) [ sexp_of; of_sexp; sexp; bin_io ]))
+       ~f:Entry.(Set.mem (Set.of_list [ sexp_of; of_sexp; sexp; bin_io ]))
      |> List.map ~f:(fun base_name -> Entry_maybe_localize.create ~base_name))
     @
     match (how_to_diff : How_to_diff.Atomic.t option), sig_or_struct with

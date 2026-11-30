@@ -51,20 +51,8 @@ end = struct
          List.sort libs ~compare)
         |> List.map ~f:Lib.name
       in
-      let project =
-        List.fold_left libs ~init:None ~f:(fun acc lib ->
-          let scope_for_key =
-            let info = Lib.info lib in
-            let status = Lib_info.status info in
-            match status with
-            | Private (scope_name, _) -> Some scope_name
-            | Installed_private | Public _ | Installed -> None
-          in
-          Option.merge acc scope_for_key ~f:(fun a b ->
-            assert (Dune_project.equal a b);
-            a))
-      in
-      { pps; project_root = Option.map project ~f:Dune_project.root }
+      let project_root = Lib.L.project_root libs in
+      { pps; project_root }
     ;;
   end
 
@@ -273,73 +261,78 @@ module Driver = struct
   ;;
 end
 
-let build_ppx_driver sctx ~scope ~target ~pps ~pp_names =
-  let* driver_and_libs =
-    let ( let& ) t f = Resolve.Memo.bind t ~f in
-    let& pps = Resolve.Memo.lift pps in
-    let& pps = Lib.closure ~linking:true pps in
-    Driver.select pps ~loc:(Dot_ppx (target, pp_names))
-    >>| Resolve.map ~f:(fun driver -> driver, pps)
-    >>|
-    (* Extend the dependency stack as we don't have locations at this
-           point *)
-    Resolve.push_stack_frame ~human_readable_description:(fun () ->
-      Dyn.pp (List [ String "pps"; Dyn.(list Lib_name.to_dyn) pp_names ]))
-  in
-  (* CR-someday diml: what we should do is build the .cmx/.cmo once and for all
+let for_ = Compilation_mode.Ocaml
+
+let build_ppx_driver =
+  let flags = Ocaml_flags.of_list [ "-g"; "-w"; "-24" ] in
+  fun sctx ~scope ~target ~pps ~pp_names ->
+    let* driver_and_libs =
+      let ( let& ) t f = Resolve.Memo.bind t ~f in
+      let& pps = Resolve.Memo.lift pps in
+      let& pps = Lib.closure ~linking:true pps ~for_ in
+      Driver.select pps ~loc:(Dot_ppx (target, pp_names))
+      >>| Resolve.map ~f:(fun driver -> driver, pps)
+      >>|
+      (* Extend the dependency stack as we don't have locations at this point *)
+      Resolve.push_stack_frame ~human_readable_description:(fun () ->
+        Dyn.pp (List [ String "pps"; Dyn.(list Lib_name.to_dyn) pp_names ]))
+    in
+    (* CR-someday diml: what we should do is build the .cmx/.cmo once and for all
      at the point where the driver is defined. *)
-  let dir = Path.Build.parent_exn target in
-  let main_module_name = Module_name.of_string_allow_invalid (Loc.none, "_ppx") in
-  let module_ = Module.generated ~kind:Impl ~src_dir:dir [ main_module_name ] in
-  let* () =
-    let ml_source =
-      Module.file ~ml_kind:Impl module_ |> Option.value_exn |> Path.as_in_build_dir_exn
+    let dir = Path.Build.parent_exn target in
+    let main_module_name =
+      Module_name.of_string_allow_invalid (Loc.none, "_ppx")
+      |> Module_name.Unchecked.allow_invalid
     in
-    Super_context.add_rule
-      sctx
-      ~dir
-      (Action_builder.write_file_dyn
-         ml_source
-         (Resolve.read
-            (let open Resolve.O in
-             let+ driver, _ = driver_and_libs in
-             sprintf "let () = %s ()\n" driver.info.main)))
-  and* linkages =
-    let ctx = Super_context.context sctx in
-    let+ ocaml = Context.ocaml ctx in
-    [ Exe.Linkage.native_or_custom ocaml ]
-  and+ cctx =
-    let obj_dir = Obj_dir.for_pp ~dir in
-    let requires_compile = Resolve.map driver_and_libs ~f:snd in
-    let requires_link = Memo.lazy_ (fun () -> Memo.return requires_compile) in
-    let flags = Ocaml_flags.of_list [ "-g"; "-w"; "-24" ] in
-    let opaque = Compilation_context.Explicit false in
-    let modules = Modules.With_vlib.singleton_exe module_ in
-    Compilation_context.create
-      ~super_context:sctx
-      ~scope
-      ~obj_dir
-      ~modules
-      ~flags
-      ~requires_compile:(Memo.return requires_compile)
-      ~requires_link
-      ~opaque
-      ~js_of_ocaml:(Js_of_ocaml.Mode.Pair.make None)
-      ~melange_package_name:None
-      ~package:None
-      ~bin_annot:false
-      ()
-  in
-  let+ (_ : Exe.dep_graphs) =
-    let program : Exe.Program.t =
-      { name = Filename.remove_extension (Path.Build.basename target)
-      ; main_module_name
-      ; loc = Loc.none
-      }
+    let module_ = Module.generated ~kind:Impl ~src_dir:dir ~for_ [ main_module_name ] in
+    let* () =
+      let ml_source =
+        Module.file ~ml_kind:Impl module_ |> Option.value_exn |> Path.as_in_build_dir_exn
+      in
+      Super_context.add_rule
+        sctx
+        ~dir
+        (Action_builder.write_file_dyn
+           ml_source
+           (Resolve.read
+              (let open Resolve.O in
+               let+ driver, _ = driver_and_libs in
+               sprintf "let () = %s ()\n" driver.info.main)))
+    and* linkages =
+      let ctx = Super_context.context sctx in
+      let+ ocaml = Context.ocaml ctx in
+      [ Exe.Linkage.native_or_custom ocaml ]
+    and+ cctx =
+      let obj_dir = Obj_dir.for_pp ~dir in
+      let requires_compile = Resolve.map driver_and_libs ~f:snd in
+      let requires_link = Memo.lazy_ (fun () -> Memo.return requires_compile) in
+      let opaque = Compilation_context.Explicit false in
+      let modules = Modules.With_vlib.singleton_exe module_ in
+      Compilation_context.create
+        ~super_context:sctx
+        ~scope
+        ~obj_dir
+        ~modules
+        ~flags
+        ~requires_compile:(Memo.return requires_compile)
+        ~requires_link
+        ~opaque
+        ~js_of_ocaml:(Js_of_ocaml.Mode.Pair.make None)
+        ~melange_package_name:None
+        ~package:None
+        ~bin_annot:false
+        Ocaml
     in
-    Exe.build_and_link ~program ~linkages cctx ~promote:None
-  in
-  ()
+    let+ (_ : Exe.dep_graphs) =
+      let program : Exe.Program.t =
+        { name = Filename.remove_extension (Path.Build.basename target)
+        ; main_module_name
+        ; loc = Loc.none
+        }
+      in
+      Exe.build_and_link ~program ~linkages cctx ~promote:None
+    in
+    ()
 ;;
 
 let ppx_exe_path (ctx : Build_context.t) ~key =
@@ -369,9 +362,9 @@ let get_cookies ~loc ~expander ~lib_name libs =
     Memo.List.concat_map libs ~f:(fun t ->
       let info = Lib.info t in
       let kind = Lib_info.kind info in
-      match kind with
-      | Normal -> Memo.return []
-      | Ppx_rewriter { cookies } | Ppx_deriver { cookies } ->
+      match (kind : Lib_kind.t) with
+      | Virtual | Parameter | Dune_file Normal -> Memo.return []
+      | Dune_file (Ppx_rewriter { cookies } | Ppx_deriver { cookies }) ->
         Memo.List.map cookies ~f:(fun { Lib_kind.Ppx_args.Cookie.name; value } ->
           let+ value = Expander.No_deps.expand_str expander value in
           name, (value, Lib.name t)))
@@ -433,7 +426,7 @@ let ppx_driver_and_flags ctx ~lib_name ~expander ~scope ~loc ~flags pps =
     let dune_version = Scope.project scope |> Dune_project.dune_version in
     ppx_driver_and_flags_internal ctx ~loc ~expander ~dune_version ~lib_name ~flags libs
   and+ driver =
-    let* libs = Resolve.Memo.read (Lib.closure libs ~linking:true) in
+    let* libs = Resolve.Memo.read (Lib.closure libs ~linking:true ~for_) in
     Action_builder.of_memo (Driver.select libs ~loc:(User_file (loc, pps)))
     >>= Resolve.read
   in

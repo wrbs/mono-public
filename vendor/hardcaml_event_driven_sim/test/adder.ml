@@ -19,6 +19,30 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
 
   let f i = { O.c = i.I.a +: i.I.b }
 
+  (* Count [a] up from zero, one step every 10 time units.
+
+     In a four state simulation nothing drives [a] to begin with, so it is X, and [X + 1]
+     is X - the count would never start. The testbench therefore drives a defined value at
+     time 0 before it starts counting. This is a no-op in the two state simulator, where
+     signals already start at zero. *)
+  let count_up_from_zero (a : Logic.t Event_driven_sim.Simulator.Signal.t) =
+    let open Logic in
+    let open Simulator in
+    Process.create
+      [ !&a ]
+      (let is_initial_run = ref true in
+       fun () ->
+         let current =
+           if !is_initial_run
+           then (
+             is_initial_run := false;
+             a <-- zero bits;
+             zero bits)
+           else !!a
+         in
+         (a <--- current +:. 1) ~delay:10)
+  ;;
+
   let%expect_test "adder" =
     let open Logic in
     let open Simulator in
@@ -33,8 +57,7 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
         (processes
          @ [ Debug.print_signal "c" output.O.c
            ; Process.create [] (fun () -> input.I.b <-- of_string "1000")
-           ; Process.create [ !&(input.a) ] (fun () ->
-               (input.I.a <--- !!(input.I.a) +:. 1) ~delay:10)
+           ; count_up_from_zero input.I.a
            ])
     in
     run ~time_limit:100 sim;
@@ -53,7 +76,10 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
       |}]
   ;;
 
-  let%expect_test "waveform" =
+  (* The two simulators trace into different waveform representations, so the wave data
+     this produces differs between them and it is tested by each instantiation of [Test]
+     rather than here. *)
+  let waveform_test () =
     let open Logic in
     let open Simulator in
     let module Sim_interface = With_interface (I) (O) in
@@ -61,38 +87,73 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
       Sim_interface.with_waveterm f (fun input _ ->
         let input = I.map input ~f:(fun v -> v.signal) in
         [ Process.create [] (fun () -> input.I.b <-- of_string "1000")
-        ; Process.create [ !&(input.a) ] (fun () ->
-            (input.I.a <--- !!(input.I.a) +:. 1) ~delay:10)
+        ; count_up_from_zero input.I.a
         ])
     in
     run ~time_limit:100 simulator;
     Core.print_s [%message (waves : Hardcaml_waveterm.Waveform.t)];
-    Hardcaml_waveterm.Waveform.expect waves ~wave_width:(-3);
+    Hardcaml_waveterm.Waveform.expect waves ~wave_scale:(-2)
+  ;;
+end
+
+module%test Four_state = struct
+  include Test (Hardcaml_event_driven_sim.Four_state_simulator)
+
+  let%expect_test "waveform" =
+    waveform_test ();
     [%expect
       {|
       (waves
-       (By_event
+       (By_mutable_event_four_state
         (((name a) (width 4) (typ Input) (wave_format (Bit_or Hex))
-          (is_pseudo_clock false)
           (wave_data
-           ((t
-             ((data
-               (0000 0001 0010 0011 0100 0101 0110 0111 1000 1001 "" "" "" "" ""
-                ""))
-              (time (0 10 20 30 40 50 60 70 80 90 0 0 0 0 0 0)) (length 10)))
+           ((time (0 10 20 30 40 50 60 70 80 90))
+            (data (0000 0001 0010 0011 0100 0101 0110 0111 1000 1001))
+            (num_events 10) (width 4) (max_time 90))))
+         ((name b) (width 4) (typ Input) (wave_format (Bit_or Hex))
+          (wave_data
+           ((time (0)) (data (1000)) (num_events 1) (width 4) (max_time 90))))
+         ((name c) (width 4) (typ Output) (wave_format (Bit_or Hex))
+          (wave_data
+           ((time (0 10 20 30 40 50 60 70 80 90))
+            (data (1000 1001 1010 1011 1100 1101 1110 1111 0000 0001))
+            (num_events 10) (width 4) (max_time 90)))))))
+      ┌Signals────────┐┌Waves──────────────────────────────────────────────┐
+      │               ││───┬──┬───┬──┬──┬───┬──┬──┬───┬                    │
+      │a              ││ 0 │1 │2  │3 │4 │5  │6 │7 │8  │                    │
+      │               ││───┴──┴───┴──┴──┴───┴──┴──┴───┴                    │
+      │               ││───────────────────────────────                    │
+      │b              ││ 8                                                 │
+      │               ││───────────────────────────────                    │
+      │               ││───┬──┬───┬──┬──┬───┬──┬──┬───┬                    │
+      │c              ││ 8 │9 │A  │B │C │D  │E │F │0  │                    │
+      │               ││───┴──┴───┴──┴──┴───┴──┴──┴───┴                    │
+      └───────────────┘└───────────────────────────────────────────────────┘
+      15930f6115731afc6ad189fe92a02a6a
+      |}]
+  ;;
+end
+
+module%test Two_state = struct
+  include Test (Hardcaml_event_driven_sim.Two_state_simulator)
+
+  let%expect_test "waveform" =
+    waveform_test ();
+    [%expect
+      {|
+      (waves
+       (By_mutable_event
+        (((name a) (width 4) (typ Input) (wave_format (Bit_or Hex))
+          (wave_data
+           ((time (0 10 20 30 40 50 60 70 80 90))
+            (data (0000 0001 0010 0011 0100 0101 0110 0111 1000 1001)) (length 10)
             (width 4) (max_time 90))))
          ((name b) (width 4) (typ Input) (wave_format (Bit_or Hex))
-          (is_pseudo_clock false)
-          (wave_data
-           ((t ((data (1000 "")) (time (0 0)) (length 1))) (width 4) (max_time 90))))
+          (wave_data ((time (0)) (data (1000)) (length 1) (width 4) (max_time 90))))
          ((name c) (width 4) (typ Output) (wave_format (Bit_or Hex))
-          (is_pseudo_clock false)
           (wave_data
-           ((t
-             ((data
-               (1000 1001 1010 1011 1100 1101 1110 1111 0000 0001 "" "" "" "" ""
-                ""))
-              (time (0 10 20 30 40 50 60 70 80 90 0 0 0 0 0 0)) (length 10)))
+           ((time (0 10 20 30 40 50 60 70 80 90))
+            (data (1000 1001 1010 1011 1100 1101 1110 1111 0000 0001)) (length 10)
             (width 4) (max_time 90)))))))
       ┌Signals────────┐┌Waves──────────────────────────────────────────────┐
       │               ││───┬──┬───┬──┬──┬───┬──┬──┬───┬                    │
@@ -105,10 +166,7 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
       │c              ││ 8 │9 │A  │B │C │D  │E │F │0  │                    │
       │               ││───┴──┴───┴──┴──┴───┴──┴──┴───┴                    │
       └───────────────┘└───────────────────────────────────────────────────┘
-      deacc79608dafd064470bfe1e9ae2338
+      81982fc4a3975f302301e3802aaab734
       |}]
   ;;
 end
-
-module%test Four_state = Test (Hardcaml_event_driven_sim.Four_state_simulator)
-module%test Two_state = Test (Hardcaml_event_driven_sim.Two_state_simulator)

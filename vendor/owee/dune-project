@@ -1,7 +1,7 @@
 (lang dune 3.0)
 (name owee)
 (version 58e0c82)
-(generate_opam_files true)
+; (generate_opam_files true)
 
 (license MIT)
 (maintainers "Frédéric Bour <frederic.bour@lakaban.net>")

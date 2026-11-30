@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 let create (var : Var.t) ~builder : Core_diff.t =
   let open (val builder : Builder.S) in

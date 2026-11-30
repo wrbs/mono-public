@@ -1,0 +1,6 @@
+(library
+ (name unboxed_indexing_cinaps)
+ (public_name unboxed_indexing.cinaps)
+ (libraries core)
+ (preprocess
+  (pps ppx_jane ppx_string_dedent -compare-require-explicit-locality)))

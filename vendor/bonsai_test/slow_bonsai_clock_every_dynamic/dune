@@ -3,3 +3,8 @@
  (libraries bonsai bonsai_test core)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai ppx_quick_test)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

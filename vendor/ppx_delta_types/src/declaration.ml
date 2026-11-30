@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 module Kind = struct
@@ -206,9 +206,7 @@ let replace_type_in_decl td (packed_list : Packed_list.t) : type_declaration =
     let ptyp_desc = Ptyp_variant (row_fields, Closed, None) in
     (* Option.value_exn is safe here because all Poly_variants are required to have a
        manifest core_type to use this PPX. *)
-    let manifest_type =
-      Option.value_exn ~message:"BUG: abstract type without manifest" td.ptype_manifest
-    in
+    let manifest_type = Option.value_exn td.ptype_manifest in
     let core_type = { manifest_type with ptyp_desc } in
     { td with ptype_manifest = Some core_type }
   | T { kind = Record; declarations = fields } ->

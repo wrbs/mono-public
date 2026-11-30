@@ -12,11 +12,12 @@ type ('a : value_or_null) t = 'a Basement.Portable_atomic.t
 
 let make = Basement.Portable_atomic.make
 
-external get
+external%template get
   : ('a : value_or_null).
-  ('a t[@local_opt]) -> 'a @ contended portable
+  ('a t[@local_opt]) @ r -> 'a @ contended portable r
   @@ portable
   = "%atomic_load"
+[@@mode r = (read_write, read)]
 
 external exchange
   : ('a : value_or_null).
@@ -26,7 +27,7 @@ external exchange
 
 external set
   : ('a : value_or_null).
-  ('a t[@local_opt]) -> 'a @ contended portable -> unit
+  ('a t[@local_opt]) @ write -> 'a @ contended portable -> unit
   @@ portable
   = "%atomic_set"
 
@@ -72,8 +73,8 @@ external fetch_and_add
 
 external add : (int t[@local_opt]) -> int -> unit @@ portable = "%atomic_add"
 external sub : (int t[@local_opt]) -> int -> unit @@ portable = "%atomic_sub"
-external logand : (int t[@local_opt]) -> int -> unit @@ portable = "%atomic_land"
-external logor : (int t[@local_opt]) -> int -> unit @@ portable = "%atomic_lor"
+external logand : (int t[@local_opt]) @ write -> int -> unit @@ portable = "%atomic_land"
+external logor : (int t[@local_opt]) @ write -> int -> unit @@ portable = "%atomic_lor"
 external logxor : (int t[@local_opt]) -> int -> unit @@ portable = "%atomic_lxor"
 
 let incr r = add r 1
@@ -120,15 +121,16 @@ end
 module Loc = struct
   type ('a : value_or_null mod contended portable) t = 'a Stdlib.Atomic.Loc.t
 
-  external get
+  external%template get
     : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> 'a @ contended
+    ('a t[@local_opt]) @ contended r -> 'a @ contended r
     @@ portable
     = "%atomic_load_loc"
+  [@@mode r = (read_write, read)]
 
   external set
     : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> 'a @ contended -> unit
+    ('a t[@local_opt]) @ contended write -> 'a @ contended -> unit
     @@ portable
     = "%atomic_set_loc"
 
@@ -156,21 +158,19 @@ module Loc = struct
     @@ portable
     = "%atomic_compare_exchange_loc"
 
-  let get_and_update t ~pure_f =
-    let rec aux backoff =
+  let[@inline] get_and_update t ~pure_f =
+    let[@inline] rec aux backoff =
       let old = get t in
       let new_ = pure_f old in
       match compare_and_set t ~if_phys_equal_to:old ~replace_with:new_ with
       | Set_here -> old
       | Compare_failed -> aux (Backoff.once backoff)
-        [@@inline]
     in
     aux Backoff.default [@nontail]
-  [@@inline]
   ;;
 
-  let update t ~pure_f = Basement.Stdlib_shim.ignore_contended (get_and_update t ~pure_f)
-  [@@inline]
+  let[@inline] update t ~pure_f =
+    Basement.Stdlib_shim.ignore_contended (get_and_update t ~pure_f)
   ;;
 
   external fetch_and_add
@@ -195,14 +195,14 @@ module Loc = struct
     = "%atomic_sub_loc"
 
   external logand
-    :  (int t[@local_opt]) @ contended
+    :  (int t[@local_opt]) @ contended write
     -> int
     -> unit
     @@ portable
     = "%atomic_land_loc"
 
   external logor
-    :  (int t[@local_opt]) @ contended
+    :  (int t[@local_opt]) @ contended write
     -> int
     -> unit
     @@ portable
@@ -218,20 +218,61 @@ module Loc = struct
   let incr r = add r 1
   let decr r = sub r 1
   let sexp_of_t sexp_of_a t = sexp_of_a (get t)
+
+  module List = struct
+    type nonrec ('a : value_or_null mod contended portable) t = 'a list t
+
+    let push (type a : value_or_null mod contended portable) (t : a t) (x : a) =
+      update t ~pure_f:(fun xs -> x :: xs)
+    ;;
+
+    let pop (type a : value mod contended portable) (t : a t) =
+      match
+        get_and_update t ~pure_f:(function
+          | [] -> []
+          | _ :: xs -> xs)
+      with
+      | [] -> Null
+      | x :: _ -> This x
+    ;;
+
+    let pop_opt (type a : value_or_null mod contended portable) (t : a t) =
+      match
+        get_and_update t ~pure_f:(function
+          | [] -> []
+          | _ :: xs -> xs)
+      with
+      | [] -> None
+      | x :: _ -> Some x
+    ;;
+
+    let pop_exn (type a : value_or_null mod contended portable) (t : a t) =
+      match
+        get_and_update t ~pure_f:(function
+          | [] -> []
+          | _ :: xs -> xs)
+      with
+      | [] -> failwith "[Atomic.Loc.List.pop_exn]: Empty list"
+      | x :: _ -> x
+    ;;
+  end
 end
 
 let contents (t : _ t) = [%atomic.loc t.contended.Stdlib.Atomic.contents]
 
 module Expert = struct
+  [%%template
+  [@@@mode.default r = (read_write, read)]
+
   (* This is subject to CSE. *)
   external fenceless_get_cse
     : ('a : value_or_null).
-    ('a t[@local_opt]) -> 'a @ contended portable
+    ('a t[@local_opt]) @ r -> 'a @ contended portable r
     @@ portable
     = "%field0"
 
   let[@inline] fenceless_get t =
     (* We use [Sys.opaque_identity] to prevent CSE. *)
-    fenceless_get_cse (Sys.opaque_identity t)
-  ;;
+    (fenceless_get_cse [@mode r]) ((Sys.opaque_identity [@mode r]) t)
+  ;;]
 end

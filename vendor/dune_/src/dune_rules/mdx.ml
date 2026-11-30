@@ -24,8 +24,10 @@ module Files = struct
   let deps_file build_path = Path.Build.extend_basename ~suffix:".mdx.deps" build_path
 
   let from_source_file ~mdx_dir src =
-    let basename = Path.Build.basename src in
-    let dot_mdx_path = Path.Build.relative mdx_dir basename in
+    let dot_mdx_path =
+      let basename = Path.Build.basename src in
+      Path.Build.relative mdx_dir basename
+    in
     let deps = deps_file dot_mdx_path in
     let corrected = corrected_file dot_mdx_path in
     { src; deps; corrected }
@@ -36,7 +38,7 @@ module Files = struct
     let open Action_builder.O in
     let+ () = Action_builder.path src
     and+ () = Action_builder.path (Path.build corrected) in
-    Action.Full.make (Promote.Diff_action.diff ~optional:false src corrected)
+    Action.Full.make (Action.diff ~optional:false src corrected)
   ;;
 end
 
@@ -61,8 +63,10 @@ module Deps = struct
 
   let read (files : Files.t) =
     let open Action_builder.O in
-    let path = Path.build files.deps in
-    let+ content = Action_builder.contents path in
+    let+ content =
+      let path = Path.build files.deps in
+      Action_builder.contents path
+    in
     match parse content with
     | Ok deps -> deps
     | Error msg ->
@@ -92,16 +96,16 @@ module Deps = struct
   ;;
 
   let to_path ~version ~dir str =
-    if not (Filename.is_relative str)
-    then Error (`Absolute str)
-    else (
+    match Filename.is_relative str with
+    | false -> Error (`Absolute str)
+    | true ->
       let path = Path.relative_to_source_in_build_or_external ~dir str in
-      match path with
-      | In_build_dir _ ->
-        if version < (0, 3) && path_escapes_dir str
-        then Error (`Escapes_dir str)
-        else Ok path
-      | _ -> Error (`Escapes_workspace str))
+      (match path with
+       | In_build_dir _ ->
+         if version < (0, 3) && path_escapes_dir str
+         then Error (`Escapes_dir str)
+         else Ok path
+       | _ -> Error (`Escapes_workspace str))
   ;;
 
   let add_acc (dirs, files) kind path =
@@ -202,12 +206,13 @@ let syntax =
   let name = "mdx" in
   let desc = "mdx extension to verify code blocks in .md files" in
   Dune_lang.Syntax.create
-    ~name
+    ~name:(Syntax.Name.parse name)
     ~desc
     [ (0, 1), `Since (2, 4)
     ; (0, 2), `Since (3, 0)
     ; (0, 3), `Since (3, 2)
     ; (0, 4), `Since (3, 8)
+    ; (0, 5), `Since (3, 22)
     ]
 ;;
 
@@ -236,7 +241,8 @@ let decode =
        field "files" Predicate_lang.Glob.decode ~default:Predicate_lang.standard
      and+ enabled_if = Enabled_if.decode ~allowed_vars:Any ~since:(Some (2, 9)) ()
      and+ package =
-       Stanza_common.Pkg.field_opt () ~check:(Dune_lang.Syntax.since Stanza.syntax (2, 9))
+       Stanza_pkg.field_opt () ~check:(Dune_lang.Syntax.since Stanza.syntax (2, 9))
+       >>| Option.map ~f:snd
      and+ packages =
        field
          ~default:[]
@@ -271,13 +277,7 @@ let decode =
 let () =
   let open Dune_lang.Decoder in
   let decode = Dune_lang.Syntax.since Stanza.syntax (2, 4) >>> decode in
-  Dune_project.Extension.register_simple
-    syntax
-    (return
-       [ ( "mdx"
-         , let+ stanza = decode in
-           [ make_stanza stanza ] )
-       ])
+  Dune_project.Extension.register_simple syntax (return [ "mdx", decode_stanza decode ])
 ;;
 
 (** Returns the list of files (in _build) to be passed to mdx for the given
@@ -310,7 +310,7 @@ let gen_rules_for_single_file stanza ~sctx ~dir ~expander ~mdx_prog ~mdx_prog_ge
   let* () = Super_context.add_rule sctx ~loc ~dir (Deps.rule ~dir ~mdx_prog files)
   and* () =
     (* Add the rule for generating the .corrected file using ocaml-mdx test *)
-    let mdx_action ~loc:_ =
+    let mdx_action =
       let open Action_builder.With_targets.O in
       let mdx_input_dependencies =
         let open Action_builder.O in
@@ -379,7 +379,12 @@ let gen_rules_for_single_file stanza ~sctx ~dir ~expander ~mdx_prog ~mdx_prog_ge
           |> List.map ~f:(fun (loc, pkg) ->
             Dep_conf.Package (Package.Name.to_string pkg |> String_with_vars.make_text loc))
         in
-        Dep_conf_eval.unnamed ~expander (mdx_package_deps @ mdx_generic_deps)
+        Dep_conf_eval.unnamed
+          (if version < (0, 5)
+           then Sandbox_config.no_special_requirements
+           else Sandbox_config.needs_sandboxing)
+          ~expander
+          (mdx_package_deps @ mdx_generic_deps)
       in
       let+ action =
         Action_builder.with_no_targets deps
@@ -398,7 +403,7 @@ let gen_rules_for_single_file stanza ~sctx ~dir ~expander ~mdx_prog ~mdx_prog_ge
       in
       Action.Full.add_locks locks action |> Action.Full.add_sandbox sandbox
     in
-    Super_context.add_rule sctx ~loc ~dir (mdx_action ~loc)
+    Super_context.add_rule sctx ~loc ~dir mdx_action
   in
   (* Attach the diff action to the @runtest for the src and corrected files *)
   Files.diff_action files
@@ -406,6 +411,7 @@ let gen_rules_for_single_file stanza ~sctx ~dir ~expander ~mdx_prog ~mdx_prog_ge
 ;;
 
 let name = "mdx_gen"
+let for_ = Compilation_mode.Ocaml
 
 let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
   let loc = t.loc in
@@ -431,7 +437,8 @@ let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
       let open Command.Args in
       S
         (Lib_flags.L.include_paths libs_to_include (Ocaml mode) lib_config
-         |> Path.Set.to_list_map ~f:(fun p -> S [ A "--directory"; Path p ]))
+         |> Lib_flags.L.include_only
+         |> List.map ~f:(fun p -> S [ A "--directory"; Path p ]))
     in
     let open Command.Args in
     let prelude_args = S (List.concat_map t.preludes ~f:(Prelude.to_args ~dir)) in
@@ -450,10 +457,10 @@ let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
   let* () = Super_context.add_rule sctx ~loc ~dir action in
   (* We build the generated executable linking in the libs from the libraries
      field *)
-  let main_module_name = Module_name.of_string name in
+  let main_module_name = Module_name.of_checked_string name in
   let dune_version = Scope.project scope |> Dune_project.dune_version in
-  let lib name = Lib_dep.Direct (loc, Lib_name.of_string name) in
   let* cctx =
+    let lib name = Lib_dep.Direct (loc, Lib_name.of_string name) in
     let compile_info =
       Lib.DB.resolve_user_written_deps
         (Scope.libs scope)
@@ -461,14 +468,15 @@ let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
         ~allow_overlaps:false
         ~forbidden_libraries:[]
         (lib "mdx.test" :: lib "mdx.top" :: t.libraries)
+        ~allow_unused_libraries:[]
         ~pps:[]
         ~dune_version
     in
-    let requires_compile = Lib.Compile.direct_requires compile_info
-    and requires_link = Lib.Compile.requires_link compile_info in
+    let requires_compile = Lib.Compile.direct_requires compile_info ~for_
+    and requires_link = Lib.Compile.requires_link compile_info ~for_ in
     let obj_dir = Obj_dir.make_exe ~dir ~name in
     let modules =
-      Module.generated ~kind:Impl ~src_dir:dir [ main_module_name ]
+      Module.generated ~kind:Impl ~src_dir:dir ~for_ [ main_module_name ]
       |> Modules.With_vlib.singleton_exe
     in
     let flags = Ocaml_flags.default ~dune_version ~profile:Release in
@@ -484,9 +492,9 @@ let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
       ~js_of_ocaml:(Js_of_ocaml.Mode.Pair.make None)
       ~melange_package_name:None
       ~package:None
-      ()
+      for_
   in
-  let ext = ".bc.exe" in
+  let ext = Filename.Extension.bc_exe in
   let+ (_ : Exe.dep_graphs) =
     Exe.build_and_link
       cctx
@@ -495,7 +503,7 @@ let mdx_prog_gen t ~sctx ~dir ~scope ~mdx_prog =
       ~linkages:[ Exe.Linkage.custom_with_ext ~ext ocaml_toolchain.version ]
       ~promote:None
   in
-  Path.Build.relative dir (name ^ ext)
+  Path.Build.relative dir (name ^ Filename.Extension.to_string ext)
 ;;
 
 (** Generates the rules for a given mdx stanza *)
@@ -520,12 +528,12 @@ let gen_rules t ~sctx ~dir ~scope ~expander =
       files_to_mdx
       ~f:(gen_rules_for_single_file t ~sctx ~dir ~expander ~mdx_prog ~mdx_prog_gen)
   in
-  let* only_packages = Dune_load.mask () in
-  let do_it =
-    match only_packages, t.package with
-    | None, _ | Some _, None -> true
-    | Some only, Some stanza_package ->
-      Package.Name.Map.mem only (Package.name stanza_package)
+  let* do_it =
+    match t.package with
+    | None -> Memo.return true
+    | Some package ->
+      let+ mask = Dune_load.mask () in
+      Only_packages.mem_all mask || Only_packages.mem mask (Package.name package)
   in
   Memo.when_ do_it register_rules
 ;;

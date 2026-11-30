@@ -3,4 +3,4 @@
  (public_name bonsai_concrete.metrics_quantile_calc)
  (libraries core prometheus_instrumentation_collector_histogram_buckets)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

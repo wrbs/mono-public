@@ -6,13 +6,13 @@ open! Core
     are no name conflicts. *)
 module Xml = Simple_xml
 
-module Of_xml : sig
+module%template [@mode m = (local, global)] Of_xml : sig
   module Namespace : sig
     type t =
       | Do_not_care
       | Assert_no_namespace
       | Assert_equals of string
-    [@@deriving sexp_of, compare]
+    [@@deriving sexp_of, (compare [@mode.explicit m])]
 
     val namespace_matches : t -> string -> bool
   end

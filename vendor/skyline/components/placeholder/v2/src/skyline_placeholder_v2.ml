@@ -43,7 +43,7 @@ end
 let view
   ?test_selector
   ?(attrs = [])
-  ?(size = `Md)
+  ?(size = `Sm)
   ?(color = `Default)
   ?icon
   ~title
@@ -66,27 +66,33 @@ let view
     | [] -> None
     | actions ->
       Some
-        {%html|<div *{Classes.[items_center; flex; flex_col; gap 2.]}>*{actions}</div>|}
+        {%html|<div *{Classes.[ items_center; flex; flex_col; gap 2. ]}>*{actions}</div>|}
   in
   {%html|
     <div
-      *{Classes.[flex; flex_col; items_center; justify_center]}
+      *{Classes.[ flex; flex_col; items_center; justify_center ]}
       *{Style.container_gap_and_padding size}
       %{Test_selector.attr_of_opt test_selector}
       %{Classes.data_skyline_component "placeholder"}
       *{attrs}
     >
       ?{icon_node}
-      <div *{Classes.[flex; flex_col; items_center; w_full]} style="text-align: center">
+      <div
+        *{Classes.[ flex; flex_col; items_center; w_full ]}
+        css="text-align: center"
+      >
         <Skyline_text_v2.view
           ~color:%{color :> Skyline_text_v2.Color.t}
           ~size:%{Style.title_text_size size}
           %{Classes.font_bold}
-          >#{title}</>
+        >
+          #{title}
+        </>
         <Skyline_text_v2.view
           ~size:%{size :> Skyline_text_v2.Size.t}
           ~color:%{`Secondary}
-          >%{message}
+        >
+          %{message}
         </>
       </div>
       ?{actions_node}

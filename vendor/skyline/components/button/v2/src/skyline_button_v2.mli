@@ -93,7 +93,7 @@ end
 
     - [test_selector] Optional test selector for unit tests
     - [attrs] Additional Vdom attributes to apply to the button
-    - [size] Button size, defaults to [`Md]. Options: [`Xs], [`Sm], [`Md], [`Lg]
+    - [?size] Button size, defaults to [`Sm]. Options: [`Xs], [`Sm], [`Md], [`Lg]
     - [slim] Whether to reduce horizontal padding for a narrower button (default false).
       When [false], min-width is set to the height which may cause a square appearance.
       When [true], the padding is reduced and the min-width restriction is lifted for a
@@ -103,6 +103,8 @@ end
     - [disabled] Whether the button is disabled, defaults to [false]
     - [loading] Whether the button shows a loading indicator, defaults to [No]. When in a
       loading state the button is also disabled. See [Loading] for more details.
+    - [loading_message] Content shown next to the spinner while loading, in place of the
+      default "Loading" text. Has no effect when the button is not loading.
     - [intent] Color intent for semantic meaning, defaults to [`Secondary]
     - [tooltip] Text to show on hover
     - [tooltip_position] Position of the tooltip relative to the button
@@ -114,7 +116,9 @@ end
       [type_attr] and [Vdom.Attr.type_] are provided explicitly, [attrs] takes precedence
       and [Vdom.Attr] emits a duplicate-attribute warning.
     - [on_click] Action to perform when clicked. When passed {!Effect.open_url}, the
-      button renders as an HTML [<a/>] tag
+      button renders as an HTML [<a/>] tag. Note that since you don't have access to the
+      [event] object, there is no non-deprecated way to [preventDefault] on the click;
+      you'll need to attach a [Vdom.Attr.on_click] handler explicitly to do that.
 
     {b Example:}
     {[
@@ -135,6 +139,7 @@ val view
   -> ?rounded:bool
   -> ?disabled:bool
   -> ?loading:Loading.t
+  -> ?loading_message:Vdom.Node.t
   -> ?intent:Skyline_intent.t
   -> ?tooltip:string
   -> ?tooltip_position:Skyline_tooltip_v2.Position.t
@@ -144,7 +149,7 @@ val view
   -> on_click:unit Effect.t
   -> Vdom.Node.t
 
-(** Copy creates buttons used for copying text. *)
+(** Copy creates buttons used for copying text, built on [Bonsai_web_clipboard]. *)
 module Copy : sig
   module State : sig
     type t
@@ -157,7 +162,7 @@ module Copy : sig
 
       - [test_selector] Optional test selector for unit tests
       - [attrs] Additional Vdom attributes to apply to the button
-      - [size] Button size, defaults to [`Md]. Options: [`Xs], [`Sm], [`Md], [`Lg]
+      - [?size] Button size, defaults to [`Sm]. Options: [`Xs], [`Sm], [`Md], [`Lg]
       - [slim] Whether to reduce horizontal padding for a narrower button (default false).
         When [false], min-width is set to the height which may cause a square appearance.
         When [true], the padding is reduced and the min-width restriction is lifted for a
@@ -167,9 +172,13 @@ module Copy : sig
       - [disabled] Whether the button is disabled, defaults to [false]
       - [loading] Whether the button shows a loading indicator, defaults to [false]. When
         [true], the button is also disabled.
+      - [loading_message] Content shown next to the spinner while loading, in place of the
+        default "Loading" text. Has no effect when the button is not loading.
       - [intent] Color intent for semantic meaning, defaults to [`Secondary]
       - [on_copied_tooltip] Tooltip to show when the copy has completed.
-      - [on_copied_tooltip_position] Position of the tooltip relative to the button
+      - [tooltip] Tooltip text to display when hovering over the button. Replaced by
+        [on_copied_tooltip] while the copy confirmation is shown.
+      - [tooltip_position] Position of the tooltip relative to the button
       - [type_attr] HTML [type] attribute for the underlying [<button/>] element. Use
         [Submit] for form-submit buttons and [Button] for non-submit buttons. Defaults to
         [Button]. If [attrs] contains [Vdom.Attr.type_], the default is not applied. If
@@ -185,9 +194,11 @@ module Copy : sig
     -> ?rounded:bool
     -> ?disabled:bool
     -> ?loading:bool
+    -> ?loading_message:Vdom.Node.t
     -> ?intent:Skyline_intent.t
+    -> ?tooltip:string
     -> ?on_copied_tooltip:string
-    -> ?on_copied_tooltip_position:Skyline_tooltip_v2.Position.t
+    -> ?tooltip_position:Skyline_tooltip_v2.Position.t
     -> ?type_attr:Type_attr.t
     -> Vdom.Node.t list
     -> state:State.t
@@ -212,7 +223,7 @@ end
     {b Example: Split button pattern}
     {[
       {%html|
-        <div %{Skyline_button_v2.group_style} style="display: inline-flex">
+        <div %{Skyline_button_v2.group_style} css="display: inline-flex">
           <Skyline_button_v2.view ~on_click:%{primary_action}>
             Save
           </>

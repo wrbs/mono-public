@@ -53,7 +53,11 @@ module type Insertion_ordered_map = sig @@ portable
       However, any operation that iterates through keys (e.g. {!val:fold},
       {!val:iter_keys}) will iterate in insertion order with O(N) complexity. *)
 
-  type ('key, 'a, 'cmp) t
+  type ('key
+       , 'a
+       , 'cmp)
+       t :
+       value mod contended portable with 'key with 'a with ('key, 'cmp) Comparator.t
 
   (** {1 Creators} *)
 
@@ -85,65 +89,65 @@ module type Insertion_ordered_map = sig @@ portable
   val update
     :  ('key, 'a, 'cmp) t
     -> 'key
-    -> f:local_ ('a option -> 'a)
+    -> f:('a option -> 'a) @ local
     -> ('key, 'a, 'cmp) t
 
   (** [change] applied to an existing [key] does not change its insertion order. *)
   val change
     :  ('key, 'a, 'cmp) t
     -> 'key
-    -> f:local_ ('a option -> 'a option)
+    -> f:('a option -> 'a option) @ local
     -> ('key, 'a, 'cmp) t
 
   val find : ('key, 'a, _) t -> 'key -> 'a option
   val find_exn : ('key, 'a, _) t -> 'key -> 'a
   val remove : ('key, 'a, 'cmp) t -> 'key -> ('key, 'a, 'cmp) t
   val mem : ('key, _, _) t -> 'key -> bool
-  val exists : (_, 'a, _) t -> f:local_ ('a -> bool) -> bool
-  val existsi : ('key, 'a, _) t -> f:local_ (key:'key -> data:'a -> bool) -> bool
+  val exists : (_, 'a, _) t -> f:('a -> bool) @ local -> bool
+  val existsi : ('key, 'a, _) t -> f:(key:'key -> data:'a -> bool) @ local -> bool
 
   (** Similar to [set] and [update], {!val:map}, {!val:filter} and {!val:filter_map} do
       not change keys' insertion order. *)
 
-  val map : ('key, 'a, 'cmp) t -> f:local_ ('a -> 'b) -> ('key, 'b, 'cmp) t
-  val filter : ('key, 'a, 'cmp) t -> f:local_ ('a -> bool) -> ('key, 'a, 'cmp) t
+  val map : ('key, 'a, 'cmp) t -> f:('a -> 'b) @ local -> ('key, 'b, 'cmp) t
+  val filter : ('key, 'a, 'cmp) t -> f:('a -> bool) @ local -> ('key, 'a, 'cmp) t
 
   val filteri
     :  ('key, 'a, 'cmp) t
-    -> f:local_ (key:'key -> data:'a -> bool)
+    -> f:(key:'key -> data:'a -> bool) @ local
     -> ('key, 'a, 'cmp) t
 
-  val filter_map : ('key, 'a, 'cmp) t -> f:local_ ('a -> 'b option) -> ('key, 'b, 'cmp) t
+  val filter_map : ('key, 'a, 'cmp) t -> f:('a -> 'b option) @ local -> ('key, 'b, 'cmp) t
 
   (** {1 Insertion-ordered accessors} *)
 
-  val iter_keys : ('key, _, _) t -> f:local_ ('key -> unit) -> unit
-  val iter : (_, 'a, _) t -> f:local_ ('a -> unit) -> unit
-  val iteri : ('key, 'a, _) t -> f:local_ (key:'key -> data:'a -> unit) -> unit
+  val iter_keys : ('key, _, _) t -> f:('key -> unit) @ local -> unit
+  val iter : (_, 'a, _) t -> f:('a -> unit) @ local -> unit
+  val iteri : ('key, 'a, _) t -> f:(key:'key -> data:'a -> unit) @ local -> unit
 
   val iteri_until
     :  ('key, 'a, _) t
-    -> f:local_ (key:'key -> data:'a -> Map.Continue_or_stop.t)
+    -> f:(key:'key -> data:'a -> Map.Continue_or_stop.t) @ local
     -> Map.Finished_or_unfinished.t
 
   val fold
     :  ('key, 'a, _) t
     -> init:'b
-    -> f:local_ (key:'key -> data:'a -> 'b -> 'b)
+    -> f:(key:'key -> data:'a -> 'b -> 'b) @ local
     -> 'b
 
   val fold_until
     :  ('key, 'a, _) t
     -> init:'b
-    -> f:local_ (key:'key -> data:'a -> 'b -> ('b, 'final) Container.Continue_or_stop.t)
-    -> finish:local_ ('b -> 'final)
+    -> f:(key:'key -> data:'a -> 'b -> ('b, 'final) Container.Continue_or_stop.t) @ local
+    -> finish:('b -> 'final) @ local
     -> 'final
 
   (** [fold_right] folds over keys and data in the map in reverse insertion order. *)
   val fold_right
     :  ('key, 'a, _) t
     -> init:'b
-    -> f:local_ (key:'key -> data:'a -> 'b -> 'b)
+    -> f:(key:'key -> data:'a -> 'b -> 'b) @ local
     -> 'b
 
   val keys : ('key, _, _) t -> 'key list
@@ -188,14 +192,17 @@ module type Insertion_ordered_map = sig @@ portable
     S_binable with type ('key, 'a, 'cmp) insertion_ordered_map := ('key, 'a, 'cmp) t
 
   module%template.portable
-    [@modality p] [@mode m = (local, global)] Make_plain (Key : sig
+    [@modality p] [@mode m = (local, global)]
+    (Make_plain
+    @@ nonportable) (Key : sig
       type t [@@deriving (compare [@mode.explicit m]), sexp_of]
 
       include Comparator.S [@modality p] with type t := t
     end) : S_plain with module Key := Key
 
   module%template.portable
-    [@modality p] Provide_of_sexp (Key : sig
+    [@modality p]
+    Provide_of_sexp (Key : sig
       type t [@@deriving of_sexp]
 
       include Comparator.S [@modality p] with type t := t
@@ -205,14 +212,17 @@ module type Insertion_ordered_map = sig @@ portable
     with type 'a t := (Key.t, 'a, Key.comparator_witness) t
 
   module%template.portable
-    [@modality p] [@mode m = (local, global)] Make (Key : sig
+    [@modality p] [@mode m = (local, global)]
+    (Make
+    @@ nonportable) (Key : sig
       type t [@@deriving (compare [@mode.explicit m]), sexp]
 
       include Comparator.S [@modality p] with type t := t
     end) : S with module Key := Key
 
   module%template.portable
-    [@modality p] Provide_bin_io
+    [@modality p]
+    Provide_bin_io
       (Key : Stable
     [@modality p]) : sig
       type _ t [@@deriving bin_io]
@@ -220,7 +230,9 @@ module type Insertion_ordered_map = sig @@ portable
     with type 'a t := (Key.t, 'a, Key.comparator_witness) t
 
   module%template.portable
-    [@modality p] [@mode m = (local, global)] Make_binable (Key : sig
+    [@modality p] [@mode m = (local, global)]
+    (Make_binable
+    @@ nonportable) (Key : sig
       type t [@@deriving bin_io, (compare [@mode.explicit m]), sexp]
 
       include Comparator.S [@modality p] with type t := t

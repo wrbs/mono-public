@@ -196,7 +196,8 @@ end
 type 'a t = 'a Item.t list [@@deriving sexp_of]
 
 let disable_browser_context_menu_within =
-  Vdom.Attr.on_contextmenu (const (Effect.Prevent_default [@alert "-deprecated"]))
+  Vdom.Attr.on_contextmenu_js_of_ocaml
+    (const (Effect.Prevent_default [@alert "-deprecated"]))
 ;;
 
 let child_menu_container ~submenu_id contents =
@@ -233,7 +234,7 @@ let single_menu_item
     then
       [ Vdom.Node.span
           ~attrs:[ Vdom.Attr.style Style.menu_item_submenu_arrow ]
-          [ Skyline_icon_v1.component Chevron_right ]
+          [ Codicons.svg Chevron_right ]
       ]
     else if not (String.is_empty detail)
     then
@@ -247,16 +248,18 @@ let single_menu_item
     ~attrs:
       (Vdom.Attr.style style
        :: (if not disabled
-           then Vdom.Attr.on_mouseenter (const on_mouseenter)
+           then Vdom.Attr.on_mouseenter_js_of_ocaml (const on_mouseenter)
            else Vdom.Attr.empty)
-       :: (if not disabled then Vdom.Attr.on_click (const on_click) else Vdom.Attr.empty)
+       :: (if not disabled
+           then Vdom.Attr.on_click_js_of_ocaml (const on_click)
+           else Vdom.Attr.empty)
        :: Vdom.Attr.tabindex (-1)
        :: (if disabled then Vdom.Attr.disabled else Vdom.Attr.empty)
        :: (if not (String.is_empty detail)
            then Vdom.Attr.title detail
            else Vdom.Attr.empty)
        :: attrs)
-    (Skyline_icon_v1.component icon
+    (Codicons.svg icon
      :: Skyline_text_v1.span ~attrs:[ Vdom.Attr.style Style.menu_item_title ] title
      :: right_hand_side)
 ;;
@@ -412,7 +415,9 @@ let contents ~close items graph =
   and state
   and items in
   let on_keydown =
-    Vdom.Attr.Global_listeners.keydown ~phase:Capture ~f:(on_keydown ~close ~state)
+    Vdom.Attr.Global_listeners.keydown_js_of_ocaml
+      ~phase:Capture
+      ~f:(on_keydown ~close ~state)
   in
   Vdom.Node.div
     ~attrs:[ Vdom.Attr.style Style.menu; disable_browser_context_menu_within; on_keydown ]
@@ -429,6 +434,7 @@ let component' ~position ~alignment items graph =
   let position =
     match%arr position with
     | Skyline_popover_v1.Position.Auto -> Bonsai_web_themed_toplayer.Position.Auto
+    | Auto_vertical -> Auto_vertical
     | Top -> Top
     | Bottom -> Bottom
     | Left -> Left
@@ -526,7 +532,7 @@ let component
     [ (* Suppress native context menu *)
       (if on_contextmenu
        then
-         Vdom.Attr.on_contextmenu (fun e ->
+         Vdom.Attr.on_contextmenu_js_of_ocaml (fun e ->
            Js_of_ocaml.Dom.preventDefault e;
            Effect.Ignore)
        else Vdom.Attr.empty)
@@ -536,10 +542,10 @@ let component
          occur on the same element (providing built-in cancel-by-dragging-away). *)
       (if on_contextmenu
        then
-         Vdom.Attr.on_auxclick (fun e ->
+         Vdom.Attr.on_auxclick_js_of_ocaml (fun e ->
            if e##.button = 2 then show_at e else Effect.Ignore)
        else Vdom.Attr.empty)
-    ; (if on_click then Vdom.Attr.on_click show_at else Vdom.Attr.empty)
+    ; (if on_click then Vdom.Attr.on_click_js_of_ocaml show_at else Vdom.Attr.empty)
     ; anchor
     ]
 ;;

@@ -5,6 +5,7 @@ module Options = Skyline_menu_v2_options
 module Position = struct
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -62,7 +63,7 @@ let position_if_pointer_type_present event =
 ;;
 
 let controller
-  ?(size : Skyline_size.t Bonsai.t option)
+  ?(size = Bonsai.return `Sm)
   ?(position = Bonsai.return Position.Auto)
   ?(alignment = Bonsai.return Alignment.Start)
   ?state
@@ -94,7 +95,7 @@ let controller
         ~overflow_auto_wrapper:(return false)
         ~content:(fun graph ->
           Options.Expert.component
-            ?size
+            ~size
             ~focus_on_activate:(return true)
             items
             ~close
@@ -148,7 +149,8 @@ let menu_effect_of_event menu ~options ~event ~open_at =
 ;;
 
 let on_click ?(open_at = Open_at.Cursor) menu ~options =
-  Attr.on_click (fun event -> menu_effect_of_event menu ~options ~event ~open_at)
+  Attr.on_click_js_of_ocaml (fun event ->
+    menu_effect_of_event menu ~options ~event ~open_at)
 ;;
 
 let on_contextmenu ?(open_at = Open_at.Cursor) menu ~options =
@@ -158,13 +160,13 @@ let on_contextmenu ?(open_at = Open_at.Cursor) menu ~options =
          Windows. On Linux, contextmenu fires on mousedown, while on Windows it fires on
          mouseup. `auxclick` fires on mouseup consistently across platforms.
       *)
-      Attr.on_contextmenu (fun event ->
+      Attr.on_contextmenu_js_of_ocaml (fun event ->
         if not (is_ctrl_held event)
         then
           (* Suppress native context menu. We'll show it on auxclick *)
           Js_of_ocaml.Dom.preventDefault event;
         Effect.Ignore)
-    ; Attr.on_auxclick (fun event ->
+    ; Attr.on_auxclick_js_of_ocaml (fun event ->
         let is_ctrl_held = is_ctrl_held event in
         let only_right_click = event##.button = 2 in
         match is_ctrl_held, only_right_click with

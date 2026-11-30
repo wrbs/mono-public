@@ -2,5 +2,5 @@
  (name fastdom_tests)
  (public_name fastdom.tests)
  (preprocess
-  (pps ppx_jane))
+  (pps ppx_jane -compare-require-explicit-locality))
  (libraries core fastdom))

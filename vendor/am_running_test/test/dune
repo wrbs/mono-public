@@ -1,0 +1,6 @@
+(library
+ (name am_running_test_test)
+ (libraries am_running_test async core expect_test_helpers_async
+   expect_test_helpers_core unix)
+ (preprocess
+  (pps ppx_jane)))

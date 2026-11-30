@@ -1,8 +1,8 @@
 diff --git a/src/fixed_list.ml b/src/fixed_list.ml
-index 4ce9791..df9717c 100644
+index 3848308..886a8a5 100644
 --- a/src/fixed_list.ml
 +++ b/src/fixed_list.ml
-@@ -80,23 +80,26 @@ let rec last : type n. (_, n succ) t -> _ = function
+@@ -84,7 +84,7 @@ let rec last : type n. (_, n succ) t -> _ = function
    | _ :: (_ :: _ as tl) -> last tl
  ;;
  
@@ -11,7 +11,8 @@ index 4ce9791..df9717c 100644
    fun t ~f ->
    match t with
    | [] -> []
-   | hd :: tl -> f hd :: map tl ~f
+@@ -92,17 +92,19 @@ let[@tail_mod_cons] rec map : type n. (_, n) t -> f:_ -> (_, n) t =
+ [@@untested]
  ;;
  
 -let mapi : type n. (_, n) t -> f:(int -> _ -> _) -> (_, n) t =
@@ -22,6 +23,7 @@ index 4ce9791..df9717c 100644
 -    | hd :: tl -> f i hd :: loop (i + 1) tl
 -  in
 -  loop 0 t
+-[@@untested]
 +(* [f] is passed along rather than captured so that the loop stays a global
 +   closure and [@tail_mod_cons] applies. *)
 +let[@tail_mod_cons] rec mapi_loop
@@ -33,7 +35,7 @@ index 4ce9791..df9717c 100644
 +  | hd :: tl -> f i hd :: mapi_loop (i + 1) tl ~f
  ;;
  
-+let mapi t ~f = mapi_loop 0 t ~f
++let mapi t ~f = mapi_loop 0 t ~f [@@untested]
 +
  module Indexed_fold (M : sig
      type item

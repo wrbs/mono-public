@@ -139,8 +139,7 @@ let rec to_unstring : t -> Parse.t Unstring.t =
   | Choice ts -> Unstring.choice (List.map ts ~f:to_unstring)
   | Map_hlist ts ->
     let module Acc = struct
-      type t =
-        | T : 'shape Unstring.Hlist.t * ('shape Heterogeneous_list.t -> Parse.t list) -> t
+      type t = T : 'shape Unstring.Hlist.t * ('shape Hlist.t -> Parse.t list) -> t
     end
     in
     let rec loop : t list -> Acc.t = function

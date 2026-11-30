@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 (** Uses [Roundtrippable_command_param.create_required] to assemble *)
@@ -29,7 +29,6 @@ module List_param : sig
     type t =
       | Listed (** Uses [Roundtrippable_command_param.create_listed] *)
       | Comma_separated (** Uses a comma-separated optional param. *)
-    [@@deriving to_string, of_string]
   end
 
   type t =
@@ -79,7 +78,7 @@ module Existing_param : sig
   val of_expr
     :  type_lid:longident loc lazy_t
     -> with_defaults:bool
-    -> expression Or_default.t
+    -> expression Or_default_type.t
     -> t
 
   val to_rcp : t -> expression

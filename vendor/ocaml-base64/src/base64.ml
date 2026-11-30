@@ -19,7 +19,7 @@
  *
  *)
 
-type alphabet = { emap : int array; dmap : int array }
+type alphabet : immutable_data = { emap : int iarray; dmap : int iarray }
 
 type sub = string * int * int
 
@@ -32,13 +32,13 @@ let unsafe_get_uint8 t off = Char.code (String.unsafe_get t off)
 
 let unsafe_set_uint8 t off v = Bytes.unsafe_set t off (Char.chr v)
 
-external unsafe_set_uint16 : bytes -> int -> int -> unit = "%caml_bytes_set16u"
+external unsafe_set_uint16 : bytes -> int -> int -> unit @@ portable = "%caml_bytes_set16u"
   [@@noalloc]
 
-external unsafe_get_uint16 : string -> int -> int = "%caml_string_get16u"
+external unsafe_get_uint16 : string -> int -> int @@ portable = "%caml_string_get16u"
   [@@noalloc]
 
-external swap16 : int -> int = "%bswap16" [@@noalloc]
+external swap16 : int -> int @@ portable = "%bswap16" [@@noalloc]
 
 let none = -1
 
@@ -54,12 +54,12 @@ let make_alphabet alphabet =
     Array.init (String.length alphabet) (fun i -> Char.code alphabet.[i]) in
   let dmap = Array.make 256 none in
   String.iteri (fun idx chr -> dmap.(Char.code chr) <- idx) alphabet ;
-  { emap; dmap }
+  { emap = Iarray.of_array emap; dmap = Iarray.of_array dmap }
 
-let length_alphabet { emap; _ } = Array.length emap
+let length_alphabet { emap; _ } = Iarray.length emap
 
 let alphabet { emap; _ } =
-  String.init (Array.length emap) (fun i -> Char.chr emap.(i))
+  String.init (Iarray.length emap) (fun i -> Char.chr (Iarray.get emap i))
 
 let default_alphabet =
   make_alphabet
@@ -100,7 +100,7 @@ let encode_sub pad { emap; _ } ?(off = 0) ?len input =
     let n' = n // 3 * 4 in
     let res = Bytes.create n' in
 
-    let emap i = Array.unsafe_get emap i in
+    let emap i = Iarray.unsafe_get emap i in
 
     let emit b1 b2 b3 i =
       unsafe_set_be_uint16 res i
@@ -205,7 +205,7 @@ let decode_sub ?(pad = true) { dmap; _ } ?(off = 0) ?len input =
       set_uint8 res (j + 2) (x land 0xff) in
 
     let dmap i =
-      let x = Array.unsafe_get dmap i in
+      let x = Iarray.unsafe_get dmap i in
       if x = none then raise Not_found ;
       x in
 

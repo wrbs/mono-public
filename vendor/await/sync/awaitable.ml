@@ -253,8 +253,8 @@ let rec resume t all_or_first =
         then Drop
         else if (* [awaiters] is keyed by identity of awaitables -- the types match. *)
                 phys_equal
-                  (Obj.Nullable.(repr [@mode contended]) awaiter.comparand)
-                  (Obj.Nullable.(repr [@mode contended]) value)
+                  ((Obj.Nullable.repr [@mode contended]) awaiter.comparand)
+                  ((Obj.Nullable.repr [@mode contended]) value)
         then Keep
         else Return)
     in
@@ -322,22 +322,21 @@ let await_or_cancel w c t ~until_phys_unequal_to:comparand =
 ;;
 
 module Awaiter = struct
-  type t =
-    | T :
-        ('a : value_or_null).
-        { awaitable : 'a awaitable @@ contended global
-        ; awaiter : 'a awaiter @@ global
-        }
-        -> t
+  type ('a : value_or_null) inner =
+    #{ awaitable : 'a awaitable @@ contended global
+     ; awaiter : 'a awaiter @@ global
+     }
+
+  type t = T : ('a : value_or_null). 'a inner -> t [@@unboxed]
 
   let%template create_and_add t trigger ~until_phys_unequal_to:comparand =
     let awaiter = { comparand; trigger } in
     add t.inner awaiter;
-    T { awaitable = t.inner; awaiter } [@exclave_if_local l]
+    T #{ awaitable = t.inner; awaiter } [@exclave_if_local l]
   [@@mode l = (global, local)]
   ;;
 
-  let cancel_and_remove (T { awaitable = t; awaiter }) =
+  let cancel_and_remove (T #{ awaitable = t; awaiter }) =
     Trigger.Source.signal awaiter.trigger;
     remove_signalled t;
     signal { inner = t }

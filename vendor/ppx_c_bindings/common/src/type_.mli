@@ -3,7 +3,7 @@ open! Ppxlib
 open! Import
 
 (** type annotations supported in c_expression.s *)
-type t [@@deriving compare, sexp_of]
+type t [@@deriving compare ~localize, sexp_of]
 
 val to_ocaml_type
   :  loc:Location.t

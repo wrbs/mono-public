@@ -62,10 +62,4 @@ module type True_dual_port_ram = sig
       There is a verilog testbench in [test_hdl] which works with the [xsim_modelling]
       application to test the subtle address collision cases. *)
   val create : Signal.t create
-
-  (** Same as [create] but with clocked signals. Ports a and b may be in different clock
-      domains. *)
-  module Clocked : sig
-    val create : Clocked_signal.t create
-  end
 end

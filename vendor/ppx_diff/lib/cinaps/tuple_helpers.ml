@@ -327,7 +327,7 @@ let tuple_ml size =
        |}]
 ;;
 
-let max_supported = 6, [%here]
-let l = List.range ~start:`inclusive ~stop:`inclusive 2 (fst max_supported)
+let max_supported = Diffable_tuple_size.max_supported
+let l = List.range ~start:`inclusive ~stop:`inclusive 2 max_supported
 let tuples_mli () = List.map l ~f:tuple_mli |> String.concat ~sep:"\n\n"
 let tuples_ml () = List.map l ~f:tuple_ml |> String.concat ~sep:"\n\n"

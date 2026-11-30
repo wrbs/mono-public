@@ -6,3 +6,8 @@
  (libraries async_kernel bonsai_web bonsai_web_components.themed_toplayer
    core virtual_dom.css_gen private_skyline_theme skyline_button_v1
    skyline_flex_v1 skyline_text_v1 skyline_theme_v1))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

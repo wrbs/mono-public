@@ -37,7 +37,7 @@ let main ~dir =
 
 let filename =
   let pid = Core_unix.getpid () in
-  (Lazy.force Filesystem_core.executable_name |> File_path.dirname_exn)
+  (Portable_lazy.force Filesystem_core.executable_name |> File_path.dirname_exn)
   /?/ ~/[%string "ppx-trace-%{pid#Pid}"]
 ;;
 

@@ -79,6 +79,14 @@ end
     the [~rest] flag to [Monitor.try_with] is dealing with. *)
 module On_exception = On_exception
 
+(** Extra information passed to expert implementations about the query. *)
+module Expert_query_info : sig
+  type t = Implementation.Expert.Query_info.t [@@deriving sexp_of]
+
+  (** The raw metadata sent with the query ([Null] if the peer sent none). *)
+  val metadata : t -> Rpc_metadata.V2.t or_null
+end
+
 (** A ['connection_state Implementation.t] is something that knows how to respond to one
     query, given a ['connection_state]. That is, you can create a
     ['connection_state Implementation.t] by providing a function which takes a query *and*
@@ -93,6 +101,7 @@ module Implementation : sig
   val description : _ t -> Description.t
   val digests : _ t -> Rpc_shapes.Just_digests.t
   val shapes : _ t -> Rpc_shapes.t
+  val kind : _ t -> Rpc_kind.t
 
   (** We may want to use an ['a t] implementation (perhaps provided by someone else) in a
       ['b t] context. We can do this as long as we can map our state into the state
@@ -110,7 +119,11 @@ module Implementation : sig
       implementations less efficient if they were previously relying on functions like
       [Rpc.implement'] to avoid extra async work to send responses. This can also allow
       blocking implementations to run in a different order from the order that queries
-      arrive on a connection. *)
+      arrive on a connection.
+
+      Note: lifting an expert streaming implementation with a deferred [f] copies each
+      query payload once since the payload is otherwise only valid during the synchronous
+      portion of the implementation. *)
   val lift_deferred : 'a t -> f:('b -> 'a Deferred.t) -> 'b t
 
   val try_lift_deferred : 'a t -> f:('b -> 'a Or_error.t Deferred.t) -> 'b t
@@ -145,6 +158,9 @@ module Implementations : sig
   module Expert : sig
     (** See [Rpc.Expert.Responder] for how to use this. *)
     module Responder = Implementations.Expert.Responder
+
+    (** See [Rpc.State_rpc.Expert.Streaming_initial_response] for how to use this. *)
+    module Streaming_initial_response = Streaming_initial_response
   end
 
   type 'connection_state on_unknown_rpc =
@@ -213,6 +229,13 @@ module Implementations : sig
     -> _ t
     -> (Description.t * Rpc_shapes.Just_digests.t) list
 
+  val descriptions_and_kinds : _ t -> (Description.t * Rpc_kind.t) list
+
+  val descriptions_kinds_and_shapes
+    :  ?exclude_name:string
+    -> _ t
+    -> (Description.t * Rpc_kind.t * Rpc_shapes.Just_digests.t) list
+
   module Private = Implementations.Private
 end
 
@@ -241,11 +264,11 @@ module Rpc : sig
   val name : (_, _) t -> string
 
   val version : (_, _) t -> int
-  val description : (_, _) t -> Description.t
+  val description : (_, _) t -> Description.t @@ portable
   val query_type_id : ('query, _) t -> 'query Type_equal.Id.t
   val response_type_id : (_, 'response) t -> 'response Type_equal.Id.t
-  val bin_query : ('query, _) t -> 'query Bin_prot.Type_class.t
-  val bin_response : (_, 'response) t -> 'response Bin_prot.Type_class.t
+  val bin_query : ('query, _) t -> 'query Bin_prot.Type_class.t @@ portable
+  val bin_response : (_, 'response) t -> 'response Bin_prot.Type_class.t @@ portable
   val shapes : (_, _) t -> Rpc_shapes.t
 
   (** If the function that implements the RPC raises, the implementer does not see the
@@ -331,7 +354,15 @@ module Rpc : sig
       val write_bigstring : t -> Bigstring.t -> pos:int -> len:int -> unit
 
       val write_bin_prot : t -> 'a Bin_prot.Type_class.writer -> 'a -> unit
+
+      (** Responds with an rpc error resembling an uncaught exn raised by the
+          implementation. *)
       val write_error : t -> Error.t -> unit
+
+      (** Responds with the same kind of rpc error that an [implement_with_auth]
+          implementation returning [Not_authorized] produces, so clients can distinguish
+          authorization failures from other errors. *)
+      val write_authorization_failure : t -> Error.t -> unit
     end
 
     (** [dispatch_bin_prot_with_metadata'] is the same as the non-expert {!dispatch'},
@@ -460,6 +491,21 @@ module Rpc : sig
           -> pos:int
           -> len:int
           -> implementation_result)
+      -> 'connection_state Implementation.t
+
+    module Query_info = Expert_query_info
+
+    val implement_for_tag_and_version_with_query_info
+      :  ?on_exception:On_exception.t
+      -> rpc_tag:string
+      -> version:int
+      -> ('connection_state
+          -> query_info:Query_info.t
+          -> Responder.t
+          -> Bigstring.t
+          -> pos:int
+          -> len:int
+          -> implementation_result Deferred.t)
       -> 'connection_state Implementation.t
   end
 end
@@ -718,6 +764,15 @@ module Pipe_rpc : sig
     val started : _ t -> unit Deferred.t
 
     val close : _ t -> unit
+
+    (** Ends the stream with an error instead of the normal [Eof]. The dispatching side
+        will observe the stream closing with an error, delivered the same way as an
+        exception raised by the implementation. This is a no-op if [t] is already closed.
+
+        This must be called after [started t] is determined otherwise the error is
+        silently dropped and the stream ends with a clean [Eof]. *)
+    val close_with_error : _ t -> Error.t -> unit
+
     val closed : _ t -> unit Deferred.t
     val flushed : _ t -> unit Deferred.t
     val is_closed : _ t -> bool
@@ -741,7 +796,10 @@ module Pipe_rpc : sig
           of the bigstring until either:
           - [schedule_write] returns [`Closed] (indicating the connection is closed or the
             client aborted the rpc)
-          - The returned deferred in the [`Flushed] case becomes determined *)
+          - The returned deferred in the [`Flushed] case becomes determined. This happens
+            once the transport will never read the buffer again: either the bytes were
+            flushed or the underlying writer failed (e.g. the connection died before
+            flushing). *)
       val schedule_write
         :  'a t
         -> buf:Bigstring.t
@@ -1198,6 +1256,103 @@ module State_rpc : sig
       -> metadata:Rpc_metadata.V2.t
       -> ('state * 'update Pipe.Reader.t * Metadata.t, 'error) Result.t Rpc_result.t
            Deferred.t
+
+    (** What an expert streaming rpc implementation writes as the initial response of its
+        stream. See {!Streaming_initial_response} for documentation. *)
+    module Streaming_initial_response = Streaming_initial_response
+
+    module Query_info = Expert_query_info
+
+    (** Implements a streaming rpc without knowledge of its types. The implementation
+        receives the raw bytes of the user's query payload and a [Direct_stream_writer.t]
+        for the stream, and returns what to write as the stream's initial response (see
+        {!Streaming_initial_response}).
+
+        The writer is phantom-typed at [Nothing.t] so that only its raw-bytes interface is
+        usable. As with [implement_direct], updates written before the initial response
+        are queued. Close the writer to end the stream with an [Eof], or with
+        [Direct_stream_writer.close_with_error] to end it with an rpc-level error.
+
+        The query [Bigstring.t] is only valid during the synchronous portion of the
+        implementation (like [One_way.Expert.implement]). Unlike [Rpc.Expert]
+        implementations, the returned [Deferred.t] does not block the connection from
+        reading further messages, so it is fine for it to become determined only when e.g.
+        an upstream server responds.
+
+        If the client aborts the stream, the writer is closed and
+        [Direct_stream_writer.closed] becomes determined. *)
+    val implement_direct_for_tag_and_version
+      :  here:[%call_pos]
+      -> ?on_exception:On_exception.t
+      -> rpc_tag:string
+      -> version:int
+      -> ('connection_state
+          -> query_info:Query_info.t
+          -> Nothing.t Pipe_rpc.Direct_stream_writer.t
+          -> Bigstring.t @ local
+          -> pos:int
+          -> len:int
+          -> Streaming_initial_response.t Deferred.t)
+      -> 'connection_state Implementation.t
+    [@@alert
+      expert_streaming_rpc
+        "The expert streaming API is experimental and may change incompatibly."]
+
+    (** Dispatches a streaming rpc without knowledge of its types. The [Bigstring.t] must
+        contain the raw bytes of the user's query payload and it is serialized into the
+        connection's buffer before this function returns, so it may be reused afterwards.
+
+        [on_initial] is called exactly once with the classification and raw bytes of the
+        initial-response payload, unless the query fails with an rpc-level error first.
+        The bytes are the whole [Stream_initial_message] payload including the
+        [Ok]/[Error] wrapping since the classification is obtained by only peeking at the
+        wrapping. In both cases, the buffer is only valid until [on_initial] returns.
+        - With [Initial_ok], zero or more calls to [f] follow, then [closed]
+        - With [Initial_error], the stream is over and neither [f] nor [closed] is called.
+
+        The result is determined once the initial response (or an rpc-level error) has
+        been received. Returns:
+        - [Ok (Ok id)] for a streaming [Initial_ok] start (use [id] with
+          {!abort_for_tag_and_version})
+        - [Ok (Error ())] for a user-level [Initial_error] initial response.
+
+        Note: raising in [on_initial] or [closed] closes the whole connection. Raising in
+        [f] only closes the stream, though if the server sends further updates afterwards,
+        the connection is closed too. *)
+    val dispatch_iter_for_tag_and_version
+      :  Connection.t
+      -> rpc_tag:string
+      -> version:int
+      -> metadata:Rpc_metadata.V2.t
+      -> Bigstring.t
+      -> pos:int
+      -> len:int
+      -> on_initial:
+           (Streaming_initial_response.Kind.t
+            -> Bigstring.t
+            -> pos:int
+            -> len:int
+            -> unit)
+      -> f:(Bigstring.t -> pos:int -> len:int -> Pipe_response.t)
+      -> closed:([ `By_remote_side | `Error of Error.t ] -> unit)
+      -> (Id.t, unit) Result.t Or_error.t Deferred.t
+    [@@alert
+      expert_streaming_rpc
+        "The expert streaming API is experimental and may change incompatibly."]
+
+    (** Aborts streams dispatched with [dispatch_iter_for_tag_and_version]. The stream is
+        not over until the server acks with a terminal response so the [f] passed to
+        [dispatch_iter_for_tag_and_version] may keep getting called with in-flight updates
+        until [closed] runs. Aborting a stream the server already ended is harmless. *)
+    val abort_for_tag_and_version
+      :  Connection.t
+      -> rpc_tag:string
+      -> version:int
+      -> Id.t
+      -> unit
+    [@@alert
+      expert_streaming_rpc
+        "The expert streaming API is experimental and may change incompatibly."]
   end
 
   val abort : (_, _, _, _) t -> Connection.t -> Id.t -> unit
@@ -1248,10 +1403,24 @@ module One_way : sig
   val dispatch_exn : 'msg t -> Connection.t -> 'msg -> unit
 
   module Expert : sig
+    module Query_info = Expert_query_info
+
     val implement
       :  ?on_exception:On_exception.t
       -> _ t
       -> ('connection_state -> Bigstring.t -> pos:int -> len:int -> unit)
+      -> 'connection_state Implementation.t
+
+    val implement_for_tag_and_version
+      :  ?on_exception:On_exception.t
+      -> rpc_tag:string
+      -> version:int
+      -> ('connection_state
+          -> query_info:Query_info.t
+          -> Bigstring.t
+          -> pos:int
+          -> len:int
+          -> unit)
       -> 'connection_state Implementation.t
 
     (** [dispatch_bin_prot_with_metadata'] is the same as the non-expert {!dispatch'},
@@ -1268,8 +1437,9 @@ module One_way : sig
       -> unit Rpc_result.t
 
     val dispatch
-      :  _ t
-      -> Connection.t
+      :  Connection.t
+      -> rpc_tag:string
+      -> version:int
       -> Bigstring.t
       -> pos:int
       -> len:int
@@ -1278,8 +1448,19 @@ module One_way : sig
     (** Like [dispatch], but does not copy data out of the buffer, so it must not change
         until the returned [unit Deferred.t] is determined. *)
     val schedule_dispatch
-      :  _ t
-      -> Connection.t
+      :  Connection.t
+      -> rpc_tag:string
+      -> version:int
+      -> Bigstring.t
+      -> pos:int
+      -> len:int
+      -> [ `Flushed of unit Deferred.t | `Connection_closed ]
+
+    val schedule_dispatch_with_metadata
+      :  Connection.t
+      -> rpc_tag:string
+      -> version:int
+      -> metadata:Rpc_metadata.V2.t option
       -> Bigstring.t
       -> pos:int
       -> len:int

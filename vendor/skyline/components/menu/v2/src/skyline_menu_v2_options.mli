@@ -169,7 +169,7 @@ module Expert : sig
       - [?test_selector] test selector for the options container
       - [?items_test_selectors] keyed test selectors for hierarchical item selection in
         tests
-      - [?size] controls font sizing and spacing for all items (default [`Md])
+      - [?size] controls font sizing and spacing for all items (default [`Sm])
       - [?focus_on_activate] controls whether the options list should be focused on
         activate (default [false])
       - [options] the options [t] to render

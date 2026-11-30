@@ -46,6 +46,8 @@ let normalize_effects (effects : [ `Disabled | `Cps | `Jspi | `Native ] option) 
         [--effects cps] *)
       if List.mem ~eq:String.equal "effects" common.Jsoo_cmdline.Arg.optim.enable
       then `Cps
+      else if List.mem ~eq:String.equal "wasi" common.Jsoo_cmdline.Arg.optim.enable
+      then `Disabled
       else `Jspi
   | Some ((`Disabled | `Cps | `Jspi | `Native) as e) -> e
 
@@ -61,12 +63,12 @@ type t =
   ; sourcemap_root : string option
   ; sourcemap_don't_inline_content : bool
   ; params : (string * string) list
+  ; static_env : (string * string) list
   ; include_dirs : string list
   ; effects : Config.effects_backend
   ; shape_files : string list
   ; build_config : bool
   ; apply_build_config : string option
-  ; toplevel : bool
   ; dynlink : bool
   ; no_cmis : bool
   ; export_file : string option
@@ -93,27 +95,34 @@ let set_param =
   let c = Arg.conv (parser, printer) in
   Arg.(value & opt_all (list c) [] & info [ "set" ] ~docv:"PARAM=VALUE" ~doc)
 
+let set_env =
+  let doc = "Set environment variable statically." in
+  Arg.(
+    value
+    & opt_all (list (pair ~sep:'=' string string)) []
+    & info [ "setenv" ] ~docv:"PARAM=VALUE" ~doc)
+
 let toplevel_section = "OPTIONS (TOPLEVEL)"
 
 let options () =
   let filesystem_section = "OPTIONS (FILESYSTEM)" in
   let runtime_files =
     let doc = "Link JavaScript and WebAssembly files [$(docv)]. " in
-    Arg.(value & pos_left ~rev:true 0 string [] & info [] ~docv:"RUNTIME_FILES" ~doc)
+    Arg.(value & pos_left ~rev:true 0 filepath [] & info [] ~docv:"RUNTIME_FILES" ~doc)
   in
   let output_file =
     let doc = "Set output file name to [$(docv)]." in
-    Arg.(value & opt (some string) None & info [ "o" ] ~docv:"FILE" ~doc)
+    Arg.(value & opt (some filepath) None & info [ "o" ] ~docv:"FILE" ~doc)
   in
   let input_file =
     let doc = "Compile the bytecode program [$(docv)]. " in
-    Arg.(value & pos ~rev:true 0 (some string) None & info [] ~docv:"PROGRAM" ~doc)
+    Arg.(value & pos ~rev:true 0 (some filepath) None & info [] ~docv:"PROGRAM" ~doc)
   in
   let build_config = Jsoo_cmdline.Arg.build_config in
   let apply_build_config = Jsoo_cmdline.Arg.apply_build_config in
   let shape_files =
     let doc = "load shape file [$(docv)]." in
-    Arg.(value & opt_all string [] & info [ "load-shape" ] ~docv:"FILE" ~doc)
+    Arg.(value & opt_all filepath [] & info [ "load-shape" ] ~docv:"FILE" ~doc)
   in
   let profile =
     let doc = "Set optimization profile : [$(docv)]." in
@@ -149,7 +158,7 @@ let options () =
       "File containing the list of unit to export in a toplevel, with Dynlink or with \
        --linkall. If absent, all units will be exported."
     in
-    Arg.(value & opt (some string) None & info [ "export" ] ~docs:toplevel_section ~doc)
+    Arg.(value & opt (some filepath) None & info [ "export" ] ~docs:toplevel_section ~doc)
   in
   let no_sourcemap =
     let doc = "Disable sourcemap output." in
@@ -165,18 +174,18 @@ let options () =
   in
   let sourcemap_root =
     let doc = "root dir for source map." in
-    Arg.(value & opt (some string) None & info [ "source-map-root" ] ~doc)
+    Arg.(value & opt (some dirpath) None & info [ "source-map-root" ] ~doc)
   in
   let include_dirs =
     let doc = "Add [$(docv)] to the list of include directories." in
     Arg.(
-      value & opt_all string [] & info [ "I" ] ~docv:"DIR" ~docs:filesystem_section ~doc)
+      value & opt_all dirpath [] & info [ "I" ] ~docv:"DIR" ~docs:filesystem_section ~doc)
   in
   let fs_files =
     let doc = "Register [$(docv)] to the pseudo filesystem." in
     Arg.(
       value
-      & opt_all string []
+      & opt_all filepath []
       & info [ "file" ] ~docv:"FILE" ~docs:filesystem_section ~doc)
   in
   let effects =
@@ -192,6 +201,7 @@ let options () =
   let build_t
       common
       set_param
+      set_env
       include_dirs
       fs_files
       profile
@@ -212,6 +222,15 @@ let options () =
       build_config
       apply_build_config =
     let chop_extension s = try Filename.chop_extension s with Invalid_argument _ -> s in
+    let common =
+      if toplevel
+      then
+        let open Jsoo_cmdline.Arg in
+        { common with
+          optim = { common.optim with enable = "toplevel" :: common.optim.enable }
+        }
+      else common
+    in
     match build_config, input_file with
     | false, None -> `Error (true, "required argument PROGRAM is missing")
     | _ ->
@@ -235,12 +254,14 @@ let options () =
               | None -> "a.out.js", false)
         in
         let params : (string * string) list = List.flatten set_param in
+        let static_env : (string * string) list = List.flatten set_env in
         let enable_source_maps = (not no_sourcemap) && sourcemap in
         let include_dirs = normalize_include_dirs include_dirs in
         let effects = normalize_effects effects common in
         `Ok
           { common
           ; params
+          ; static_env
           ; include_dirs
           ; profile
           ; output_file
@@ -254,7 +275,6 @@ let options () =
           ; shape_files
           ; build_config
           ; apply_build_config
-          ; toplevel
           ; dynlink
           ; no_cmis
           ; export_file
@@ -266,6 +286,7 @@ let options () =
       const build_t
       $ Lazy.force Jsoo_cmdline.Arg.t
       $ set_param
+      $ set_env
       $ include_dirs
       $ fs_files
       $ profile
@@ -291,11 +312,11 @@ let options () =
 let options_runtime_only () =
   let runtime_files =
     let doc = "Link JavaScript and WebAssembly files [$(docv)]. " in
-    Arg.(value & pos_all string [] & info [] ~docv:"RUNTIME_FILES" ~doc)
+    Arg.(value & pos_all filepath [] & info [] ~docv:"RUNTIME_FILES" ~doc)
   in
   let output_file =
     let doc = "Set output file name to [$(docv)]." in
-    Arg.(required & opt (some string) None & info [ "o" ] ~docv:"FILE" ~doc)
+    Arg.(required & opt (some filepath) None & info [ "o" ] ~docv:"FILE" ~doc)
   in
   let no_sourcemap =
     let doc =
@@ -313,7 +334,7 @@ let options_runtime_only () =
   in
   let sourcemap_root =
     let doc = "root dir for source map." in
-    Arg.(value & opt (some string) None & info [ "source-map-root" ] ~doc)
+    Arg.(value & opt (some dirpath) None & info [ "source-map-root" ] ~doc)
   in
   let toplevel =
     let doc =
@@ -325,7 +346,7 @@ let options_runtime_only () =
   in
   let include_dirs =
     let doc = "Add [$(docv)] to the list of include directories." in
-    Arg.(value & opt_all string [] & info [ "I" ] ~docv:"DIR" ~doc)
+    Arg.(value & opt_all dirpath [] & info [ "I" ] ~docv:"DIR" ~doc)
   in
   let effects =
     let doc =
@@ -342,6 +363,7 @@ let options_runtime_only () =
   let build_t
       common
       set_param
+      set_env
       include_dirs
       sourcemap
       no_sourcemap
@@ -354,12 +376,23 @@ let options_runtime_only () =
       build_config
       apply_build_config =
     let params : (string * string) list = List.flatten set_param in
+    let static_env : (string * string) list = List.flatten set_env in
     let enable_source_maps = (not no_sourcemap) && sourcemap in
     let include_dirs = normalize_include_dirs include_dirs in
     let effects = normalize_effects effects common in
+    let common =
+      if toplevel
+      then
+        let open Jsoo_cmdline.Arg in
+        { common with
+          optim = { common.optim with enable = "toplevel" :: common.optim.enable }
+        }
+      else common
+    in
     `Ok
       { common
       ; params
+      ; static_env
       ; include_dirs
       ; profile = None
       ; output_file = output_file, true
@@ -373,7 +406,6 @@ let options_runtime_only () =
       ; shape_files = []
       ; build_config
       ; apply_build_config
-      ; toplevel
       ; dynlink = false
       ; no_cmis = false
       ; export_file = None
@@ -385,6 +417,7 @@ let options_runtime_only () =
       const build_t
       $ Lazy.force Jsoo_cmdline.Arg.t
       $ set_param
+      $ set_env
       $ include_dirs
       $ sourcemap
       $ no_sourcemap

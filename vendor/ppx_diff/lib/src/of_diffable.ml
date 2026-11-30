@@ -30,7 +30,8 @@ module%template.portable Make_plain
 end
 
 module%template.portable
-  [@modality p] Make
+  [@modality p]
+  Make
     (Diffable : Diffable_intf.S)
     (M : Conv with type diffable = Diffable.t) :
   Diffable_intf.S with type t := M.t and type Diff.t = Diffable.Diff.t = struct

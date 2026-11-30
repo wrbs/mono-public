@@ -2,4 +2,4 @@
  (name event_driven_sim_test)
  (libraries core event_driven_sim)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

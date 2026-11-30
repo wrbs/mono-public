@@ -1,14 +1,19 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type 'extra core_kind =
   | Any
   | Var of Var.t
-  | Tuple of 'extra core list
+  | Tuple of 'extra tuple_element list
   | Constr of 'extra constr
   | Polymorphic_variant of 'extra polymorphic_variant
 
 and 'extra core = 'extra core_kind * 'extra
+
+and 'extra tuple_element =
+  { label : string option
+  ; type_ : 'extra core
+  }
 
 and 'extra constr =
   { params : 'extra core list

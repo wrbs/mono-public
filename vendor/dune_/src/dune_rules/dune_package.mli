@@ -1,4 +1,7 @@
-(** Representation of dune-package files *)
+(** Representation of dune-package files.
+
+    dune-package files record package data for the purposes of installation.
+    They are not intended to be written or read by human users. *)
 
 open Import
 
@@ -55,7 +58,10 @@ module Entry : sig
   val to_dyn : t Dyn.builder
 end
 
-type path = [ `File | `Dir ] * Install.Entry.Dst.t
+type path =
+  { kind : Install.Entry.Expanded.kind
+  ; dst : Install.Entry.Dst.t
+  }
 
 type t =
   { name : Package.Name.t

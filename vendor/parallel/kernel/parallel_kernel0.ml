@@ -54,13 +54,13 @@ and Runqueue : sig @@ portable
         ; job : 'a Job.t @@ global portable
         ; mutable down : nodes
         }
-        -> ('a * unit) node
+        -> ('a -> unit) node
     | ConsN :
         { mutable promise : 'a Promise.t or_null
         ; job : 'a Job.t @@ global portable
-        ; more : ('b * 'l) node
+        ; more : ('b -> 'l) node
         }
-        -> ('a * ('b * 'l)) node
+        -> ('a -> 'b -> 'l) node
 
   and nodes = Q : _ node Stack_pointer.t -> nodes [@@unboxed]
 
@@ -85,7 +85,7 @@ end =
   Scheduler
 
 and Parallel : sig @@ portable
-  type t =
+  type inner =
     | Sequential
     | Parallel :
         { password : 'k Capsule.Password.t @@ many
@@ -93,6 +93,8 @@ and Parallel : sig @@ portable
         ; handler : Wait.t Handled_effect.Handler.t @@ contended portable
         ; scheduler : Scheduler.t @@ global many
         }
-        -> t
+        -> inner
+
+  type t = inner aliased
 end =
   Parallel

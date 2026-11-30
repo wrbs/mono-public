@@ -3,7 +3,7 @@
  (public_name hardcaml_xilinx_components.xilinx_vhdl)
  (libraries base hardcaml stdio)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))
 
 (ocamllex lexer)
 

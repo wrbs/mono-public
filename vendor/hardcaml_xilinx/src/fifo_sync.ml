@@ -112,59 +112,11 @@ let create
       ?read_latency
       ()
       ~capacity
-      ~clock
-      ~clear
+      ~clocking:{ Clocking.clock; clear }
       ~rd
       ~wr
       ~d
 ;;
-
-module Clocked = struct
-  let create
-    ?read_latency
-    ?overflow_check
-    ?showahead
-    ?underflow_check
-    ?build_mode
-    ~scope
-    ?fifo_memory_type
-    ?instance
-    ?xpm_version
-    ?cascade_height
-    ?nearly_full
-    ?nearly_empty
-    ()
-    ~capacity
-    ~clock
-    ~clear
-    ~wr
-    ~d
-    ~rd
-    =
-    let dom = Clocked_signal.get_domain clock in
-    create
-      ?read_latency
-      ?overflow_check
-      ?showahead
-      ?underflow_check
-      ?build_mode
-      ~scope
-      ?fifo_memory_type
-      ?instance
-      ?xpm_version
-      ?cascade_height
-      ?nearly_full
-      ?nearly_empty
-      ()
-      ~capacity
-      ~clock:(clock |> Clocked_signal.unwrap_signal ~dom)
-      ~clear:(clear |> Clocked_signal.unwrap_signal ~dom)
-      ~wr:(wr |> Clocked_signal.unwrap_signal ~dom)
-      ~d:(d |> Clocked_signal.unwrap_signal ~dom)
-      ~rd:(rd |> Clocked_signal.unwrap_signal ~dom)
-    |> Fifo.map ~f:(Clocked_signal.to_clocked ~dom)
-  ;;
-end
 
 module With_interface (X : Hardcaml.Interface.S) = struct
   open Signal

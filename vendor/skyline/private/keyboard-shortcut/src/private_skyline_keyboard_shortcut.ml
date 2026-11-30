@@ -246,7 +246,8 @@ let install_manual_listener component graph =
   dispatch_keyboard_event, vdom
 ;;
 
-let install_listener ~mode inside (local_ graph) = install_listener ~mode inside graph
+let install_listener inside (local_ graph) = install_listener inside graph
+let install_global_listener inside (local_ graph) = install_global_listener inside graph
 
 let register_shortcut ~effect ~modifier ~key (local_ graph) =
   let modifiers =

@@ -30,7 +30,7 @@ computations depending on it will have to recompute, and possibly
 re-patch the DOM, every frame.
 
 If you just want to display how long has passed since some time, you can
-also use \[vdom_time_ago\], which is implemented entirely in vdom, and
+also use `vdom_time_ago`, which is implemented entirely in vdom, and
 won't impact your Bonsai computations:
 
 ``` ocaml
@@ -47,7 +47,7 @@ let vdom_time_ago (local_ graph) =
 ```
 
 If we want to access the current time in effects without it [becoming
-stale](./effects_and_stale_values.md), we can use
+stale](/docs/how_to/effects_and_stale_values.md), we can use
 `Bonsai.Clock.get_current_time`:
 
 ``` ocaml
@@ -101,3 +101,4 @@ let clock_every_demo (local_ graph) =
   Vdom.Node.text [%string "Seconds since you opened the page: %{count#Int}"]
 ;;
 ```
+

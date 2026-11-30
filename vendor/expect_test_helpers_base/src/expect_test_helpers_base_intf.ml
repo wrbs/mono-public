@@ -61,7 +61,8 @@ module Definitions = struct
   end
 
   module type%template
-    [@mode m = (local, global)] With_quickcheck_and_compare_and_equal = sig
+    [@mode m = (local, global)]
+    With_quickcheck_and_compare_and_equal = sig
     type t [@@deriving (compare [@mode.explicit m]), (equal [@mode.explicit m])]
 
     include Base_quickcheck.Test.S with type t := t
@@ -244,8 +245,17 @@ module type Expect_test_helpers_base = sig @@ portable
     -> Sexp.t @ local
     -> unit
 
-  val print_string : ?hide_positions:bool (** default is [false] *) -> string -> unit
-  val print_endline : ?hide_positions:bool (** default is [false] *) -> string -> unit
+  val print_string
+    :  ?hide_positions:bool (** default is [false] *)
+    -> ?hide_paths:bool (** default is [false] *)
+    -> string
+    -> unit
+
+  val print_endline
+    :  ?hide_positions:bool (** default is [false] *)
+    -> ?hide_paths:bool (** default is [false] *)
+    -> string
+    -> unit
 
   (** Behaves like [[%expect.output]].
 
@@ -663,7 +673,7 @@ module type Expect_test_helpers_base = sig @@ portable
     -> ?shrink_attempts:int
     -> ?examples:'a list
     -> sexp_of:('a -> Sexp.t)
-    -> f:('a -> unit)
+    -> f:('a -> unit) @ local
     -> 'a Base_quickcheck.Generator.t
     -> unit
     @@ nonportable
@@ -680,7 +690,7 @@ module type Expect_test_helpers_base = sig @@ portable
     -> ?hide_positions:bool (** default is [false] when [cr=CR], [true] otherwise *)
     -> ?sexp_style:Sexp_style.t (** default is to use [Dynamic.get sexp_style] *)
     -> (module Base_quickcheck.Test.S with type t = 'a)
-    -> f:('a -> unit)
+    -> f:('a -> unit) @ local
     -> unit
     @@ nonportable
 
@@ -734,6 +744,10 @@ module type Expect_test_helpers_base = sig @@ portable
       overridden to replace or extend the default behavior. For example, some testing
       harnesses may choose to abort a series of tests after the first CR is printed. *)
   val on_print_cr : (string -> unit) Dynamic.t
+
+  (** [does_print_cr f] runs [f] and reports whether it printed any CRs, as detected by
+      [on_print_cr]. CRs are still passed along to the enclosing [on_print_cr]. *)
+  val does_print_cr : (unit -> unit) @ local once -> bool
 
   (** [with_sexp_round_floats] rounds floats when making sexp strings. The effect lasts
       for the duration of the function you pass, after which the previous behavior (full

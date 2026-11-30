@@ -23,4 +23,5 @@ to serve the files, for instance with the following command:
 ```
 python -m http.server -d _build/default/examples/boulderdash/
 ```
-and then open `http://localhost:8000/index.html?wasm` in a browser.
+and then open `http://localhost:8000/index.html` in a browser
+(`http://localhost:8000/index.html?wasm` for the Wasm version).

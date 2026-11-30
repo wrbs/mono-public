@@ -101,7 +101,7 @@ module Let_syntax = struct
     let return = [%eta1 return] [@@zero_alloc]
     let bind = bind
     let map = map
-    let both = Result_u.combine ~ok:(fun x y -> x, y) ~err:(fun x _ -> x)
+    let both a b = Result_u.combine a b ~ok:(fun x y -> x, y) ~err:(fun x _ -> x)
 
     module Open_on_rhs = struct end
   end
@@ -118,8 +118,10 @@ module Local = struct
       let bind = (bind [@mode local])
       let map = (map [@mode local])
 
-      let both =
+      let both a b = exclave_
         (Result_u.combine [@mode local])
+          a
+          b
           ~ok:(fun x y -> exclave_ x, y)
           ~err:(fun x _ -> x)
       ;;

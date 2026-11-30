@@ -3,4 +3,4 @@
  (public_name ppx_simple_xml_conv.lib)
  (libraries core simple_xml xmlm)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

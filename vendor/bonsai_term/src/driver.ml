@@ -25,6 +25,7 @@ let create
    ; get_view_and_handler
    ; handle_incoming
    ; app
+   ; instrumentation
    } :
     ('result, 'exit, 'incoming, runtime_start_params) Start_params.t)
   (module Runtime : Runtime_intf.S with type Start_params.t = runtime_start_params)
@@ -32,6 +33,13 @@ let create
   let clock = State_management.For_clock.create time_source
   and target_delay = Time_ns.Span.of_sec (1.0 /. target_frames_per_second) in
   let%bind term = Term.create runtime_start_params (module Runtime) ~time_source () in
+  Bonsai_term_for_introspection.set_rpc_effect_log (fun message ->
+    Async_log_kernel.Log.string Console_debug.logger message);
+  let (Bonsai_driver.Instrumentation.Packed.T instrumentation) =
+    match instrumentation with
+    | Some instrumentation -> instrumentation
+    | None -> Bonsai_term_for_introspection.instrumentation ()
+  in
   let dimensions_manager = State_management.For_dimensions.create ~term
   and exit_manager = State_management.For_exit.create () in
   let driver =
@@ -44,10 +52,7 @@ let create
     |> Title.register term
     |> Mouse_reporting.register term
     |> Write_to_tty.register term
-    |> Bonsai_driver.create
-         ~optimize
-         ~time_source:clock
-         ~instrumentation:(Bonsai_driver.Instrumentation.default_for_test_handles ())
+    |> Bonsai_driver.create ~optimize ~time_source:clock ~instrumentation
   in
   let finished = Ivar.create () in
   let driver =
@@ -193,7 +198,11 @@ let compute_frame
   return (`Frame_painted frame_finished)
 ;;
 
-let release t = Term.release t.term
+let release t =
+  Console_debug.Private.disable_console ();
+  Term.release t.term
+;;
+
 let prev_view t = t.prev_view
 let dimensions t = Term.dimensions t.term
 let finished t = Ivar.read t.finished

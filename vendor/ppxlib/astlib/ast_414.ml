@@ -36,6 +36,11 @@ module Asttypes = struct
 
   type mutable_flag (*IF_CURRENT = Asttypes.mutable_flag *) = Immutable | Mutable
 
+  type access_flag (*IF_CURRENT = Asttypes.access_flag *) =
+    | Immutable_access
+    | Mutable_access
+    | Atomic_access
+
   type virtual_flag (*IF_CURRENT = Asttypes.virtual_flag *) = Virtual | Concrete
 
   type override_flag (*IF_CURRENT = Asttypes.override_flag *) = Override | Fresh
@@ -680,10 +685,10 @@ module Parsetree = struct
   and block_access (*IF_CURRENT = Parsetree.block_access *) =
     | Baccess_field of Longident.t loc
         (** [.foo] *)
-    | Baccess_block of mutable_flag * expression
-        (** Access using another block index: [.idx_imm(E)], [.idx_mut(E)]
-            (usually followed by unboxed accesses, to deepen the index).
-        *)
+    | Baccess_block of access_flag * expression
+        (** Access using another block index: [.idx_imm(E)], [.idx_mut(E)],
+            [.idx_atomic(E)] (usually followed by unboxed accesses,
+            to deepen the index). *)
 
   and unboxed_access (*IF_CURRENT = Parsetree.unboxed_access *) =
     | Uaccess_unboxed_field of Longident.t loc
@@ -1283,6 +1288,7 @@ module Parsetree = struct
     | Pmod_functor of functor_parameter * module_expr
         (** [functor(X : MT1) -> ME] *)
     | Pmod_apply of module_expr * module_expr  (** [ME1(ME2)] *)
+    | Pmod_apply_unit of module_expr (** [ME1()] *)
     | Pmod_constraint of module_expr * module_type option * modes  (** [(ME : MT)] *)
     | Pmod_unpack of expression  (** [(val E)] *)
     | Pmod_extension of extension  (** [[%id]] *)
@@ -1336,11 +1342,19 @@ module Parsetree = struct
     | Pstr_jkind of jkind_declaration
         (** [kind_abbrev_ name = k] *)
 
+  and value_constraint (*IF_CURRENT = Parsetree.value_constraint *) =
+    | Pvc_constraint of {
+      locally_abstract_univars:string loc list;
+      typ:core_type;
+      }
+    | Pvc_coercion of {ground:core_type option; coercion:core_type }
+
   and value_binding (*IF_CURRENT = Parsetree.value_binding *) =
     {
       pvb_is_poly: bool; (** [let poly_ ] *)
       pvb_pat: pattern;
       pvb_expr: expression;
+      pvb_constraint: value_constraint option;
       pvb_modes: modes;
       pvb_attributes: attributes;
       pvb_loc: Location.t;
@@ -1357,10 +1371,12 @@ module Parsetree = struct
 
   and jkind_annotation_desc (*IF_CURRENT = Parsetree.jkind_annotation_desc *) =
     | Pjk_default
-    | Pjk_abbreviation of Longident.t loc * string loc list
-    (** [Pjk_abbreviation(A, [SA1; ...; SAn])] represents the layout
-        [A SA1 ... SAn] where [A] is some abbreviation (like [value])
-        and each [SAi] is a scannable axis annotation (like [non_pointer]) *)
+    | Pjk_abbreviation of Longident.t loc
+    (** [Pjk_abbreviation A] represents an abbreviation [A] (like [value]) *)
+    | Pjk_operator of jkind_annotation * string loc list
+    (** [Pjk_operator(K, [SA1; ...; SAn])] represents the layout
+        [K SA1 ... SAn] where [K] is an arbitrary kind and each [SAi] is a
+        scannable axis annotation (like [non_pointer]). *)
     | Pjk_mod of jkind_annotation * modes
     | Pjk_with of jkind_annotation * core_type * modalities
     | Pjk_kind_of of core_type

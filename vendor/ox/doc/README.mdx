@@ -1,0 +1,116 @@
+# Ox
+
+<!--
+```ocaml
+open! Ox
+```
+-->
+
+`Ox` is a library that surfaces OxCaml features like:
+
+- [Unboxed products](https://oxcaml.org/documentation/unboxed-types/intro/#unboxed-products)
+- [Small](https://oxcaml.org/documentation/miscellaneous-extensions/small-numbers/)
+  and
+  [unboxed](https://oxcaml.org/documentation/unboxed-types/intro/#unboxed-numbers)
+  numbers
+- [Block indices](https://oxcaml.org/documentation/unboxed-types/block-indices/)
+
+and uses them to build up abstractions like
+
+- Witnesses of the relationship between conventional OCaml types and their unboxed
+  versions
+- Typed
+  Ptrs,
+  Addrs, and
+  Slices,
+  representing the address of some OxCaml value(s) residing either on or off the heap
+- Untyped
+  Mems and
+  Bufs,
+  representing untyped regions of off-heap memory for arbitrary manipulation
+
+Our goal is to eventually develop `Ox` into a full-fledged standard library, complete with
+data structures and algorithms that leverage the precise control OxCaml provides. In the
+long term, `Ox` will lie at the foundation of an OxCaml ecosystem where it's possible and
+ergonomic to write code whose performance is competitive with C or Rust.
+
+## Thinking about memory in `Ox`
+
+The introduction of unboxed types to OxCaml presents novel challenges in API design and
+necessitates new tools for working with memory. A simple example is mutating a field of a
+record, inside of some outer object like an array. In traditional OCaml, this might look
+something like:
+
+```ocaml
+type 'a dirpair_mut = { mutable buy : 'a; mutable sell : 'a }
+
+let set_buy (arr : _ dirpair_mut array) i x = arr.(i).buy <- x
+```
+
+But there are some obvious inefficiencies here. Accessing the `i`th element of the array
+requires a pointer dereference, and each `dirpair_mut` is a separate allocation, leading
+to poor cache locality, and requiring an additional header word.
+
+In OxCaml, we can achieve a more compact representation, by storing _unboxed_ `dirpair`s
+flatly inside the array:
+
+```ocaml
+type 'a dirpair = { buy : 'a; sell : 'a }
+
+let set_buy (arr : _ dirpair# array) i x = (* ??? *) assert false
+```
+
+But how do we implement `set_buy`? We can read both fields of the `dirpair`, change one,
+and then write both back, but we'd prefer to only set the `buy` field if possible. And
+indeed, `Ox` provides the necessary building blocks:
+
+```ocaml
+let set_buy (arr : _ dirpair# array) i x =
+  let dirpairs : _ dirpair# slice =
+    (Slice.of_array [@kind value_or_null & value_or_null]) arr
+  in
+  let dirpair : _ dirpair# addr =
+    (Slice.addr_at [@kind value_or_null & value_or_null]) dirpairs i
+  in
+  let buy : _ addr = Addr.deepen dirpair ~f:(fun i -> (.idx_mut(i).#buy)) in
+  Addr.set buy x
+;;
+```
+
+This is admittedly verbose, but can be made significantly simpler via
+[`ppx_ox`](../../../ppx/ppx_ox/doc/README.mdx):
+
+```ocaml
+let set_buy (arr : _ dirpair# array) i x = [%addr arr.(i).#buy := x]
+```
+
+In the fullness of time, we expect to replace `ppx_ox` with first-class syntax, built into
+the language itself. The important point is that it is possible to express the same sorts
+of low-level memory operations as are typically found in other systems languages like Rust
+or C++, _in OxCaml_, _today_.
+
+The example above is only a fraction of what is possible with the `Ptr`, `Addr`, and
+`Slice` modules provided by `Ox`. For more on these, as well as using `Mem` and `Buf` to
+work with raw, untyped off-heap memory (a la `Bigstring` or `Iobuf`), see the docs
+[here](./ptr_addr_slice_mem_buf.mdx).
+
+## Numbers in `Ox`
+
+v1 and its docs are coming soon: for now, basic conversion functions are available in
+`I64`, ... `I8` and `U64`, ... `U8`.
+
+
+## `Ox_kernel`: `Ox` in the web
+
+While many `Ox` features (like directly manipulating off-heap memory) only make sense when
+running on native, others (like taking `addr`s into OCaml-managed blocks) can and do work
+on JSOO.
+
+We use a new approach to delineate these two sides of `Ox`. Functions that are only safe
+on native live side-by-side with the functions that are safe in the web in the same
+JSOO-compatible library: `Ox_kernel`. However, functions that are only safe on native take
+a runtime witness of running on native as an argument.
+
+You can read more about our motivation for writing `Ox_kernel` in terms of these witnesses
+and what this new approach to kernelizing means for your JSOO-compatible libraries
+[here](./kernelizing_via_native_witness.mdx).

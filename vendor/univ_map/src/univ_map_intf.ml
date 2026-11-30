@@ -99,6 +99,7 @@ module type S = sig
   val mem : t -> 'a Key.t -> bool
   val mem_by_id : t -> Type_equal.Id.Uid.t -> bool
   val find : t -> 'a Key.t -> 'a data option
+  val find_or_null : t -> 'a Key.t -> 'a data or_null
   val find_exn : t -> 'a Key.t -> 'a data
   val add : t -> key:'a Key.t -> data:'a data -> [ `Ok of t | `Duplicate ]
   val add_exn : t -> key:'a Key.t -> data:'a data -> t

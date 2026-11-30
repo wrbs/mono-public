@@ -83,6 +83,23 @@ module Style = struct
       |}]
 end
 
+module Deleted_line = struct
+  type t =
+    { base_line_number : int
+    ; is_first_line_in_block : bool
+    }
+end
+
+let deleted_line_by_widget = Jsoo_weak_collections.Weak_map.create ()
+
+let set_deleted_line widget deleted_line =
+  Jsoo_weak_collections.Weak_map.set deleted_line_by_widget widget deleted_line
+;;
+
+let deleted_line_of_widget widget =
+  Jsoo_weak_collections.Weak_map.get deleted_line_by_widget widget
+;;
+
 module Segment = struct
   type replace =
     [ `Prev
@@ -96,6 +113,16 @@ module Segment = struct
     | Replace of ((replace * string) list array * (replace * string) list array)
 end
 
+(* Deleted lines are rendered as widgets at a document position. Widgets in the same block
+   share an [insertion_pos]; [order_at_insertion_pos] (CodeMirror's [side]) keeps them in
+   base-file order. *)
+type deleted_widget =
+  { insertion_pos : int
+  ; deleted_line : Deleted_line.t
+  ; order_at_insertion_pos : int
+  ; content : [ `Deleted of string | `Replaced of (Segment.replace * string) list ]
+  }
+
 let start_of_line ~text line =
   (* Return the end of the last line, if we're asking for the start of the line just after
      the current last line. *)
@@ -108,18 +135,46 @@ let end_of_line ~text line =
   Codemirror.Text.Text.line text line |> Codemirror.Text.Line.to_
 ;;
 
-let deleted_inline_content_of_segments ~text segments =
-  Array.fold segments ~init:(1, []) ~f:(fun (current_line, accum) segment ->
-    match (segment : Segment.t) with
-    | Same arr | Different ([||], arr) -> current_line + Array.length arr, accum
-    | Different (prev, next) ->
-      let content = String.concat_array ~sep:"\n" prev in
-      let decoration = start_of_line ~text current_line, `Deleted content in
-      current_line + Array.length next, decoration :: accum
-    | Replace (prev, next) ->
-      let decoration = start_of_line ~text current_line, `Replaced prev in
-      current_line + Array.length next, decoration :: accum)
-  |> snd
+let deleted_widgets_of_segments ~text segments =
+  let widgets =
+    Array.fold
+      segments
+      ~init:(1, 1, [])
+      ~f:(fun (current_line, base_line, accum) segment ->
+        let add_deleted_lines ~content_of_line ~line_count ~next_line_count =
+          let insertion_pos = start_of_line ~text current_line in
+          let accum =
+            List.init line_count ~f:(fun idx ->
+              { insertion_pos
+              ; deleted_line =
+                  { Deleted_line.base_line_number = base_line + idx
+                  ; is_first_line_in_block = idx = 0
+                  }
+              ; order_at_insertion_pos = idx - line_count
+              ; content = content_of_line idx
+              })
+            @ accum
+          in
+          current_line + next_line_count, base_line + line_count, accum
+        in
+        match (segment : Segment.t) with
+        | Same arr ->
+          let line_count = Array.length arr in
+          current_line + line_count, base_line + line_count, accum
+        | Different ([||], arr) -> current_line + Array.length arr, base_line, accum
+        | Different (prev, next) ->
+          add_deleted_lines
+            ~content_of_line:(fun idx -> `Deleted prev.(idx))
+            ~line_count:(Array.length prev)
+            ~next_line_count:(Array.length next)
+        | Replace (prev, next) ->
+          add_deleted_lines
+            ~content_of_line:(fun idx -> `Replaced prev.(idx))
+            ~line_count:(Array.length prev)
+            ~next_line_count:(Array.length next))
+    |> Tuple3.get3
+  in
+  List.rev widgets
 ;;
 
 let added_lines_of_segments ~text segments =
@@ -276,12 +331,7 @@ let filter_empty_parts arr =
   Array.map arr ~f:(fun x -> List.filter x ~f:(fun (_, s) -> not (String.is_empty s)))
 ;;
 
-let segment ~keep_ws ~original ~text =
-  let prev = String.split_lines original |> List.to_array in
-  let next =
-    Array.init (Codemirror.Text.Text.lines text) ~f:(fun idx ->
-      Codemirror.Text.Text.line text (idx + 1) |> Codemirror.Text.Line.text)
-  in
+let segments ~keep_ws ~prev ~next =
   patdiff ~keep_ws ~prev ~next
   |> List.map ~f:(fun { ranges; _ } ->
     Array.of_list_map ranges ~f:(function
@@ -302,41 +352,80 @@ let segment ~keep_ws ~original ~text =
   |> Array.concat
 ;;
 
-let segment_reverse ~keep_ws ~original ~text =
-  let prev =
-    Array.init (Codemirror.Text.Text.lines text) ~f:(fun idx ->
-      Codemirror.Text.Text.line text (idx + 1) |> Codemirror.Text.Line.text)
-  in
-  let next = String.split_lines original |> List.to_array in
-  patdiff ~keep_ws ~prev ~next
-  |> List.map ~f:(fun { ranges; _ } ->
-    Array.of_list_map ranges ~f:(function
-      | Same arr ->
-        Segment.Same
-          (Array.map arr ~f:(function
-            | (_, line) :: _, _ -> line
-            | [], _ -> ""))
-      | Replace (prev, next, _) ->
-        Replace (filter_empty_parts next, filter_empty_parts prev)
-      | Prev (prev, _) ->
-        let prev = Array.map prev ~f:(fun x -> List.map x ~f:snd |> String.concat) in
-        Different ([||], prev)
-      | Next (next, _) ->
-        let next = Array.map next ~f:(fun x -> List.map x ~f:snd |> String.concat) in
-        Different (next, [||])
-      | Unified _ -> assert false))
-  |> Array.concat
+let mirror segments =
+  Array.map segments ~f:(function
+    | Segment.Same _ as same -> same
+    | Different (prev, next) -> Different (next, prev)
+    | Replace (prev, next) -> Replace (next, prev))
 ;;
+
+let lines_of_text text =
+  Array.init (Codemirror.Text.Text.lines text) ~f:(fun idx ->
+    Codemirror.Text.Text.line text (idx + 1) |> Codemirror.Text.Line.text)
+;;
+
+let segment ~keep_ws ~original ~text =
+  segments
+    ~keep_ws
+    ~prev:(String.split_lines original |> Array.of_list)
+    ~next:(lines_of_text text)
+;;
+
+module Segments = struct
+  type t =
+    { keep_ws : bool
+    ; original : string array
+    ; document : string array
+    ; segments : (Segment.t array Lazy.t[@equal.ignore] [@sexp.opaque])
+    }
+  [@@deriving equal, sexp_of]
+
+  (* Matches how [Bonsai_web_codemirror_read_only.set_lines] splits text, so [for_side]
+     can compare these lines with the editor's. Both drop a trailing newline. *)
+  let doc_lines string =
+    match String.split_lines string with
+    | [] -> [| "" |]
+    | lines -> Array.of_list lines
+  ;;
+
+  let create ~keep_ws ~original ~document =
+    let original = doc_lines original in
+    let document = doc_lines document in
+    { keep_ws
+    ; original
+    ; document
+    ; segments = lazy (segments ~keep_ws ~prev:original ~next:document)
+    }
+  ;;
+
+  let for_side t side ~text =
+    let lines = lines_of_text text in
+    match side with
+    | `Right ->
+      if [%equal: string array] lines t.document
+      then Lazy.force t.segments
+      else segments ~keep_ws:t.keep_ws ~prev:t.original ~next:lines
+    | `Left ->
+      mirror
+        (if [%equal: string array] lines t.original
+         then Lazy.force t.segments
+         else segments ~keep_ws:t.keep_ws ~prev:lines ~next:t.document)
+  ;;
+end
 
 let create_widget ~to_dom =
   let widget = Codemirror.View.Widget_type.create () in
   Codemirror.View.Widget_type.set_to_dom widget (fun () ->
-    to_dom () |> Vdom.Node.to_dom |> (Obj.magic : _ Js_of_ocaml.Js.t -> Gen_js_api.Ojs.t));
+    to_dom ()
+    |> Vdom.Node.to_dom_js_of_ocaml
+    |> (Obj.magic : _ Js_of_ocaml.Js.t -> Gen_js_api.Ojs.t));
   widget
 ;;
 
 let deleted_inline_decorations ~text segments =
-  let decoration ~content ~location =
+  let decoration
+    ({ insertion_pos; deleted_line; order_at_insertion_pos; content } : deleted_widget)
+    =
     let widget =
       create_widget ~to_dom:(fun () ->
         match content with
@@ -344,29 +433,29 @@ let deleted_inline_decorations ~text segments =
           Vdom.Node.div
             ~attrs:[ Vdom.Attr.class_ "cm-line"; Style.cm_diff_deleted_content_fg ]
             [ Vdom.Node.text content ]
-        | `Replaced lines ->
-          let lines =
-            List.map (Array.to_list lines) ~f:(fun parts ->
-              List.concat_map parts ~f:(function
-                | `Prev, part ->
-                  let leading_whitespace = count_leading_whitespace part in
-                  [ Vdom.Node.text (String.prefix part leading_whitespace)
-                  ; Vdom.Node.span
-                      ~attrs:[ Style.cm_diff_deleted_refinement ]
-                      [ Vdom.Node.text (String.drop_prefix part leading_whitespace) ]
-                  ]
-                | (`Same | `Next), part -> [ Vdom.Node.text part ])
-              |> Vdom.Node.div
-                   ~attrs:[ Vdom.Attr.class_ "cm-line"; Style.cm_diff_deleted_content_bg ])
-          in
-          Vdom.Node.div lines)
+        | `Replaced line ->
+          List.concat_map line ~f:(function
+            | `Prev, part ->
+              let leading_whitespace = count_leading_whitespace part in
+              [ Vdom.Node.text (String.prefix part leading_whitespace)
+              ; Vdom.Node.span
+                  ~attrs:[ Style.cm_diff_deleted_refinement ]
+                  [ Vdom.Node.text (String.drop_prefix part leading_whitespace) ]
+              ]
+            | (`Same | `Next), part -> [ Vdom.Node.text part ])
+          |> Vdom.Node.div
+               ~attrs:[ Vdom.Attr.class_ "cm-line"; Style.cm_diff_deleted_content_bg ])
     in
-    Codemirror.View.Decoration.Widget_spec.create ~widget ~block:true ()
+    set_deleted_line widget deleted_line;
+    Codemirror.View.Decoration.Widget_spec.create
+      ~widget
+      ~block:true
+      ~side:order_at_insertion_pos
+      ()
     |> Codemirror.View.Decoration.widget
-    |> Codemirror.View.Decoration.range ~from:location ~to_:location
+    |> Codemirror.View.Decoration.range ~from:insertion_pos ~to_:insertion_pos
   in
-  let deleted = deleted_inline_content_of_segments ~text segments in
-  List.map deleted ~f:(fun (location, content) -> decoration ~content ~location)
+  deleted_widgets_of_segments ~text segments |> List.map ~f:decoration
 ;;
 
 let changed_line_decorations ~bg ~fg ~text segments =
@@ -588,18 +677,16 @@ let diff_side =
        (Codemirror.State.Facet.Config.create ~combine:List.last ()))
 ;;
 
-let side_by_side ?report_error ~keep_ws ~context ~other_side left_or_right =
-  let side, segment_fn, bg_class, fg_class, refinement_class =
+let side_by_side ?report_error ~context ~segments left_or_right =
+  let side, bg_class, fg_class, refinement_class =
     match left_or_right with
     | `Left ->
       ( Diff_side.Left
-      , segment_reverse ~keep_ws ~original:other_side
       , Style.For_referencing.cm_diff_deleted_line_bg
       , Style.For_referencing.cm_diff_deleted_line_fg
       , Style.For_referencing.cm_diff_deleted_refinement )
     | `Right ->
       ( Diff_side.Right
-      , segment ~keep_ws ~original:other_side
       , Style.For_referencing.cm_diff_added_line_bg
       , Style.For_referencing.cm_diff_added_line_fg
       , Style.For_referencing.cm_diff_added_refinement )
@@ -609,7 +696,12 @@ let side_by_side ?report_error ~keep_ws ~context ~other_side left_or_right =
       (force diff_side)
       (Codemirror.With_conversion.create ~t_to_js:Obj.magic side)
   in
-  let segments_field = make_segments_field ~segment_fn ?report_error () in
+  let segments_field =
+    make_segments_field
+      ~segment_fn:(Segments.for_side segments left_or_right)
+      ?report_error
+      ()
+  in
   let decorations_ext =
     Codemirror.State.Facet.compute
       Codemirror.View.Editor_view.decorations

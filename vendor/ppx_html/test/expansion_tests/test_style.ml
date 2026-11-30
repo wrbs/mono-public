@@ -1,10 +1,10 @@
 open! Core
 open Test_utils
 
-let%expect_test "Style" =
+let%expect_test "CSS" =
   test
     {|
-    <div style="background-color: tomato"> </div>
+    <div css="background-color: tomato"> </div>
   |};
   [%expect
     {|
@@ -19,16 +19,15 @@ let%expect_test "Style" =
     === DIFF HUNK ===
       Html_syntax.Node.div
     -|  ~attrs:[([%css "background-color: tomato;"] : Virtual_dom.Vdom.Attr.t)]
-    +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
-    +|            "background-color: tomato"]
+    +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ]) "background-color: tomato"]
         [Html_syntax.Node.Primitives.text " "]
     |}]
 ;;
 
-let%expect_test "Many styles" =
+let%expect_test "Many CSS declarations" =
   test
     {|
-    <div style="background-color: tomato; background-color: red"> </div>
+    <div css="background-color: tomato; background-color: red"> </div>
   |};
   [%expect
     {|
@@ -44,17 +43,16 @@ let%expect_test "Many styles" =
       Html_syntax.Node.div
     -|  ~attrs:[([%css "background-color: tomato; background-color: red;"] :
     -|         Virtual_dom.Vdom.Attr.t)] [Html_syntax.Node.Primitives.text " "]
-    +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
+    +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
     +|            "background-color: tomato; background-color: red"]
     +|  [Html_syntax.Node.Primitives.text " "]
     |}]
 ;;
 
-let%expect_test "Interpolation within styles" =
-  (* NOTE: We want to make ppx_css do this. *)
+let%expect_test "Interpolation within CSS" =
   test
     {|
-    <div style="background-color: tomato; background-color: %{color}"> </div>
+    <div css="background-color: tomato; background-color: %{color}"> </div>
   |};
   [%expect
     {|
@@ -70,41 +68,25 @@ let%expect_test "Interpolation within styles" =
       Html_syntax.Node.div
     -|  ~attrs:[([%css "background-color: tomato; background-color: %{(color)};"] :
     -|         Virtual_dom.Vdom.Attr.t)] [Html_syntax.Node.Primitives.text " "]
-    +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
+    +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
     +|            ([%string
     +|               "background-color: tomato; background-color: %{(color)}"])]
     +|  [Html_syntax.Node.Primitives.text " "]
     |}]
 ;;
 
-let%expect_test "Whole-sale interpolation does not call ppx_css" =
-  (* NOTE: We do not want to make ppx_css do this. *)
-  test
+let%expect_test "Whole-value CSS interpolation is not supported" =
+  test_raise
     {|
-    <div style=%{Css_gen.foo}> </div>
+    <div css=%{Css_gen.foo}> </div>
   |};
-  [%expect
-    {|
-    Difference between ppx_html and ppx_html_kernel
-
-    PPX_HTML:
-    Html_syntax.Node.div
-      ~attrs:[(Html_syntax.Attr.style Css_gen.foo : Virtual_dom.Vdom.Attr.t)]
-      [Html_syntax.Node.Primitives.text " "]
-
-    PPX_HTML_KERNEL (diff):
-    === DIFF HUNK ===
-      Html_syntax.Node.div
-    -|  ~attrs:[(Html_syntax.Attr.style Css_gen.foo : Virtual_dom.Vdom.Attr.t)]
-    +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ]) Css_gen.foo]
-        [Html_syntax.Node.Primitives.text " "]
-    |}]
+  [%expect {| The css attribute does not support whole-value interpolation. |}]
 ;;
 
-let%expect_test "PPX CSS's interpolation syntax" =
+let%expect_test "PPX CSS's interpolation syntax in CSS" =
   test
     {|
-    <div style="background-color: %{color#Color}"> </div>
+    <div css="background-color: %{color#Color}"> </div>
   |};
   [%expect
     {|
@@ -119,8 +101,15 @@ let%expect_test "PPX CSS's interpolation syntax" =
     === DIFF HUNK ===
       Html_syntax.Node.div
     -|  ~attrs:[([%css "background-color: %{(color)#Color};"] : Virtual_dom.Vdom.Attr.t)]
-    +|  ~attrs:[((Html_syntax.Attr.style)[@merlin.focus ])
+    +|  ~attrs:[((Html_syntax.Attr.css)[@merlin.focus ])
     +|            ([%string "background-color: %{(color)#Color}"])]
         [Html_syntax.Node.Primitives.text " "]
     |}]
+;;
+
+let%expect_test "[style] attribute is not supported" =
+  test_raise {|<div style="background-color: tomato"></div>|};
+  [%expect {| The [style] attribute is not supported by ppx_html. Use [css] instead. |}];
+  test_raise {|<div style=%{Css_gen.foo}></div>|};
+  [%expect {| The [style] attribute is not supported by ppx_html. Use [css] instead. |}]
 ;;

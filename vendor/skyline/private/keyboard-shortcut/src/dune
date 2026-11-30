@@ -6,3 +6,8 @@
    js_of_ocaml virtual_dom.ui_effect virtual_dom.keyboard virtual_dom)
  (preprocess
   (pps ppx_jane ppx_css bonsai.ppx_bonsai js_of_ocaml-ppx)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

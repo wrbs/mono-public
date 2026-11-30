@@ -49,7 +49,7 @@ module Stable = struct
 
     let t_of_sexp s = [%of_sexp: float option] s |> of_option
     let t_sexp_grammar = [%sexp_grammar: float option] |> Sexplib.Sexp_grammar.coerce
-    let equal = [%compare.equal: float]
+    let equal = ([%compare.equal: float] [@mode local])
     let%template equal = ([%compare.equal: float] [@mode local]) [@@mode m = local]
   end
 end
@@ -195,7 +195,7 @@ module Local = struct
           ~f:(fun f -> assert (Stdlib.( = ) (L.unsafe_value f) (S.unsafe_value f)))
       ;;
 
-      let%test ("unsafe_value nan" [@tags "no-js"]) =
+      let%test ("unsafe_value nan" [@tags "64-bits-only"]) =
         L.unsafe_value none |> globalize |> Float.is_nan
       ;;
     end

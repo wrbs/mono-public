@@ -2,9 +2,11 @@ open Import
 
 let ls_term (fetch_results : Path.Build.t -> string list Action_builder.t) =
   let+ builder = Common.Builder.term
-  and+ paths = Arg.(value & pos_all string [ "." ] & info [] ~docv:"DIR")
+  (* CR-someday Alizter: document this option *)
+  and+ paths = Arg.(value & pos_all string [ "." ] & info [] ~docv:"DIR" ~doc:None)
   and+ context =
-    Common.context_arg ~doc:"The context to look in. Defaults to the default context."
+    Common.context_arg
+      ~doc:(Some "The context to look in. Defaults to the default context.")
   in
   let common, config = Common.init builder in
   let request (_ : Dune_rules.Main.build_system) =
@@ -82,11 +84,10 @@ let ls_term (fetch_results : Path.Build.t -> string list Action_builder.t) =
     Console.print
       [ Pp.vbox @@ Pp.concat_map ~f:Pp.vbox paragraphs ~sep:(Pp.seq Pp.space Pp.space) ]
   in
-  Scheduler.go_with_rpc_server ~common ~config
+  Scheduler_setup.go_with_rpc_server ~common ~config
   @@ fun () ->
   let open Fiber.O in
-  Build.run_build_system ~common ~request
-  >>| fun (_ : (unit, [ `Already_reported ]) result) -> ()
+  Build.run_build_system ~request >>| fun (_ : (unit, [ `Already_reported ]) result) -> ()
 ;;
 
 module Aliases_cmd = struct

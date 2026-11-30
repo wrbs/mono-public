@@ -455,6 +455,120 @@ end = struct
   ;;
 end
 
+module Effect : sig
+  module Handler : sig
+    type t
+  end
+
+  val create_process : here:[%call_pos] -> (Handler.t @ local -> unit) -> Process.t
+  val delay : Handler.t @ local -> int -> unit
+  val wait_for_change : Handler.t @ local -> Signal_id.t -> unit
+  val wait_forever : Handler.t @ local -> unit
+  val forever : Handler.t @ local -> (Handler.t @ local -> unit) -> unit
+  val current_time : unit -> int
+end = struct
+  module Ops = struct
+    type _ t =
+      | Delay : int -> unit t
+      | Wait_for_change : Signal_id.t -> unit t
+      | Wait_forever : unit t
+  end
+
+  module E = Handled_effect.Make (Ops)
+  module Handler = E.Handler
+
+  let delay handler time_steps = E.perform handler (Delay time_steps)
+  let wait_for_change handler signal_id = E.perform handler (Wait_for_change signal_id)
+  let wait_forever handler = E.perform handler Wait_forever
+  let current_time () = current_time (Global_state.get_current_simulator ())
+
+  let rec forever handler f =
+    f handler;
+    forever handler f
+  ;;
+
+  let protect_with_process_context ~simulator ~process_id ~f =
+    let previous_simulator = !Global_state.current_simulator in
+    let previous_process_id = !Global_state.current_process_id in
+    Global_state.current_simulator := Some simulator;
+    Global_state.current_process_id := Some process_id;
+    Exn.protect ~f ~finally:(fun () ->
+      Global_state.current_simulator := previous_simulator;
+      Global_state.current_process_id := previous_process_id)
+  ;;
+
+  let run_body_with_process_context ~simulator ~process_id ~handler f =
+    let previous_simulator = !Global_state.current_simulator in
+    let previous_process_id = !Global_state.current_process_id in
+    Global_state.current_simulator := Some simulator;
+    Global_state.current_process_id := Some process_id;
+    match f handler with
+    | result ->
+      Global_state.current_simulator := previous_simulator;
+      Global_state.current_process_id := previous_process_id;
+      result
+    | exception exn ->
+      Global_state.current_simulator := previous_simulator;
+      Global_state.current_process_id := previous_process_id;
+      raise exn
+  ;;
+
+  let rec handle_result
+    :  t -> Process_id.t -> (Handler.t @ local -> unit)
+    -> (unit, unit) E.Result.t @ once unique -> unit
+    =
+    fun simulator process_id f -> function
+    | E.Value () -> run_repeatedly f
+    | E.Exception exn -> raise exn
+    | E.Operation (Delay delay, continuation) ->
+      schedule_continuation simulator process_id f ~delay continuation
+    | E.Operation (Wait_for_change signal_id, continuation) ->
+      let continuation = Unique.Once.make continuation in
+      Signal_id.add_on_change signal_id (fun () ->
+        schedule_continuation_once simulator process_id f ~delay:0 continuation)
+    | E.Operation (Wait_forever, _continuation) -> ()
+
+  and schedule_continuation
+    :  t -> Process_id.t -> (Handler.t @ local -> unit) -> delay:int
+    -> (unit, unit, unit) E.Continuation.t @ unique -> unit
+    =
+    fun simulator process_id f ~delay continuation ->
+    schedule_continuation_once
+      simulator
+      process_id
+      f
+      ~delay
+      (Unique.Once.make continuation)
+
+  and schedule_continuation_once
+    :  t -> Process_id.t -> (Handler.t @ local -> unit) -> delay:int
+    -> (unit, unit, unit) E.Continuation.t Unique.Once.t -> unit
+    =
+    fun simulator process_id f ~delay continuation ->
+    schedule_call simulator ~delay ~f:(fun () ->
+      protect_with_process_context ~simulator ~process_id ~f:(fun () ->
+        handle_result
+          simulator
+          process_id
+          f
+          (Handled_effect.continue (Unique.Once.take_exn continuation) () [])))
+
+  and run_repeatedly f =
+    let simulator = Global_state.get_current_simulator () in
+    let process_id = Global_state.get_current_process_id () in
+    handle_result
+      simulator
+      process_id
+      f
+      (E.run (fun handler ->
+         run_body_with_process_context ~simulator ~process_id ~handler f))
+  ;;
+
+  let create_process ~(here : [%call_pos]) f =
+    { Process.here; run = (fun () -> run_repeatedly f) }
+  ;;
+end
+
 let create (processes : Process.t list) =
   let processes_with_ids =
     List.mapi processes ~f:(fun process_id process -> process_id, process)
@@ -531,16 +645,31 @@ let rec run t ~time_limit =
   then run t ~time_limit
 ;;
 
-let create_clock ?initial_delay ~(here : [%call_pos]) ~time ~toggle signal =
+let create_clock
+  (type value)
+  ?initial_delay
+  ?initial_level
+  ~(here : [%call_pos])
+  ~time
+  ~toggle
+  (signal : value Signal.t)
+  =
+  let (module Value : Value_S with type t = value) = Signal.m signal in
   let initial_delay = Option.value initial_delay ~default:time in
-  let initial_iteration = ref true in
-  let toggle ~delay = (signal <--- toggle !!signal) ~delay in
-  Process.create ~here [ !&signal ] (fun () ->
-    match !initial_iteration with
-    | true ->
-      initial_iteration := false;
-      toggle ~delay:initial_delay
-    | false -> toggle ~delay:time)
+  Effect.(
+    create_process ~here (fun handler ->
+      let level =
+        match initial_level with
+        | Some initial_level ->
+          if not (Value.( = ) initial_level !!signal) then signal <-- initial_level;
+          ref initial_level
+        | None -> ref !!signal
+      in
+      delay handler initial_delay;
+      forever handler (fun handler ->
+        level := toggle !level;
+        signal <-- !level;
+        delay handler time)))
 ;;
 
 module Debug = struct

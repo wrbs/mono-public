@@ -8,10 +8,12 @@ let () =
     Stdlib.Sys.chdir (force Current_file.initial_dir);
     Test_node.Global_results_table.process_each_file
       ~f:(fun ~filename ~test_nodes ~postprocess ->
-        (* Under dune, [-source-tree-root] is the workspace root (from
-           ppx_inline_test's backend flags) while [filename] is relative to the
-           runner's cwd (the library dir), so joining them gives a path that doesn't
-           exist. Use [filename] as is, as previous releases did. *)
+        let filename =
+          match Ppx_inline_test_lib.source_tree_root () with
+          | None -> filename
+          | Some source_tree_root ->
+            Stdlib.Filename.concat source_tree_root (Stdlib.Filename.basename filename)
+        in
         Write_corrected_file.f
           test_nodes
           ~use_color:(Ppx_inline_test_lib.use_color ())
@@ -33,6 +35,7 @@ module Compact_loc = Compact_loc
 module Expectation_id = Expectation_id
 module Delimiter = String_node_format.Delimiter
 module Payload = Payload
+module Expect_node_info = Expect_node_info
 module Current_file = Current_file
 module Test_node = Test_node
 module Write_corrected_file = Write_corrected_file

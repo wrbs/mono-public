@@ -39,12 +39,7 @@ let app ~contents ~dimensions (local_ graph) =
     in
     View.hcat [ view; scrollbar ]
   in
-  let handler =
-    let%arr less_keybindings_handler in
-    fun (event : Event.t) ->
-      let%bind.Effect _ : Captured_or_ignored.t = less_keybindings_handler event in
-      Effect.return ()
-  in
+  let handler = less_keybindings_handler in
   ~view, ~handler
 ;;
 
@@ -56,5 +51,6 @@ let command =
   and file = anon ("FILE" %: File_path.arg_type) in
   fun () ->
     let%bind contents = Filesystem_async.read_file file in
-    Bonsai_term.start (fun ~dimensions graph -> app ~contents ~dimensions graph)
+    Bonsai_term_devtools_kernel.start (fun ~dimensions graph ->
+      app ~contents ~dimensions graph)
 ;;

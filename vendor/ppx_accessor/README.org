@@ -1,3 +1,4 @@
+#+title: =ppx_accessor=
 
 This extension provides two features:
 

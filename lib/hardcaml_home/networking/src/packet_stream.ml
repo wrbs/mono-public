@@ -11,16 +11,6 @@ module T = struct
   [@@deriving hardcaml]
 end
 
-module Pushback = struct
-  module From_sender = struct
-    type 'a t = { valid : 'a } [@@deriving hardcaml]
-  end
-
-  module From_receiver = struct
-    type 'a t = { ready : 'a } [@@deriving hardcaml]
-  end
-end
-
 module Always_helper = struct
   open Signal
   open Always

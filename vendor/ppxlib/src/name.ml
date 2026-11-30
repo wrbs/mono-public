@@ -112,6 +112,7 @@ module Allowlisted = struct
         "ocaml.nonlocal";
         "ocaml.tail";
         "ocaml.nontail";
+        "ocaml.poll";
         "ocaml.loop";
         "ocaml.tail_mod_cons";
         "ocaml.zero_alloc";
@@ -130,6 +131,7 @@ module Allowlisted = struct
         "ocaml.flatten_floats";
         "ocaml.represent_as_float_array";
         "ocaml.magic_staged_modes";
+        "ocaml.immediate_all_void_constructor";
       ]
 
   (* Allow list the following extensions.

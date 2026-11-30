@@ -1,5 +1,4 @@
 open Core
-open Poly
 
 let num_char n = Char.of_int_exn (Char.to_int '0' + n)
 
@@ -15,12 +14,13 @@ let data_line percentage =
   |> String.of_char_list
 ;;
 
-let%test _ = data_line 27 = "|----+----1----+----2----+--"
-let%test _ = data_line 0 = "|"
+let%test _ = String.( = ) (data_line 27) "|----+----1----+----2----+--"
+let%test _ = String.( = ) (data_line 0) "|"
 
 let%test _ =
-  data_line 100
-  = "|----+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----|"
+  String.( = )
+    (data_line 100)
+    "|----+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----|"
 ;;
 
 let narrow_data_line percentage =
@@ -37,15 +37,20 @@ let narrow_data_line percentage =
   |> String.of_char_list
 ;;
 
-let%test _ = narrow_data_line 27 = "|----1----2---"
-let%test _ = narrow_data_line 0 = "|"
-let%test _ = narrow_data_line 100 = "|----1----2----3----4----5----6----7----8----9----|"
+let%test _ = String.( = ) (narrow_data_line 27) "|----1----2---"
+let%test _ = String.( = ) (narrow_data_line 0) "|"
+
+let%test _ =
+  String.( = )
+    (narrow_data_line 100)
+    "|----1----2----3----4----5----6----7----8----9----|"
+;;
 
 let line ~narrow ~label ~value ~norm =
   let percentage = Option.value (Float.iround_towards_zero (value *. norm)) ~default:0 in
   assert (0 <= percentage && percentage <= 100);
   let pre =
-    if norm > 1.0
+    if Float.( > ) norm 1.0
     then sprintf "%10s %5.2f " label value
     else sprintf "%10s %8.0f " label value
   in
@@ -53,17 +58,20 @@ let line ~narrow ~label ~value ~norm =
 ;;
 
 let%test _ =
-  line ~narrow:false ~label:"bar1" ~value:1.05062 ~norm:10.0
-  = "      bar1  1.05 |----+----1"
+  String.( = )
+    (line ~narrow:false ~label:"bar1" ~value:1.05062 ~norm:10.0)
+    "      bar1  1.05 |----+----1"
 ;;
 
 let%test _ =
-  line ~narrow:false ~label:"bar2" ~value:499.6 ~norm:0.004 = "      bar2      500 |-"
+  String.( = )
+    (line ~narrow:false ~label:"bar2" ~value:499.6 ~norm:0.004)
+    "      bar2      500 |-"
 ;;
 
 let render ?(narrow = false) labels_and_values =
   if List.is_empty labels_and_values
-     || List.exists ~f:(fun (_, x) -> x < 0.0) labels_and_values
+     || List.exists ~f:(fun (_, x) -> Float.( < ) x 0.0) labels_and_values
   then
     failwiths
       "Text_graph.render: Labels and values should be non-empty and values must be \

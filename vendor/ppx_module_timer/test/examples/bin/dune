@@ -4,4 +4,4 @@
    hello_world_with_core_dependencies hello_world_with_lib_dependencies)
  (libraries core_unix.command_unix core ppx_module_timer_example_lib)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

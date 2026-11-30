@@ -11,7 +11,7 @@
 (source (github ocaml-dune/csexp))
 (documentation "https://ocaml-dune.github.io/csexp/")
 
-(generate_opam_files true)
+; (generate_opam_files true)
 
 (package
  (name csexp)

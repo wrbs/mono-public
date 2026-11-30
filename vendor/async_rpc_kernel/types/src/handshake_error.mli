@@ -37,4 +37,4 @@ type t : immutable_data with Error.Portable.t with Info.Portable.t =
 include Stringable.S with type t := t
 
 val to_exn : connection_description:Info.Portable.t -> t -> exn
-val to_error : connection_description:Info.Portable.t -> t -> Error.t
+val to_error : connection_description:Info.Portable.t -> t -> Error.t @ portable

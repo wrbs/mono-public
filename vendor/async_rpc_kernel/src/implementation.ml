@@ -21,6 +21,13 @@ module Expert = struct
   type implementation_result =
     | Replied
     | Delayed_response of unit Deferred.t
+
+  module Query_info = struct
+    type t = { metadata : Rpc_metadata.V2.t or_null }
+    [@@deriving sexp_of, fields ~getters]
+
+    let of_query (query : _ Query.Validated.t) = { metadata = query.metadata }
+  end
 end
 
 module F = struct
@@ -47,6 +54,20 @@ module F = struct
     ; here : Source_code_position.t
     }
 
+  module Streaming_rpc_expert = struct
+    type 'connection_state t =
+      { impl :
+          'connection_state
+          -> query_info:Expert.Query_info.t
+          -> Nothing.t Implementation_types.Direct_stream_writer.t
+          -> Bigstring.t @ local
+          -> pos:int
+          -> len:int
+          -> Streaming_initial_response.t Or_not_authorized.t Or_error.t Deferred.t
+      ; here : Source_code_position.t
+      }
+  end
+
   type 'connection_state t =
     | One_way :
         'msg Bin_prot.Type_class.reader
@@ -55,6 +76,7 @@ module F = struct
         -> 'connection_state t
     | One_way_expert :
         ('connection_state
+         -> query_info:Expert.Query_info.t
          -> Bigstring.t
          -> pos:int
          -> len:int
@@ -70,6 +92,7 @@ module F = struct
         -> 'connection_state t
     | Rpc_expert :
         ('connection_state
+         -> query_info:Expert.Query_info.t
          -> Expert.Responder.t
          -> Bigstring.t
          -> pos:int
@@ -80,15 +103,18 @@ module F = struct
     | Streaming_rpc :
         ('connection_state, 'query, 'init, 'update) streaming_rpc
         -> 'connection_state t
-    | Menu_rpc : Menu.Stable.V3.response Lazy.t -> 'connection_state t
+    | Streaming_rpc_expert :
+        'connection_state Streaming_rpc_expert.t
+        -> 'connection_state t
+    | Menu_rpc : Menu.With_kinds.t Lazy.t -> 'connection_state t
 
   let sexp_of_t _ = function
     | One_way_expert _ | One_way _ -> [%message "one-way"]
     | Rpc_expert _ | Rpc _ | Menu_rpc _ -> [%message "rpc"]
-    | Streaming_rpc _ -> [%message "streaming-rpc"]
+    | Streaming_rpc _ | Streaming_rpc_expert _ -> [%message "streaming-rpc"]
   ;;
 
-  let lift_result_bind_deferred ~f = function
+  let lift_result_bind_deferred ~(f @ local) = function
     | Ok (Or_not_authorized.Authorized a) -> f a
     | (Ok (Not_authorized _) | Error _) as t -> Eager_deferred.return t
   ;;
@@ -108,9 +134,9 @@ module F = struct
       One_way (bin_msg, impl, here)
     | One_way_expert impl ->
       One_way_expert
-        (fun state buf ~pos ~len ->
+        (fun state ~query_info buf ~pos ~len ->
           lift_result_bind_deferred (f state) ~f:(fun authorized_state ->
-            impl authorized_state buf ~pos ~len))
+            impl authorized_state ~query_info buf ~pos ~len))
     | Rpc (bin_query, bin_response, impl, error, Blocking, here) ->
       let impl state q =
         lift_result_bind (f state) ~f:(fun authorized_state -> impl authorized_state q)
@@ -124,15 +150,15 @@ module F = struct
       Rpc (bin_query, bin_response, impl, error, Deferred, here)
     | Menu_rpc impl -> Menu_rpc impl
     | Rpc_expert (impl, Blocking) ->
-      let impl state resp buf ~pos ~len =
+      let impl state ~query_info resp buf ~pos ~len =
         lift_result_bind (f state) ~f:(fun authorized_state ->
-          impl authorized_state resp buf ~pos ~len)
+          impl authorized_state ~query_info resp buf ~pos ~len)
       in
       Rpc_expert (impl, Blocking)
     | Rpc_expert (impl, Deferred) ->
-      let impl state resp buf ~pos ~len =
+      let impl state ~query_info resp buf ~pos ~len =
         lift_result_bind_deferred (f state) ~f:(fun authorized_state ->
-          impl authorized_state resp buf ~pos ~len)
+          impl authorized_state ~query_info resp buf ~pos ~len)
       in
       Rpc_expert (impl, Deferred)
     | Streaming_rpc
@@ -166,6 +192,13 @@ module F = struct
         ; here
         ; leave_open_on_exception
         }
+    | Streaming_rpc_expert { impl; here } ->
+      let impl state ~query_info writer (buf @ local) ~pos ~len =
+        lift_result_bind_deferred (f state) ~f:(fun authorized_state ->
+          impl authorized_state ~query_info writer buf ~pos ~len)
+        [@nontail]
+      in
+      Streaming_rpc_expert { impl; here }
   ;;
 
   let lift_deferred
@@ -186,8 +219,8 @@ module F = struct
         , here )
     | One_way_expert impl ->
       One_way_expert
-        (fun state buf ~pos ~len ->
-          lift_and_bind state ~f:(fun state -> impl state buf ~pos ~len))
+        (fun state ~query_info buf ~pos ~len ->
+          lift_and_bind state ~f:(fun state -> impl state ~query_info buf ~pos ~len))
     | Rpc (bin_query, bin_response, impl, error, Blocking, here) ->
       Rpc
         ( bin_query
@@ -207,13 +240,15 @@ module F = struct
     | Menu_rpc impl -> Menu_rpc impl
     | Rpc_expert (impl, Deferred) ->
       Rpc_expert
-        ( (fun state resp buf ~pos ~len ->
-            lift_and_bind state ~f:(fun state -> impl state resp buf ~pos ~len))
+        ( (fun state ~query_info resp buf ~pos ~len ->
+            lift_and_bind state ~f:(fun state ->
+              impl state ~query_info resp buf ~pos ~len))
         , Deferred )
     | Rpc_expert (impl, Blocking) ->
       Rpc_expert
-        ( (fun state resp buf ~pos ~len ->
-            lift_and_bind state ~f:(fun state -> return (impl state resp buf ~pos ~len)))
+        ( (fun state ~query_info resp buf ~pos ~len ->
+            lift_and_bind state ~f:(fun state ->
+              return (impl state ~query_info resp buf ~pos ~len)))
         , Deferred )
     | Streaming_rpc
         { bin_query_reader
@@ -240,6 +275,17 @@ module F = struct
         ; here
         ; leave_open_on_exception
         }
+    | Streaming_rpc_expert { impl; here } ->
+      (* Lifting through a deferred means we don't call [impl] synchronously so we need to
+         copy the payload into a buffer we own. *)
+      Streaming_rpc_expert
+        { impl =
+            (fun state ~query_info writer buf ~pos ~len ->
+              let copied_buf = Bigstring.sub buf ~pos ~len in
+              lift_and_bind state ~f:(fun state ->
+                impl state ~query_info writer copied_buf ~pos:0 ~len))
+        ; here
+        }
   ;;
 end
 
@@ -263,6 +309,13 @@ type 'connection_state t =
 let description t = { Description.name = Rpc_tag.to_string t.tag; version = t.version }
 let shapes t = fst (force t.shapes)
 let digests t = snd (force t.shapes)
+
+let kind t : Rpc_kind.t =
+  match t.f with
+  | F.One_way _ | F.One_way_expert _ -> One_way
+  | F.Rpc _ | F.Rpc_expert _ | F.Menu_rpc _ -> Rpc
+  | F.Streaming_rpc _ | F.Streaming_rpc_expert _ -> Streaming_rpc
+;;
 
 let lift (type a b) (t : a t) ~(f : b -> a) : b t =
   { t with f = F.lift t.f ~f:(fun b -> Ok (Or_not_authorized.Authorized (f b))) }

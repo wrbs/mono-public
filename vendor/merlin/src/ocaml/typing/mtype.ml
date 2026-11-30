@@ -458,7 +458,7 @@ let scrape env mty =
   | _ -> mty
 
 let () =
-  Printtyp.expand_module_type := expand ;
+  Out_type.expand_module_type := expand ;
   Env.scrape_alias := scrape_alias_lazy ;
   Env.scrape_lazy := scrape_lazy
 
@@ -548,14 +548,7 @@ and nondep_sig_item env va ids = function
       let pres, mty = nondep_mty_with_presence env va ids pres md.md_type in
       Sig_module(id, pres, {md with md_type = mty}, rs, vis)
   | Sig_modtype(id, d, vis) ->
-      begin try
-        Sig_modtype(id, nondep_modtype_decl env ids d, vis)
-      with Ctype.Nondep_cannot_erase _ as exn ->
-        match va with
-          Co -> Sig_modtype(id, {mtd_type=None; mtd_loc=Location.none;
-                                 mtd_attributes=[]; mtd_uid = d.mtd_uid}, vis)
-        | _  -> raise exn
-      end
+      Sig_modtype(id, nondep_modtype_decl env ids d, vis)
   | Sig_class(id, d, rs, vis) ->
       Sig_class(id, Ctype.nondep_class_declaration env ids d, rs, vis)
   | Sig_class_type(id, d, rs, vis) ->
@@ -941,6 +934,8 @@ let lower_nongen nglev mty =
       | _ ->
           super.it_do_type_expr it ty
     in
-    let it = {super with it_do_type_expr} in
-    it.it_module_type it mty
+  let it_mode_expr m =
+    if not (Mode.Alloc.check_generic m) then Mode.Alloc.update_level nglev m in
+  let it = {super with it_do_type_expr; it_mode_expr} in
+  it.it_module_type it mty
   end

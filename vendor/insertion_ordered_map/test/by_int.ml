@@ -2,7 +2,7 @@ open! Core
 include Insertion_ordered_map.Make_binable (Core.Int)
 
 module Simple = struct
-  type 'value t = (int * 'value) list [@@deriving bin_io, compare]
+  type 'value t = (int * 'value) list [@@deriving bin_io, compare ~localize]
 
   let empty = []
 
@@ -76,13 +76,16 @@ module Accessors = struct
       ( Insertion_ordered_map.set insertion_ordered_map ~key:existing_key ~data
       , Simple.set simple ~key:existing_key ~data )
     | Update ->
-      ( Insertion_ordered_map.update insertion_ordered_map existing_key ~f:(Fn.const data)
-      , Simple.update simple existing_key ~f:(Fn.const data) )
+      ( Insertion_ordered_map.update
+          insertion_ordered_map
+          existing_key
+          ~f:(fun (_ : _ option) -> data)
+      , Simple.update simple existing_key ~f:(fun (_ : _ option) -> data) )
     | Change ->
       ( Insertion_ordered_map.change
           insertion_ordered_map
           existing_key
-          ~f:(Fn.const (Some data))
-      , Simple.update simple existing_key ~f:(Fn.const data) )
+          ~f:(fun (_ : _ option) -> Some data)
+      , Simple.update simple existing_key ~f:(fun (_ : _ option) -> data) )
   ;;
 end

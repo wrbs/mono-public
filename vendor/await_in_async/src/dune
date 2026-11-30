@@ -1,0 +1,6 @@
+(library
+ (name await_in_async)
+ (public_name await_in_async)
+ (libraries async_kernel await.kernel core handled_effect)
+ (preprocess
+  (pps ppx_debug_assert ppx_jane -compare-require-explicit-locality)))

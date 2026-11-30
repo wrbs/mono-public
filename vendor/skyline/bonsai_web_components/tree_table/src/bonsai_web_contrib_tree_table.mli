@@ -43,6 +43,15 @@ module Row : sig
     -> ('key * ('key, 'data) t) compare
     -> ('key * ('key, 'data) t) compare
 
+  (** Compares two rows by their root-to-leaf paths, i.e. in the order the tree table
+      displays them: walk both paths in parallel, comparing each [(key, data)] step with
+      [compare_element] and breaking ties with [compare_key]; if one path is a prefix of
+      the other, the ancestor comes first. *)
+  val compare_by_path
+    :  compare_key:'key compare
+    -> compare_element:('key * 'data) compare
+    -> ('key, 'data) t compare
+
   (** Maps over the data inside the row and all of its stored ancestors *)
   val map_data : ('key, 'a) t -> f:('a -> 'b) -> ('key, 'b) t
 

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 open Ppxlib_jane
 
@@ -42,7 +42,7 @@ let gen_t
             ; pjka_desc =
                 Pjk_mod
                   ( { pjka_loc = loc
-                    ; pjka_desc = Pjk_abbreviation ({ txt = Lident "value"; loc }, [])
+                    ; pjka_desc = Pjk_abbreviation { txt = Lident "value"; loc }
                     }
                   , [ Loc.make ~loc (Mode "contended")
                     ; Loc.make ~loc (Mode "non_float")

@@ -23,13 +23,14 @@ let available_exes ~dir (exes : Executables.t) =
       libs
       (`Exe exes.names)
       exes.buildable.libraries
+      ~allow_unused_libraries:exes.buildable.allow_unused_libraries
       ~pps
       ~dune_version
       ~forbidden_libraries:exes.forbidden_libraries
       ~allow_overlaps:exes.buildable.allow_overlapping_dependencies
   in
   (* CR-someday rgrinberg: what if a preprocessor is unavailable? *)
-  let+ available = Lib.Compile.direct_requires compile_info in
+  let+ available = Lib.Compile.direct_requires compile_info ~for_:Ocaml in
   Resolve.is_ok available
 ;;
 

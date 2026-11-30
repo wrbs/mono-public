@@ -4,7 +4,7 @@ open! Bonsai_term
 open Bonsai.Let_syntax
 
 let app ~(dimensions : Dimensions.t Bonsai.t) (local_ _graph)
-  : view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t
+  : view:View.t Bonsai.t * handler:(Event.t -> Captured_or_ignored.t Effect.t) Bonsai.t
   =
   let view =
     let%arr dimensions in
@@ -22,7 +22,7 @@ let app ~(dimensions : Dimensions.t Bonsai.t) (local_ _graph)
          ~fg:(Attr.Color.rgb ~r:100 ~g:110 ~b:255)
          ~bg:(Attr.Color.rgb ~r:0 ~g:10 ~b:55)
   in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -30,6 +30,6 @@ let command =
   Async.Command.async_or_error
     ~summary:{|Hello world!|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;
 (* $MDX part-end *)

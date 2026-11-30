@@ -313,7 +313,9 @@ let regular_impl
       Vdom.Node.a ~attrs:(href_and_target url target :: attrs) contents
     | _ ->
       let on_click = if disabled then Effect.Ignore else on_click in
-      Vdom.Node.button ~attrs:(Vdom.Attr.on_click (fun _ -> on_click) :: attrs) contents
+      Vdom.Node.button
+        ~attrs:(Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click) :: attrs)
+        contents
   in
   match dropdown with
   | Some dropdown ->
@@ -326,7 +328,7 @@ let regular_impl
           ; Style.css_reset
           ; Style.Regular.dropdown
           ; attrs_common
-          ; Vdom.Attr.on_click (fun _ -> on_click)
+          ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
           ]
         [ Codicons.svg Chevron_down ]
     in
@@ -407,7 +409,7 @@ let compact_impl
         ~attrs:
           [ Style.Compact.button
           ; Style.css_reset
-          ; Vdom.Attr.on_click (fun _ -> on_click)
+          ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
           ; autofocus
           ; Test_selector.attr_of_opt test_selector
           ]
@@ -421,7 +423,7 @@ let compact_impl
         ~attrs:
           [ Style.Compact.dropdown
           ; Style.css_reset
-          ; Vdom.Attr.on_click (fun _ -> on_click)
+          ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
           ]
         [ Codicons.svg ~size:(`Px 8) Triangle_down ]
     | None -> Vdom.Node.none
@@ -466,7 +468,7 @@ let dropdown_menu ~disabled ~on_open menu graph =
       if disabled then Effect.Ignore else Effect.Many [ on_open; toggle ]
     in
     let on_contextmenu =
-      Vdom.Attr.on_contextmenu (fun event ->
+      Vdom.Attr.on_contextmenu_js_of_ocaml (fun event ->
         Js_of_ocaml.Dom.preventDefault event;
         open_effect)
     in
@@ -699,7 +701,7 @@ let icon ?test_selector ?loading ?dropdown ?disabled ?intent ?tooltip ~on_click 
     ~intent:(Bonsai.transpose_opt intent)
     ~tooltip:(Bonsai.transpose_opt tooltip)
     ?dropdown
-    ~icon:(Bonsai.map icon ~f:Option.some)
+    ~icon:(icon >>| Option.some)
     ~test_selector:(Bonsai.transpose_opt test_selector)
     ~on_click
     (return "")
@@ -754,7 +756,8 @@ let link
     Vdom.Node.a ~attrs:(href_and_target url target :: attrs) content
   | _ ->
     let on_click =
-      Vdom.Attr.on_click (fun _ -> if disabled then Effect.Ignore else on_click)
+      Vdom.Attr.on_click_js_of_ocaml (fun _ ->
+        if disabled then Effect.Ignore else on_click)
     in
     Vdom.Node.button ~attrs:(on_click :: attrs) content
 ;;

@@ -1,5 +1,6 @@
 open! Core
 open! Bonsai_web
+module View = Bonsai_web_legacy_view
 open! Bonsai.Let_syntax
 
 module type Tab = sig
@@ -112,7 +113,9 @@ let primary_tab ~active ~notification ~on_click title =
   match active with
   | true -> Vdom.Node.div ~attrs:[ Style.tab; Style.active ] [ title ]
   | false ->
-    Vdom.Node.button ~attrs:[ Style.tab; Vdom.Attr.on_click (const on_click) ] [ title ]
+    Vdom.Node.button
+      ~attrs:[ Style.tab; Vdom.Attr.on_click_js_of_ocaml (const on_click) ]
+      [ title ]
 ;;
 
 let secondary_tab ~active ~notification ~on_click ~tooltip icon =
@@ -130,7 +133,7 @@ let secondary_tab ~active ~notification ~on_click ~tooltip icon =
   | false ->
     Vdom.Node.button
       ~attrs:
-        [ Vdom.Attr.on_click (const on_click)
+        [ Vdom.Attr.on_click_js_of_ocaml (const on_click)
         ; Style.tab
         ; Style.secondary
         ; Skyline_tooltip_v1.text tooltip

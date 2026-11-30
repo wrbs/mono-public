@@ -80,6 +80,9 @@ val with_colors' : ?fill_backdrop:bool -> ?fg:Attr.Color.t -> ?bg:Attr.Color.t -
     "line-wrapping" algorithm) *)
 val uchar_tty_width : Uchar.t -> int
 
+(** Width after applying the escaping performed by [text]. *)
+val rendered_uchar_width : Uchar.t -> int
+
 (** The [Tag] API allows you to associate arbitrary information with a [View.t] and look
     it up later. For more information, see the doc comments in [Tag.For_view]. *)
 module Tag : Tag.For_view with type view := t

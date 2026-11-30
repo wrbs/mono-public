@@ -1,0 +1,7 @@
+(library
+ (name sockaddr)
+ (public_name netlib.sockaddr)
+ (libraries core core_kernel.iobuf mac_address net_stringable)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality
+    -require-template-extension)))

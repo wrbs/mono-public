@@ -147,86 +147,7 @@ module Http = struct
 
   let[@inline] http_code_is_success http_code = http_code >= 200 && http_code < 300
   let headers curl = Curl.get_headers curl [ CURLH_HEADER ] ~request:(-1)
-
-  module Streaming_state = struct
-    type t =
-      { curl : Curl.t
-      ; multi_handle : Curl.Multi.mt
-      ; writer : Bigstring.t Pipe.Writer.t
-      ; headers_ready : unit Ivar.t
-      ; mutable first_chunk_received : bool
-      ; mutable paused : bool
-      ; mutable transfer_done : bool
-      }
-
-    let unpause t =
-      t.paused <- false;
-      Curl.pause t.curl [];
-      Curl.Multi.action_timeout t.multi_handle
-    ;;
-
-    let pause t =
-      t.paused <- true;
-      don't_wait_for
-        (let%map.Deferred () = Pipe.pushback t.writer in
-         if t.paused && not t.transfer_done then unpause t)
-    ;;
-
-    let create ~curl ~multi_handle ~writer ~headers_ready =
-      let t =
-        { curl
-        ; multi_handle
-        ; writer
-        ; headers_ready
-        ; first_chunk_received = false
-        ; paused = false
-        ; transfer_done = false
-        }
-      in
-      (* If the consumer closes the reader, actively wake up curl so the next write
-         callback can return [Curl.Abort]. Without this, a paused transfer would sit
-         forever waiting for the pipe to drain. (A transfer that is neither paused nor
-         actively transferring data still has to rely on libcurl's own timeouts to notice;
-         cancelling such a transfer cleanly would require exposing [Curl.Multi.remove]
-         through [Curl_async], which is out of scope here.) *)
-      don't_wait_for
-        (let%map.Deferred () = Pipe.closed writer in
-         if t.paused && not t.transfer_done then unpause t);
-      t
-    ;;
-
-    let mark_first_chunk_received t =
-      if not t.first_chunk_received
-      then (
-        t.first_chunk_received <- true;
-        Ivar.fill_if_empty t.headers_ready ())
-    ;;
-
-    let mark_transfer_done t =
-      t.transfer_done <- true;
-      Ivar.fill_if_empty t.headers_ready ()
-    ;;
-
-    let can_write t = Deferred.is_determined (Pipe.pushback t.writer)
-  end
-
   let default_streaming_buffer_size_budget = 16 (* 256kB with curl's 16kB chunks *)
-
-  let create_streaming_writefunction (streaming_state : Streaming_state.t) =
-    stage (fun bstr ->
-      Streaming_state.mark_first_chunk_received streaming_state;
-      match Pipe.is_closed streaming_state.writer with
-      | true -> Curl.Abort
-      | false ->
-        (match Streaming_state.can_write streaming_state with
-         | false ->
-           Streaming_state.pause streaming_state;
-           Curl.Pause
-         | true ->
-           let chunk = Bigstring.copy bstr in
-           Pipe.write_without_pushback streaming_state.writer chunk;
-           Curl.Proceed ()))
-  ;;
 
   let with_streaming_response t ?streaming_buffer_size_budget curl ~f =
     let headers_ready = Ivar.create () in
@@ -238,14 +159,23 @@ module Http = struct
     in
     let body =
       Pipe_with_writer_error.create_reader ~size_budget (fun writer ->
-        let streaming_state =
-          Streaming_state.create ~curl ~multi_handle:t.multi_handle ~writer ~headers_ready
+        let unpause () =
+          Exn.protect
+            ~f:(fun () -> Curl.pause curl [])
+            ~finally:(fun () ->
+              (* Always trigger a timeout even if [pause] raises because otherwise an
+                 aborted transfer may not be considered finished by libcurl *)
+              Curl.Multi.action_timeout t.multi_handle)
+        in
+        let streaming_body =
+          Streaming_body.create ~writer ~unpause ~on_response_ready:(fun () ->
+            Ivar.fill_if_empty headers_ready ())
         in
         Curl.set_writefunction_buf
           curl
-          (create_streaming_writefunction streaming_state |> unstage);
+          (Streaming_body.writefunction streaming_body |> unstage);
         let%map.Deferred result = perform t curl in
-        Streaming_state.mark_transfer_done streaming_state;
+        Streaming_body.notify_transfer_done streaming_body;
         Ivar.fill_exn transfer_result result;
         result)
     in
@@ -286,4 +216,8 @@ module Expert = struct
   let perform = perform
   let perform_curl = perform_curl
   let multi_handle { multi_handle; _ } = multi_handle
+end
+
+module For_testing = struct
+  module Streaming_body = Streaming_body
 end

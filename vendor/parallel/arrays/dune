@@ -5,4 +5,4 @@
    unboxed_datatypes)
  (ocamlopt_flags :standard -flambda2-join-algorithm n-way)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

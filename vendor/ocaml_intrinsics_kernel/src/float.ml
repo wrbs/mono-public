@@ -1,3 +1,5 @@
+open Basement.Primitives
+
 external min
   :  (float[@unboxed]) @ local
   -> (float[@unboxed]) @ local
@@ -68,7 +70,7 @@ module Unboxed = struct
 
   external iround_current
     :  (float#[@unboxed])
-    -> (int64#[@unboxed])
+    -> (Int64_u.t[@unboxed])
     @@ portable
     = "caml_simd_cast_float64_int64_bytecode" "caml_simd_cast_float64_int64"
   [@@noalloc] [@@builtin] [@@no_effects] [@@no_coeffects]

@@ -1,0 +1,7 @@
+(library
+ (name ppx_ox_runtime)
+ (public_name ppx_ox.runtime)
+ (libraries ox.kernel)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality))
+ (ocamlopt_flags :standard -O3))

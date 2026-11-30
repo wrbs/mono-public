@@ -110,10 +110,10 @@ let range' ~compare ~stride ?(start = `inclusive) ?(stop = `exclusive) start_i s
          f i;
          loop next_i)
     | Less, `Greater | Greater, `Less ->
-      (* stepped past [stop_i].  Finished. *)
+      (* stepped past [stop_i]. Finished. *)
       ()
     | Equal, _ ->
-      (* reached [stop_i].  Finished. *)
+      (* reached [stop_i]. Finished. *)
       (match stop with
        | `inclusive -> f i
        | `exclusive -> ())
@@ -441,7 +441,7 @@ let concat ts =
 
 let concat_list (ts @ m) =
   (create [@alloc a]) (fun ~f ->
-    (* List.iter isn't local, but we need to convince it's fine here*)
+    (* List.iter isn't local, but we need to convince it's fine here *)
     let rec aux = function
       | [] -> ()
       | x :: xs ->
@@ -596,16 +596,16 @@ include M
 
 module Using_effects = struct
   module Unique_driver = struct
-    type (_, _) effect = Yield : 'a -> (unit, 'a) effect
+    type (_, _) op = Yield : 'a -> (unit, 'a) op
 
     module E = Handled_effect.Make1 (struct
-        type ('a, 'p) t = ('a, 'p) effect
+        type ('a, 'p) t = ('a, 'p) op
       end)
 
     type 'a t = (unit, unit, 'a, unit) E.Continuation.t
 
     type 'a step =
-      | Next of 'a @@ aliased global * 'a t
+      | Next of 'a @@ global * 'a t
       | Done
 
     let create t =

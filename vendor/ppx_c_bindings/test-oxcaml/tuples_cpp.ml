@@ -1,8 +1,3 @@
-[%%c
-  {|
-  extern "C" {
-|}]
-
 (* just copy the non cpp tests since we're just smoke testing the syntax works as
    expected... *)
 (*$ Ppx_c_bindings_test_oxcaml_cinaps_helpers.include_file ~file:"tuples.ml" [] *)
@@ -572,5 +567,3 @@ let%expect_test "unboxed local tuples" =
 ;;
 
 (*$*)
-
-[%%c {| } /* extern "C" */ |}]

@@ -2,7 +2,8 @@ open! Base
 include Binable_any_intf
 
 module%template
-  [@kind k = (float32, float64, bits32, bits64, word)] Of_binable
+  [@kind k = (float32, float64, bits32, bits64, word)]
+  Of_binable
     (Boxed : sig
      @@ portable
        type t
@@ -46,6 +47,7 @@ struct
   ;;
 
   let bin_writer_t = [%bin_writer: t]
+  let bin_writer_t__local = [%bin_writer_local: t]
   let bin_reader_t = [%bin_reader: t]
   let bin_t = [%bin_type_class: t]
 end

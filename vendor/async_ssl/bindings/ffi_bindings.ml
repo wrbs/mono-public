@@ -446,7 +446,7 @@ module Bindings (F : Cstubs.FOREIGN) = struct
     let length = foreign "ASN1_STRING_length" Ctypes.(t @-> returning int)
 
     (* returns internal pointer, do not free (source: manpage of ASN1_STRING_data(3)) *)
-    let data = foreign "ASN1_STRING_data" Ctypes.(t @-> returning string)
+    let data = foreign "ASN1_STRING_get0_data" Ctypes.(t @-> returning string)
   end
 
   module X509_name_entry = struct

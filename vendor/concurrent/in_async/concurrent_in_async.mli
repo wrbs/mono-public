@@ -1,8 +1,15 @@
 open! Core
-open Async
-open Await
+open Async_kernel
+open Await_kernel
+module Concurrent := Concurrent_kernel
 
 (** An implementation of concurrency that uses {!Async} to spawn concurrent tasks.
+
+    To use this module, usually you'll want to call {!run_with_concurrent}, which
+    immediately invokes a function with a {!Concurrent.t} that spawns tasks onto the async
+    scheduler. For cases where you explicitly don't want the function to start executing
+    immediately, you can call {!schedule_with_concurrent}, which always schedules a new
+    Async job.
 
     {1 Example}
 
@@ -11,15 +18,13 @@ open Await
 
       let result = Ivar.create ();;
 
-      Concurrent_in_async.schedule_with_concurrent
-        Await.Terminator.unkillable
-        ~f:(fun conc ->
-          (* Create a new scope for concurrent tasks to be spawned in *)
-          Concurrent.with_scope conc () ~f:(fun s ->
-            (* [Concurrent.spawn_onto_initial] allows nonportable tasks to be spawned *)
-            Concurrent.spawn_onto_initial s ~f:(fun _ _ _c ->
-              Ivar.fill_exn result "hello from another concurrent task"))
-          [@nontail])
+      Concurrent_in_async.run_with_concurrent Await.Terminator.unkillable ~f:(fun conc ->
+        (* Create a new scope for concurrent tasks to be spawned in *)
+        Concurrent.with_scope conc () ~f:(fun s ->
+          (* [Concurrent.spawn_onto_initial] allows nonportable tasks to be spawned *)
+          Concurrent.spawn_onto_initial s ~f:(fun _ _ _c ->
+            Ivar.fill_exn result "hello from another concurrent task"))
+        [@nontail])
     ]}
 
     The {{!Concurrent.with_options} spawn options} are interpreted as follows:
@@ -27,13 +32,28 @@ open Await
     - [affinity]: Ignored
     - [name]: Ignored *)
 
-(** [schedule_with_concurrent terminator ~f] schedules [f conc] to be run on the async
-    scheduler, where [conc] is an implementation of concurrency which spawns tasks onto
-    the async scheduler. The tasks are given {{!Capsule.Access.t} access} to the
-    {{!Capsule.Initial.k} initial} capsule, which allows them to run nonportable functions
-    via {!Concurrent.spawn_onto_initial}.
+(** [run_with_concurrent terminator ~f] immediately invokes [f conc], where [conc] is an
+    implementation of concurrency which spawns tasks onto the async scheduler. Returns a
+    [Deferred.t] which will become determined with the result of [f] when it returns.
 
-    [?monitor] and [?priority], if passed, are forwarded onto {!Async.schedule} *)
+    The tasks are given {{!Capsule.Access.t} access} to the {{!Capsule.Initial.k} initial}
+    capsule, which allows them to run nonportable functions via
+    {!Concurrent.spawn_onto_initial}.
+
+    [?monitor] and [?priority], if passed, are forwarded onto {!Async.schedule} when
+    spawning tasks; [f] itself runs in the current async job. *)
+val run_with_concurrent
+  :  ?monitor:Monitor.t
+  -> ?priority:Priority.t
+  -> Terminator.t @ local
+  -> f:(Capsule.Initial.k Capsule.Access.boxed Concurrent.t @ local -> 'a) @ once
+  -> 'a Deferred.t
+
+(** [schedule_with_concurrent terminator ~f] is like {!run_with_concurrent}, except that
+    [f conc] is scheduled as a new async job rather than being invoked immediately.
+
+    [?monitor] and [?priority], if passed, are forwarded onto {!Async.schedule}, both for
+    the job running [f] and when spawning tasks. *)
 val schedule_with_concurrent
   :  ?monitor:Monitor.t
   -> ?priority:Priority.t
@@ -79,7 +99,8 @@ module Portable : sig
   (** [scheduler ()] is a handle that allows spawning concurrent tasks in the Async
       scheduler from other threads. It uses the thread-safe external job queue in the
       async scheduler under the hood, so is less efficient than the non-portable
-      [scheduler] if you don't need to spawn tasks from arbitrary threads.
+      [scheduler] if you don't need to spawn tasks from arbitrary threads. Spawned tasks
+      inherit the Async execution context that was active when [scheduler] was called.
 
       {b Usage example}
 
@@ -125,4 +146,12 @@ module Portable : sig
   val scheduler
     :  unit
     -> Capsule.Initial.k Capsule.Access.boxed Concurrent.Scheduler.t @ portable
+
+  (** [scheduler_with_context execution_context] is a handle that allows spawning
+      concurrent tasks in the Async scheduler with a given execution context. It can be
+      called from outside Async. *)
+  val scheduler_with_context
+    :  Execution_context.t Capsule.Initial.Data.t
+    -> Capsule.Initial.k Capsule.Access.boxed Concurrent.Scheduler.t @ portable
+    @@ portable
 end

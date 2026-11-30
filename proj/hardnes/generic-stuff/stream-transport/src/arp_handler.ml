@@ -5,8 +5,6 @@ open! Signal
 open struct
   open Hardcaml_hobby_boards
   module Axi32 = Ethernet.Axi32
-  module Ethernet = Ethernet
-  module Ethernet_types = Ethernet_types
 end
 
 module I = struct

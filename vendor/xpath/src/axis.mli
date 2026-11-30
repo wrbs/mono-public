@@ -14,4 +14,4 @@ type t =
   | Preceding
   | Preceding_sibling
   | Self
-[@@deriving sexp_of, compare, enumerate, variants, string]
+[@@deriving sexp_of, compare ~localize, enumerate, variants, string]

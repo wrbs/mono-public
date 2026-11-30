@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type t = core_type
@@ -18,7 +18,7 @@ let get_rhs_expression ~loc ~index ~element:_ ~number_of_elements =
   pexp_let
     Immutable
     Nonrecursive
-    [ value_binding ~pat:pattern ~expr:[%expr record] ~modes:[] ]
+    [ value_binding ~pat:pattern ~expr:[%expr record] ~constraint_:None ~modes:[] ]
     [%expr x]
 ;;
 
@@ -45,7 +45,7 @@ let set_rhs_expression ~loc ~index ~element:_ ~number_of_elements ~expression_to
   pexp_let
     Immutable
     Nonrecursive
-    [ value_binding ~pat:pattern ~expr:[%expr record] ~modes:[] ]
+    [ value_binding ~pat:pattern ~expr:[%expr record] ~constraint_:None ~modes:[] ]
     tuple_building_expression
 ;;
 
@@ -100,6 +100,7 @@ let create_expression ~loc ~constructor_declarations ~local =
         [ value_binding
             ~pat:(pvar (generate_temp_idenfier unreversed_index))
             ~expr
+            ~constraint_:None
             ~modes:[]
         ]
         acc)

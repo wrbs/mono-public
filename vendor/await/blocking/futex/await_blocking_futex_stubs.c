@@ -1,8 +1,8 @@
-#include "caml/version.h"
 #include "caml/memory.h"
 #include "caml/misc.h"
 #include "caml/mlvalues.h"
 #include "caml/signals.h"
+#include "caml/custom.h"
 
 #include <stdatomic.h>
 #include <stdint.h>
@@ -20,24 +20,6 @@ extern int __ulock_wake(uint32_t operation, void *addr, uint64_t wake_value);
 #include <linux/futex.h>
 #endif
 
-#if (OCAML_VERSION_MAJOR <= 4) || (defined JANE_STREET_HAS_NO_DOMAINS)
-
-
-// Inlined from their definitions in runtime5 for runtime4 compatibility, as these aren't
-// defined in runtime4.
-
-Caml_inline value Val_ptr(void *p) {
-  CAMLassert(((value)p & 1) == 0);
-  return (value)p + 1;
-}
-
-Caml_inline void *Ptr_val(value val) {
-  CAMLassert(val & 1);
-  return (void *)(val - 1);
-}
-
-#endif
-
 // On macOS, the __ulock functions operate on 64-bit values.
 #ifdef __APPLE__
 typedef uint64_t futex_word_t;
@@ -45,33 +27,46 @@ typedef uint64_t futex_word_t;
 typedef uint32_t futex_word_t;
 #endif
 
-// We use a futex per thread to avoid contention / spurious wakeups.  However, a single
-// futex would be sufficient for correctness.  In other words, you can remove the
-// [__thread] specifier and everything will still work, but will likely perform worse.
-static __thread _Atomic futex_word_t futex_for_thread = 0;
-
-#define Futex_val(v_futex) ((_Atomic futex_word_t *)(Ptr_val(v_futex)))
+#define Futex_val(v_futex) (*(_Atomic futex_word_t **)(Data_custom_val(v_futex)))
 
 // See [await_blocking_futex.ml] for documentation for these functions.
 
-CAMLprim value await_blocking_futex_get(value v_unit /* immediate */) {
-  CAMLparam0();
-  (void)v_unit;
-  _Atomic futex_word_t *futex = &futex_for_thread;
-  CAMLreturn(Val_ptr(futex));
+static void futex_finalize(value v_futex) {
+  _Atomic futex_word_t *futex = Futex_val(v_futex);
+  caml_stat_free(futex);
 }
 
-CAMLprim value await_blocking_futex_count(value v_futex /* immediate */) {
-  CAMLparam0();
+static struct custom_operations futex_t_ops = {
+    "await_blocking_futex",     futex_finalize,
+    custom_compare_default,     custom_hash_default,
+    custom_serialize_default,   custom_deserialize_default,
+    custom_compare_ext_default, custom_fixed_length_default};
+
+CAMLprim value await_blocking_futex_create(value v_unit) {
+  CAMLparam1(v_unit);
+  CAMLlocal1(v_futex);
+
+  v_futex = caml_alloc_custom_mem(&futex_t_ops, sizeof(_Atomic futex_word_t *),
+                                  sizeof(_Atomic futex_word_t));
+  Futex_val(v_futex) = NULL;
+
+  _Atomic futex_word_t *futex = caml_stat_alloc(sizeof(futex_word_t));
+  Futex_val(v_futex) = futex;
+  *futex = 0;
+
+  CAMLreturn(v_futex);
+}
+
+CAMLprim value await_blocking_futex_count(value v_futex) {
+  CAMLparam0(); // We do not block or allocate.
 
   _Atomic futex_word_t *futex = Futex_val(v_futex);
 
   CAMLreturn(Val_long(atomic_load_explicit(futex, memory_order_acquire)));
 }
 
-CAMLprim value await_blocking_futex_wait(value v_futex /* immediate */,
-                                         value v_count /* immediate */) {
-  CAMLparam0();
+CAMLprim value await_blocking_futex_wait(value v_futex, value v_count /* immediate */) {
+  CAMLparam1(v_futex);
 
   _Atomic futex_word_t *futex = Futex_val(v_futex);
 
@@ -86,8 +81,8 @@ CAMLprim value await_blocking_futex_wait(value v_futex /* immediate */,
   CAMLreturn(Val_long(atomic_load_explicit(futex, memory_order_acquire)));
 }
 
-CAMLprim value await_blocking_futex_signal(value v_futex /* immediate */) {
-  CAMLparam0();
+CAMLprim value await_blocking_futex_signal(value v_futex) {
+  CAMLparam0(); // We do not block or allocate.
 
   _Atomic futex_word_t *futex = Futex_val(v_futex);
 

@@ -332,6 +332,48 @@ module Connection_metadata = struct
       { identification; menu }
     ;;
   end
+
+  module V3 = struct
+    include V3
+
+    type nonrec t = t =
+      { identification : Core.Bigstring.Stable.V1.t Core.Or_null.Stable.V1.t
+      ; menu : Menu.Stable.V4.response Core.Or_null.Stable.V1.t
+      }
+
+    let bin_read_t__local buf ~pos_ref = exclave_
+      let identification =
+        bin_read_or_null__local bin_read_bigstring__local buf ~pos_ref
+      in
+      let menu =
+        bin_read_or_null__local Menu.Stable.V4.bin_read_response__local buf ~pos_ref
+      in
+      { identification; menu }
+    ;;
+  end
+
+  module V4 = struct
+    include V4
+
+    type nonrec t = t =
+      { identification : Core.Bigstring.Stable.V1.t Core.Or_null.Stable.V1.t
+      ; menu : Menu.Stable.V4.response Core.Or_null.Stable.V1.t
+      ; metadata : Rpc_metadata.V2.t Core.Or_null.Stable.V1.t
+      }
+
+    let bin_read_t__local buf ~pos_ref = exclave_
+      let identification =
+        bin_read_or_null__local bin_read_bigstring__local buf ~pos_ref
+      in
+      let menu =
+        bin_read_or_null__local Menu.Stable.V4.bin_read_response__local buf ~pos_ref
+      in
+      let metadata =
+        bin_read_or_null__local Rpc_metadata.V2.bin_read_t__local buf ~pos_ref
+      in
+      { identification; menu; metadata }
+    ;;
+  end
 end
 
 module Message = struct
@@ -351,6 +393,8 @@ module Message = struct
     | Close_started
     | Close_reason_v2 of Close_reason.Protocol.Binable.t
     | Query_v4 of 'a Query.V4.needs_length
+    | Metadata_v3 of Connection_metadata.V3.t
+    | Metadata_v4 of Connection_metadata.V4.t
 
   let bin_read_t__local : ('a, 'a t) reader1__local =
     fun bin_read_el buf ~pos_ref ->
@@ -401,6 +445,14 @@ module Message = struct
       exclave_
       let query = Query.V4.bin_read_t__local bin_read_el buf ~pos_ref in
       Query_v4 query
+    | 13 ->
+      exclave_
+      let metadata = Connection_metadata.V3.bin_read_t__local buf ~pos_ref in
+      Metadata_v3 metadata
+    | 14 ->
+      exclave_
+      let metadata = Connection_metadata.V4.bin_read_t__local buf ~pos_ref in
+      Metadata_v4 metadata
     | _ ->
       Bin_prot.Common.raise_read_error
         (Bin_prot.Common.ReadError.Sum_tag "Message local reader")

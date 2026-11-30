@@ -1,0 +1,7 @@
+(library
+ (name bonsai_term_devtools_example)
+ (public_name bonsai_term_examples.devtools)
+ (libraries bonsai_term_devtools_kernel async bonsai bonsai_term
+   bonsai_term_components.color_scheme core bonsai_web.rpc_effect_kernel)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))

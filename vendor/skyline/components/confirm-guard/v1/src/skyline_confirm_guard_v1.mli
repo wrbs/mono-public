@@ -11,4 +11,4 @@ type t =
     The component starts out in the [Idle] state. When triggered, it changes to
     [Confirm reset] for a two second period (with a short cooldown phase before to e.g.
     prevent a double click from triggering the confirm state). *)
-val component : local_ Bonsai.graph -> t Bonsai.t
+val component : Bonsai.graph @ local -> t Bonsai.t

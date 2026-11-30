@@ -47,7 +47,7 @@ let app ~dimensions:_ (local_ graph) =
     in
     View.zcat [ View.pad ~t:1 ~l:1 text; box ]
   in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -55,7 +55,7 @@ let command =
   Async.Command.async_or_error
     ~summary:{|Hello world!|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;
 
 (* $MDX part-end *)

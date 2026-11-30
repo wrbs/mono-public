@@ -21,6 +21,9 @@ let pin_of_attributes attributes =
   { Pin.name = find "name"
   ; loc = find "loc"
   ; iostandard = find "iostandard" |> Iostandard.of_string
+  ; pullup =
+      List.exists attributes ~f:(fun { ns = _; key; value } ->
+        String.equal key "pullup" && String.equal value "true")
   }
 ;;
 

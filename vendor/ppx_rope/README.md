@@ -1,5 +1,4 @@
-"ppx_rope"
-==========
+# ppx_rope
 
 `[%rope STRING]` constructs `Rope.t`s similarly to how
 [`[%string STRING]`](%{root}/ppx/ppx_string/README.mdx) constructs strings.

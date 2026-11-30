@@ -1,10 +1,11 @@
 (library
  (name dune_digest)
  (libraries
-  dune_metrics
+  fiber
+  dune_scheduler
   blake3_mini
-  dune_stats
   dune_console
   dune_util
+  dune_trace
   stdune
   unix))

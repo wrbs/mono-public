@@ -116,18 +116,6 @@ val effect
   -> Bonsai.graph @ local
   -> ('input -> 'res option Effect.t) Bonsai.t
 
-module Deprecated : sig
-  val always_open
-    :  ?close_on_click_outside:bool Bonsai.t
-    -> ?close_on_esc:bool Bonsai.t
-    -> ?attrs:Vdom.Attr.t list Bonsai.t
-    -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
-    -> close:unit Effect.t Bonsai.t
-    -> Bonsai.graph @ local
-    -> unit
-  [@@deprecated "[since 2025-10] Use [Skyline_modal_v2.component] instead"]
-end
-
 module For_docs : sig
   val ml_filepath : string
 end

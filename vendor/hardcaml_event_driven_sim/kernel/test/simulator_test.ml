@@ -189,6 +189,36 @@ let%expect_test "ppx_let integration" =
     |}]
 ;;
 
+let%expect_test "effect integration" =
+  let open Simulator in
+  let sig_a = Signal.create (module Value_default_zero) in
+  let sim =
+    create
+      [ Effect.create_process (fun handler ->
+          printf "process t=%d a=%d\n" (Effect.current_time ()) !!sig_a;
+          sig_a <-- !!sig_a + 1;
+          Effect.delay handler 10)
+      ; Effect.create_process (fun handler ->
+          Effect.wait_for_change handler !&sig_a;
+          printf
+            "changed t=%d last=%d a=%d\n"
+            (Effect.current_time ())
+            (Signal.read_last sig_a)
+            !!sig_a;
+          Effect.wait_forever handler)
+      ]
+  in
+  run sim ~time_limit:35;
+  [%expect
+    {|
+    process t=0 a=0
+    changed t=0 last=0 a=1
+    process t=10 a=1
+    process t=20 a=2
+    process t=30 a=3
+    |}]
+;;
+
 let%expect_test "undefined write 1" =
   let open Simulator in
   let open Async in

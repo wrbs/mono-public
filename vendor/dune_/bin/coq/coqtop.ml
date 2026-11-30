@@ -21,18 +21,21 @@ let term =
   let+ default_builder = Common.Builder.term
   and+ context =
     let doc = "Run the Coq toplevel in this build context." in
-    Common.context_arg ~doc
+    Common.context_arg ~doc:(Some doc)
   and+ coqtop =
     let doc = "Run the given toplevel command instead of the default." in
-    Arg.(value & opt string "coqtop" & info [ "toplevel" ] ~docv:"CMD" ~doc)
+    Arg.(value & opt string "coqtop" & info [ "toplevel" ] ~docv:"CMD" ~doc:(Some doc))
   and+ coq_file_arg =
-    Arg.(required & pos 0 (some string) None (Arg.info [] ~docv:"COQFILE"))
-  and+ extra_args = Arg.(value & pos_right 0 string [] (Arg.info [] ~docv:"ARGS"))
+    (* CR-someday Alizter: document this option *)
+    Arg.(required & pos 0 (some string) None (Arg.info [] ~docv:"COQFILE" ~doc:None))
+  and+ extra_args =
+    (* CR-someday Alizter: document this option *)
+    Arg.(value & pos_right 0 string [] (Arg.info [] ~docv:"ARGS" ~doc:None))
   and+ no_rebuild =
     Arg.(
       value
       & flag
-      & info [ "no-build" ] ~doc:"Don't rebuild dependencies before executing.")
+      & info [ "no-build" ] ~doc:(Some "Don't rebuild dependencies before executing."))
   in
   let common, config =
     let builder =
@@ -42,7 +45,7 @@ let term =
   in
   let coq_file_arg = Common.prefix_target common coq_file_arg |> Path.Local.of_string in
   let coqtop, args, env =
-    Scheduler.go_with_rpc_server ~common ~config
+    Scheduler_setup.go_with_rpc_server ~common ~config
     @@ fun () ->
     let open Fiber.O in
     let* setup = Import.Main.setup () in
@@ -138,7 +141,10 @@ let term =
       let* (args, _) : string list * Dep.Fact.t Dep.Map.t =
         let* args = args in
         let dir = Path.external_ Path.External.initial_cwd in
-        let args = Dune_rules.Command.expand ~dir (S args) in
+        let args =
+          Dune_rules.Command.expand ~dir (S args)
+          |> Action_builder.With_targets.map ~f:Appendable_list.to_list
+        in
         Action_builder.evaluate_and_collect_facts args.build
       in
       let* prog = Super_context.resolve_program_memo sctx ~dir ~loc:None coqtop in

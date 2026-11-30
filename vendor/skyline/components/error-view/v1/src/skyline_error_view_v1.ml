@@ -3,7 +3,11 @@ open! Bonsai_web
 open! Bonsai.Let_syntax
 
 let component handler graph =
-  match%sub Bonsai.map handler ~f:Skyline_errors_v1.errors with
+  let errors =
+    let%arr handler in
+    Skyline_errors_v1.errors handler
+  in
+  match%sub errors with
   | [] -> Bonsai.return None
   | error :: more_errors ->
     let actions =

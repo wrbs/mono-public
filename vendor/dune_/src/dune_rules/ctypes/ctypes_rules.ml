@@ -211,19 +211,21 @@ let build_c_program
   in
   let include_args =
     let open Action_builder.O in
-    let* ocaml = Action_builder.of_memo ocaml in
-    let ocaml_where = ocaml.lib_config.stdlib_dir in
-    (* XXX: need glob dependency *)
-    let open Action_builder.O in
-    let ctypes = Lib_name.of_string "ctypes" in
-    let+ lib =
-      Lib.DB.resolve (Scope.libs scope) (Loc.none, ctypes) |> Resolve.Memo.read
+    let+ include_dirs =
+      let* ocaml = Action_builder.of_memo ocaml in
+      let+ ctypes_include_dirs =
+        (* XXX: need glob dependency *)
+        let open Action_builder.O in
+        let+ lib =
+          let ctypes = Lib_name.of_string "ctypes" in
+          Lib.DB.resolve (Scope.libs scope) (Loc.none, ctypes) |> Resolve.Memo.read
+        in
+        Lib_flags.L.include_paths [ lib ] (Ocaml Native) ocaml.lib_config
+        |> Lib_flags.L.include_only
+      in
+      let ocaml_where = ocaml.lib_config.stdlib_dir in
+      ocaml_where :: ctypes_include_dirs
     in
-    let ctypes_include_dirs =
-      Lib_flags.L.include_paths [ lib ] (Ocaml Native) ocaml.lib_config
-      |> Path.Set.to_list
-    in
-    let include_dirs = ocaml_where :: ctypes_include_dirs in
     Command.Args.S
       (List.map include_dirs ~f:(fun dir -> Command.Args.S [ A "-I"; Path dir ]))
   in
@@ -265,7 +267,7 @@ let build_c_program
 let program_of_module_and_dir ~dir program =
   let build_dir = Path.build dir in
   { Exe.Program.name = program
-  ; main_module_name = Module_name.of_string program
+  ; main_module_name = Module_name.of_checked_string program
   ; loc = Loc.in_file (Path.relative build_dir program)
   }
 ;;
@@ -332,7 +334,9 @@ let gen_rules ~cctx ~(buildable : Buildable.t) ~loc ~scope ~dir ~sctx =
   let headers =
     gen_headers ~expander ctypes.headers |> Action_builder.memoize "ctypes-gen-headers"
   in
-  let deps, sandbox = Dep_conf_eval.unnamed ~expander ctypes.deps in
+  let deps, sandbox =
+    Dep_conf_eval.unnamed Sandbox_config.no_special_requirements ~expander ctypes.deps
+  in
   let exe_link_only = exe_link_only ~deps ~dir ~shared_cctx:cctx ~sandbox in
   (* Type_gen produces a .c file, taking your type description module above as
      an input. The .c file is compiled into an .exe. The .exe, when run produces

@@ -9,7 +9,7 @@ spiritually similar to [JSX](<https://en.wikipedia.org/wiki/JSX_(JavaScript)>).
   <div %{centered : Vdom.Attr.t}>
     <p>Capybaras are the world's largest living rodent.</p>
     <br />
-    <img style="width: 50%" src=%{image_url : string} />
+    <img css="width: 50%" src=%{image_url : string} />
     %{description : Vdom.Node.t}
   </div>
 |}
@@ -79,16 +79,18 @@ Existing manual custom component syntax:
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=simple-syntax-preamble -->
 ```ocaml
 module Custom_typography = struct
-  let text children = {%html|<span style="color: #a1a1a1"> *{children} </span>|}
+  let text children = {%html|<span css="color: #a1a1a1"> *{children} </span>|}
 end
 ```
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=simple-syntax-manual -->
 ```ocaml
      {%html|
-       <div>
-         <%{Custom_typography.text}
-           ><strong>#{"Capybara"}</strong>#{" UI "}</>
-       </div>
+      <div>
+        <%{Custom_typography.text}>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+      </div>
      |}
 ```
 
@@ -97,10 +99,12 @@ Or more sugary syntax for the same call:
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=simple-syntax-sugar -->
 ```ocaml
      {%html|
-       <div>
-         <Custom_typography.text
-           ><strong>#{"Capybara"}</strong>#{" UI "}</>
-       </div>
+      <div>
+        <Custom_typography.text>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+      </div>
      |}
 ```
 
@@ -109,18 +113,24 @@ You can also pass named and optional OCaml arguments directly in the tag head, a
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=many-syntaxes-sugar -->
 ```ocaml
      {%html|
-       <div>
-         <Custom_typography.text
-           ><strong>#{"Capybara"}</strong>#{" UI "}</><!-- Function with children and attributes. Named args use ~, optional args use ?. --><Button.view
-           ~on_click
-           ~variant:%{Variant.Filled}
-           ~size:%{`Xs}
-           %{tomato : Vdom.Attr.t}
-           disabled
-           >#{" Hello! "}</><!-- Self-closing function with optional arg punning --><Loading_indicator.spinner
-           ?icon
-         />
-       </div>
+      <div>
+        <Custom_typography.text>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+        <!-- Function with children and attributes. Named args use ~, optional args use ?. -->
+        <Button.view
+          ~on_click
+          ~variant:%{Variant.Filled}
+          ~size:%{`Xs}
+          %{tomato : Vdom.Attr.t}
+          disabled
+        >
+          #{" Hello! "}
+        </>
+        <!-- Self-closing function with optional arg punning -->
+        <Loading_indicator.spinner ?icon />
+      </div>
      |}
 ```
 
@@ -162,14 +172,14 @@ For example:
 module Components = struct
   let button ?(attrs : Vdom.Attr.t list = []) (children : Vdom.Node.t list) =
     {%html|
-      <button style="background-color: tomato" *{attrs}>
+      <button css="background-color: tomato" *{attrs}>
         *{children}
       </button>
     |}
   ;;
 
   let image ?(attrs : Vdom.Attr.t list = []) () =
-    {%html|<img style="width: 50%" *{attrs} />|}
+    {%html|<img css="width: 50%" *{attrs} />|}
   ;;
 end
 ```
@@ -179,10 +189,12 @@ Usage:
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=how-to-write-apis-usage -->
 ```ocaml
      {%html|
-       <div>
-         <Components.button on_click=%{fun _ -> order_tomato}
-           >#{" Order Tomato "}</><Components.image src="./images/order-confirmation.png" />
-       </div>
+      <div>
+        <Components.button on_click_js_of_ocaml=%{fun _ -> order_tomato}>
+          #{" Order Tomato "}
+        </>
+        <Components.image src="./images/order-confirmation.png" />
+      </div>
      |}
 ```
 
@@ -194,7 +206,7 @@ You can also add named and optional arguments; callers pass them with `~arg:%{ex
     let button ?(icon : Icon.t option) ?(attrs = []) children =
       let icon = icon |> Option.map Icon.view in
       {%html|
-        <button style="background-color: tomato" *{attrs}>
+        <button css="background-color: tomato" *{attrs}>
           ?{icon} *{children}
         </button>
       |}
@@ -205,8 +217,12 @@ You can also add named and optional arguments; callers pass them with `~arg:%{ex
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=how-to-write-apis-usage-2 -->
 ```ocaml
        {%html|
-         <Components.button ~icon:%{Heart} on_click=%{fun _ -> order_tomato}
-           >#{" Order Tomato "}</>
+        <Components.button
+          ~icon:%{Heart}
+          on_click_js_of_ocaml=%{fun _ -> order_tomato}
+        >
+          #{" Order Tomato "}
+        </>
        |}
 ```
 
@@ -216,7 +232,7 @@ Expands to:
 ```ocaml
        Components.button
          ~icon:Heart
-         ~attrs:[ Vdom.Attr.on_click (fun _ -> order_tomato) ]
+         ~attrs:[ Vdom.Attr.on_click_js_of_ocaml (fun _ -> order_tomato) ]
          [ Vdom.Node.text "Order Tomato" ]
 ```
 
@@ -240,9 +256,9 @@ Additionally, you can pass HTML elements directly as a named argument using the 
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=how-to-write-apis-usage-3 -->
 ```ocaml
        {%html|
-         <Container.view ~header:(<h1>Capybara!</h1>) ~footer:(<p>Capyright 2026</p>)>
-           <p>Capybaras are the world's largest living rodent.</p>
-         </>
+        <Container.view ~header:(<h1>Capybara!</h1>) ~footer:(<p>Capyright 2026</p>)>
+          <p>Capybaras are the world's largest living rodent.</p>
+        </>
        |}
 ```
 
@@ -269,11 +285,20 @@ Children position:
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=quick-ref-children -->
 ```ocaml
      {%html|
-       <>
-         <div>%{child : Vdom.Node.t}<!-- single --></div>
-         <div>*{children : Vdom.Node.t list}<!-- many --></div>
-         <div>?{maybe_child : Vdom.Node.t option}<!-- optional --></div>
-       </>
+      <>
+        <div>
+          %{child : Vdom.Node.t}
+          <!-- single -->
+        </div>
+        <div>
+          *{children : Vdom.Node.t list}
+          <!-- many -->
+        </div>
+        <div>
+          ?{maybe_child : Vdom.Node.t option}
+          <!-- optional -->
+        </div>
+      </>
      |}
 ```
 
@@ -282,11 +307,11 @@ Attribute position:
 <!-- $MDX file=./examples/ppx_html_examples.ml,part=quick-ref-attrs -->
 ```ocaml
      {%html|
-       <>
-         <div %{attr : Vdom.Attr.t}><!-- single --></div>
-         <div *{attrs : Vdom.Attr.t list}><!-- many --></div>
-         <div ?{maybe_attr : Vdom.Attr.t option}><!-- optional --></div>
-       </>
+      <>
+        <div %{attr : Vdom.Attr.t}><!-- single --></div>
+        <div *{attrs : Vdom.Attr.t list}><!-- many --></div>
+        <div ?{maybe_attr : Vdom.Attr.t option}><!-- optional --></div>
+      </>
      |}
 ```
 
@@ -301,7 +326,7 @@ Nodes may have ATTRS as described below:
       into the correct `'a`.
     - `"QUOTED_LITERAL"` - treated as a string, but allows `ppx_string` interpolation,
       and will trigger similar heuristics to parse the string.
-      In particular `style="..."` and `style=...` will use `ppx_css`.
+      In particular `css="..."` will use `ppx_css`.
       Additionally, `tailwind="..."` and `tailwind=...` will use `ppx_tailwind`.
     - `%{EXPR}` - arbitrary ocaml expression that should evaluate the the `'a` that is
       expected.
@@ -327,16 +352,16 @@ To create `virtual_dom_svg` nodes instead of `virtual_dom_svg`, open
 ```ocaml
    let open Virtual_dom_svg.Html_syntax in
    {%html|
-     <svg height=%{100.} width=%{100.}>
-       <circle
-         cx=%{50.}
-         cy=%{50.}
-         r=%{40.}
-         stroke=%{`Name "black"}
-         stroke_width=%{3.}
-         fill=%{`Name "red"}
-       ></circle>
-     </svg>
+    <svg height=%{100.} width=%{100.}>
+      <circle
+        cx=%{50.}
+        cy=%{50.}
+        r=%{40.}
+        stroke=%{`Name "black"}
+        stroke_width=%{3.}
+        fill=%{`Name "red"}
+      ></circle>
+    </svg>
    |}
 ```
 
@@ -395,6 +420,3 @@ let hello =
       |};
 ```
 
-Note that there are some differences. `ppx_html` special cases `style=` into using `ppx_css` while `ppx_html_kernel`
-does not, which means that using nested CSS inside of style tags (e.g. `&:hover body {}` will not do what you expect
-in `ppx_html_kernel`).

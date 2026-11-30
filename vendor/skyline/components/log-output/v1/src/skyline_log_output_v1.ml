@@ -90,7 +90,7 @@ let component
     | None -> Vdom.Attr.empty
     | Some (`Px px) ->
       let px_string = [%string "%{px#Int}px"] in
-      [%css {|max-height: %{px_string};|}]
+      [%css {|max-height: #{px_string};|}]
   in
   Vdom.Node.div
     ~attrs:[ Style.relative_container_for_buttons ]

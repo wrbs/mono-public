@@ -1,7 +1,6 @@
 Exercise dune solving projects with version constraints on dune that aren't
 satisfied by the currently-running dune.
 
-  $ . ./helpers.sh
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -21,9 +20,15 @@ project:
   $ mkpkg dune 2.0.0
 
 Solve the dependencies:
-  $ dune pkg lock 2>&1 | sed -E 's/"3.[0-9]+"/"3.XX"/'
-  Error: The current version of Dune does not satisfy the version constraints
-  for Dune in this project's dependencies.
-  Details:
-  Found version "3.XX" of package "dune" which doesn't satisfy the required
-  version constraint "< 3.0"
+  $ dune_pkg_lock_normalized | dune_cmd subst '3.[0-9]+' '3.XX'
+  Error:
+  Unable to solve dependencies while generating lock directory: dune.lock
+  
+  Couldn't solve the package dependency formula.
+  Selected candidates: foo.dev
+  - dune -> (problem)
+      User requested = 3.XX
+      foo dev requires < 3.XX
+      Rejected candidates:
+        dune.3.XX: Incompatible with restriction: < 3.XX
+  [1]

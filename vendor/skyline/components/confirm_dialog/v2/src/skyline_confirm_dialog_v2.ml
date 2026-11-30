@@ -20,21 +20,21 @@ let view
       <Skyline_dialog_v2.view
         ?test_selector
         %{Private_skyline_utility_classes.data_skyline_component "confirm-dialog"}
+        ~size:%{`Md}
       >
-        <Skyline_dialog_v2.Section.title>
-          #{title}
-        </>
+        <Skyline_dialog_v2.Section.title>#{title}</>
         <Skyline_dialog_v2.Section.content>
           %{content}
         </>
-        <Skyline_dialog_v2.Section.footer style="flex-direction: row-reverse">
+        <Skyline_dialog_v2.Section.footer css="flex-direction: row-reverse">
           <Skyline_button_v2.view
             ~type_attr:%{Submit}
             ?test_selector:%{confirm_test_selector}
             ~intent:%{confirm_intent}
             ~on_click:%{confirm}
             autofocus=%{true}
-            style="flex-grow: 0"
+            css="flex-grow: 0"
+            ~size:%{`Md}
           >
             #{confirm_label}
           </>
@@ -43,7 +43,8 @@ let view
             ?test_selector:%{cancel_test_selector}
             ~intent:%{cancel_intent}
             ~on_click:%{close}
-            style="flex-grow: 0"
+            css="flex-grow: 0"
+            ~size:%{`Md}
           >
             #{cancel_label}
           </>
@@ -143,16 +144,17 @@ module Deprecated = struct
         {|
           <Skyline_dialog_v2.Content.fragment>
             <Skyline_dialog_v2.Section.separator />
-            <Skyline_dialog_v2.Section.footer style="flex-direction: row-reverse">
+            <Skyline_dialog_v2.Section.footer css="flex-direction: row-reverse">
               <Skyline_button_v2.view
                 ~type_attr:%{Submit}
                 ?test_selector:%{confirm_selector}
                 ~intent:%{`Primary}
-                ~on_click:%{on_click}
+                ~on_click
                 ~disabled
-                ?tooltip:%{tooltip}
+                ?tooltip
                 autofocus=%{true}
                 %{action_attr}
+                ~size:%{`Md}
               >
                 #{action_label}
               </>
@@ -161,6 +163,7 @@ module Deprecated = struct
                 ?test_selector:%{close_selector}
                 ~intent:%{`Secondary}
                 ~on_click:%{close}
+                ~size:%{`Md}
               >
                 #{close_label}
               </>

@@ -1,4 +1,4 @@
-open! Core
+open! Base
 
 (** This library contains the minimal amount of dependencies for the "syntax" of ppx_html
 

@@ -4,4 +4,5 @@
  (kind ppx_rewriter)
  (libraries ppx_c_bindings_common ppxlib)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality
+    -dont-apply=assert,bench,debug_assert,expect_test,here,inline-test,log,module_timer)))

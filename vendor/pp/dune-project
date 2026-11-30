@@ -10,7 +10,7 @@
 (source (github ocaml-dune/pp))
 (documentation "https://ocaml-dune.github.io/pp/")
 
-(generate_opam_files true)
+; (generate_opam_files true)
 
 (package
  (name pp)

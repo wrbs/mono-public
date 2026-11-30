@@ -1,5 +1,5 @@
 (library
  (name ppx_fuelproof_runtime)
  (public_name ppx_fuelproof.runtime)
- (libraries base)
+ (libraries basement)
  (preprocess no_preprocessing))

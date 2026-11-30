@@ -7,6 +7,8 @@ module Options = struct
     ; with_pps : bool
       (* whether to include the dependencies to ppx-rewriters (that are
        used at compile time) *)
+    ; no_recursive : bool
+      (* whether to only consider the provided directories and not descendants *)
     }
 
   (* whether to sanitize absolute paths of workspace items, and their UIDs, to
@@ -19,7 +21,7 @@ module Options = struct
     & flag
     & info
         [ "with-deps" ]
-        ~doc:"Whether the dependencies between modules should be printed."
+        ~doc:(Some "Whether the dependencies between modules should be printed.")
   ;;
 
   let arg_with_pps =
@@ -29,8 +31,9 @@ module Options = struct
     & info
         [ "with-pps" ]
         ~doc:
-          "Whether the dependencies towards ppx-rewriters (that are called at compile \
-           time) should be taken into account."
+          (Some
+             "Whether the dependencies towards ppx-rewriters (that are called at compile \
+              time) should be taken into account.")
   ;;
 
   let arg_sanitize_for_tests =
@@ -40,16 +43,30 @@ module Options = struct
     & info
         [ "sanitize-for-tests" ]
         ~doc:
-          "Sanitize the absolute paths in workspace items, and the associated UIDs, so \
-           that the output is reproducible."
+          (Some
+             "Sanitize the absolute paths in workspace items, and the associated UIDs, \
+              so that the output is reproducible.")
+  ;;
+
+  let arg_no_recursive =
+    let open Arg in
+    value
+    & flag
+    & info
+        [ "no-recursive" ]
+        ~doc:
+          (Some
+             "Do not traverse subdirectories. Only consider the provided directories, or \
+              the workspace root when none are given.")
   ;;
 
   let arg : t Term.t =
     let+ with_deps = arg_with_deps
     and+ with_pps = arg_with_pps
-    and+ sanitize_for_tests_value = arg_sanitize_for_tests in
+    and+ sanitize_for_tests_value = arg_sanitize_for_tests
+    and+ no_recursive = arg_no_recursive in
     sanitize_for_tests := sanitize_for_tests_value;
-    { with_deps; with_pps }
+    { with_deps; with_pps; no_recursive }
   ;;
 end
 
@@ -71,9 +88,9 @@ module Descr = struct
   (* Description of the dependencies of a module *)
   module Mod_deps = struct
     type t =
-      { for_intf : Dune_rules.Module_name.t list
+      { for_intf : Dune_lang.Module_name.t list
         (* direct module dependencies for the interface *)
-      ; for_impl : Dune_rules.Module_name.t list
+      ; for_impl : Dune_lang.Module_name.t list
         (* direct module dependencies for the implementation *)
       }
 
@@ -81,8 +98,8 @@ module Descr = struct
     let to_dyn { for_intf; for_impl } =
       let open Dyn in
       record
-        [ "for_intf", list Dune_rules.Module_name.to_dyn for_intf
-        ; "for_impl", list Dune_rules.Module_name.to_dyn for_impl
+        [ "for_intf", list Dune_lang.Module_name.to_dyn for_intf
+        ; "for_impl", list Dune_lang.Module_name.to_dyn for_impl
         ]
     ;;
   end
@@ -90,7 +107,7 @@ module Descr = struct
   (* Description of modules *)
   module Mod = struct
     type t =
-      { name : Dune_rules.Module_name.t (* name of the module *)
+      { name : Dune_lang.Module_name.t (* name of the module *)
       ; impl : Path.t option (* path to the .ml file, if any *)
       ; intf : Path.t option (* path to the .mli file, if any *)
       ; cmt : Path.t option (* path to the .cmt file, if any *)
@@ -114,7 +131,7 @@ module Descr = struct
         | Some module_deps -> [ module_deps ]
       in
       record
-      @@ [ "name", Dune_rules.Module_name.to_dyn name
+      @@ [ "name", Dune_lang.Module_name.to_dyn name
          ; "impl", option dyn_path impl
          ; "intf", option dyn_path intf
          ; "cmt", option dyn_path cmt
@@ -245,7 +262,7 @@ module Lang = struct
            & info
                [ "lang" ]
                ~docv:"VERSION"
-               ~doc:"Behave the same as this version of Dune.")
+               ~doc:(Some "Behave the same as this version of Dune."))
        in
        if v = (0, 1)
        then `Ok v
@@ -333,17 +350,19 @@ module Crawl = struct
     else Digest.generic name
   ;;
 
+  let for_ = Compilation_mode.Ocaml
+
   let immediate_deps_of_module ~options ~obj_dir ~modules unit =
     match (options : Options.t) with
     | { with_deps = false; _ } ->
-      Action_builder.return { Ocaml.Ml_kind.Dict.intf = []; impl = [] }
+      Action_builder.return { Root.Ocaml.Ml_kind.Dict.intf = []; impl = [] }
     | { with_deps = true; _ } ->
       let deps ml_kind =
-        Dune_rules.Dep_rules.immediate_deps_of unit modules ~obj_dir ~ml_kind
+        Dune_rules.Dep_rules.read_immediate_deps_of ~obj_dir ~modules ~ml_kind unit ~for_
       in
       let open Action_builder.O in
       let+ intf, impl = Action_builder.both (deps Intf) (deps Impl) in
-      { Ocaml.Ml_kind.Dict.intf; impl }
+      { Root.Ocaml.Ml_kind.Dict.intf; impl }
   ;;
 
   (* Builds the description of a module from a module and its object directory *)
@@ -377,7 +396,7 @@ module Crawl = struct
     |> Modules.fold ~init:(Memo.return []) ~f:(fun m macc ->
       let* acc = macc in
       let deps = deps_of m in
-      let+ { Ocaml.Ml_kind.Dict.intf = deps_for_intf; impl = deps_for_impl }, _ =
+      let+ { Root.Ocaml.Ml_kind.Dict.intf = deps_for_intf; impl = deps_for_impl }, _ =
         Dune_engine.Action_builder.evaluate_and_collect_facts deps
       in
       module_ ~obj_dir ~deps_for_intf ~deps_for_impl m :: acc)
@@ -422,14 +441,14 @@ module Crawl = struct
         immediate_deps_of_module ~options ~obj_dir ~modules:modules_ module_
       in
       let obj_dir = Obj_dir.of_local obj_dir in
-      let* modules_ = modules ~obj_dir ~deps_of modules_ in
+      let* modules = modules ~obj_dir ~deps_of modules_ in
       let+ requires =
         let* compile_info = Exe_rules.compile_info ~scope exes in
         let open Resolve.Memo.O in
-        let* requires = Lib.Compile.direct_requires compile_info in
+        let* requires = Lib.Compile.direct_requires compile_info ~for_ in
         if options.with_pps
         then
-          let+ pps = Lib.Compile.pps compile_info in
+          let+ pps = Lib.Compile.pps compile_info ~for_ in
           pps @ requires
         else Resolve.Memo.return requires
       in
@@ -438,9 +457,9 @@ module Crawl = struct
        | Ok libs ->
          let include_dirs = Obj_dir.all_cmis obj_dir in
          let exe_descr =
-           { Descr.Exe.names = List.map ~f:snd (Nonempty_list.to_list exes.names)
+           { Descr.Exe.names = Nonempty_list.to_list_map exes.names ~f:snd
            ; requires = List.map ~f:uid_of_library libs
-           ; modules = modules_
+           ; modules
            ; include_dirs
            }
          in
@@ -449,7 +468,7 @@ module Crawl = struct
 
   (* Builds a workspace item for the provided library object *)
   let library sctx ~options (lib : Lib.t) : Descr.Item.t option Memo.t =
-    let* requires = Lib.requires lib in
+    let* requires = Lib.requires lib ~for_ in
     match Resolve.peek requires with
     | Error () -> Memo.return None
     | Ok requires ->
@@ -483,7 +502,7 @@ module Crawl = struct
             Staged.unstage
             @@ Pp_spec.pped_modules_map
                  (Dune_lang.Preprocess.Per_module.without_instrumentation
-                    (Lib_info.preprocess info))
+                    (Lib_info.preprocess info ~for_))
                  version
           in
           let deps_of module_ =
@@ -511,24 +530,29 @@ module Crawl = struct
 
   (* [source_path_is_in_dirs dirs p] tests whether the source path [p] is a
      descendant of some of the provided directory [dirs]. If [dirs = None],
-     then it always succeeds. If [dirs = Some l], then a matching directory is
-     search in the list [l]. *)
-  let source_path_is_in_dirs dirs (p : Path.Source.t) =
+     then it always succeeds, unless [options.no_recursive] is set in which
+     case it only matches the workspace root. If [dirs = Some l], then a
+     matching directory is search in the list [l]. *)
+  let source_path_is_in_dirs ~no_recursive dirs (p : Path.Source.t) =
     match dirs with
-    | None -> true
-    | Some dirs -> List.exists ~f:(fun dir -> Path.Source.is_descendant p ~of_:dir) dirs
+    | None -> if no_recursive then Path.Source.equal p Path.Source.root else true
+    | Some dirs ->
+      if no_recursive
+      then List.exists ~f:(fun dir -> Path.Source.equal p dir) dirs
+      else List.exists ~f:(fun dir -> Path.Source.is_descendant p ~of_:dir) dirs
   ;;
 
   (* Tests whether a dune file is located in a path that is a descendant of
      some directory *)
-  let dune_file_is_in_dirs dirs dune_file =
-    Dune_file.dir dune_file |> source_path_is_in_dirs dirs
+  let dune_file_is_in_dirs ~no_recursive dirs dune_file =
+    Dune_file.dir dune_file |> source_path_is_in_dirs ~no_recursive dirs
   ;;
 
   (* Tests whether a library is located in a path that is a descendant of some
      directory *)
-  let lib_is_in_dirs dirs (lib : Lib.t) =
+  let lib_is_in_dirs ~no_recursive dirs (lib : Lib.t) =
     source_path_is_in_dirs
+      ~no_recursive
       dirs
       (Path.drop_build_context_exn @@ Lib_info.best_src_dir @@ Lib.info lib)
   ;;
@@ -549,11 +573,13 @@ module Crawl = struct
         dirs
     : Descr.Workspace.t Memo.t
     =
+    let { Options.no_recursive; _ } = options in
     let context_name = Context.name context in
     let sctx = Context_name.Map.find_exn scontexts context_name in
     let open Memo.O in
     let* dune_files =
-      Dune_load.dune_files context_name >>| List.filter ~f:(dune_file_is_in_dirs dirs)
+      Dune_load.dune_files context_name
+      >>| List.filter ~f:(dune_file_is_in_dirs ~no_recursive dirs)
     in
     let* exes, exe_libs =
       (* the list of workspace items that describe executables, and the list of
@@ -587,13 +613,13 @@ module Crawl = struct
         >>| Scope.libs
         >>= Lib.DB.all)
       >>| Lib.Set.union_all
-      >>| Lib.Set.filter ~f:(lib_is_in_dirs dirs)
+      >>| Lib.Set.filter ~f:(lib_is_in_dirs ~no_recursive dirs)
     in
     let+ libs =
       (* the executables' libraries, and the project's libraries *)
       Lib.Set.union exe_libs project_libs
       |> Lib.Set.to_list
-      |> Lib.descriptive_closure ~with_pps:options.with_pps
+      |> Lib.descriptive_closure ~with_pps:options.with_pps ~for_
       >>= Memo.parallel_map ~f:(library ~options sctx)
       >>| List.filter_opt
     in
@@ -606,9 +632,9 @@ end
 let find_dir common dir =
   let p = Path.Source.(relative root) (Common.prefix_target common dir) in
   let s = Path.source p in
-  if not @@ Path.exists s
+  if not @@ Fpath.exists (Path.to_string s)
   then User_error.raise [ Pp.textf "No such file or directory: %s" (Path.to_string s) ];
-  if not @@ Path.is_directory s
+  if not @@ Fpath.is_directory (Path.to_string s)
   then
     User_error.raise
       [ Pp.textf "File exists, but is not a directory: %s" (Path.to_string s) ];
@@ -625,9 +651,11 @@ let term : unit Term.t =
           []
           ~docv:"DIRS"
           ~doc:
-            "prints a description of the workspace's structure. If some directories DIRS \
-             are provided, then only those directories of the workspace are considered.")
-  and+ context_name = Common.context_arg ~doc:"Build context to use."
+            (Some
+               "prints a description of the workspace's structure. If some directories \
+                DIRS are provided, then only those directories of the workspace are \
+                considered."))
+  and+ context_name = Common.context_arg ~doc:(Some "Build context to use.")
   and+ format = Describe_format.arg
   and+ lang = Lang.arg
   and+ options = Options.arg in
@@ -656,7 +684,7 @@ let term : unit Term.t =
     in
     Dune_lang.Decoder.parse parse Univ_map.empty ast
   in
-  Scheduler.go_with_rpc_server ~common ~config
+  Scheduler_setup.go_with_rpc_server ~common ~config
   @@ fun () ->
   let open Fiber.O in
   let* setup = Import.Main.setup () in

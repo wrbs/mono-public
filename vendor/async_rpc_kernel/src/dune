@@ -2,8 +2,9 @@
  (name async_rpc_kernel)
  (public_name async_rpc_kernel)
  (preprocess
-  (pps ppx_jane -require-template-extension))
- (libraries async_kernel async_rpc_kernel_types bin_prot.shape
-   core_kernel.bus core async_kernel.eager_deferred flexible_sexp
-   core_kernel.moption async_kernel.persistent_connection_kernel
-   pipe_with_writer_error protocol_version_header sexplib))
+  (pps ppx_jane -compare-require-explicit-locality
+    -require-template-extension))
+ (libraries async_kernel async_rpc_kernel_types core_kernel.bus core
+   async_kernel.eager_deferred core_kernel.moption
+   async_kernel.persistent_connection_kernel pipe_with_writer_error
+   protocol_version_header))

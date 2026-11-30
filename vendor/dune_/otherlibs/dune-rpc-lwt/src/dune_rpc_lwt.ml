@@ -5,6 +5,12 @@ module V1 = struct
   module Fiber = struct
     include Lwt
 
+    let collect_errors f =
+      Lwt.catch
+        (fun () -> f () |> Lwt.map (fun x -> Ok x))
+        (fun exn -> Lwt.return_error [ exn ])
+    ;;
+
     let fork_and_join_unit (x : unit -> unit Lwt.t) y =
       let open Lwt in
       Lwt.both (x ()) (y ()) >|= snd
@@ -85,10 +91,10 @@ module V1 = struct
           loop 0 Stack.Empty
         ;;
 
-        let write (_, o) = function
-          | None -> Lwt_io.close o
-          | Some csexps ->
-            Lwt_list.iter_s (fun sexp -> Lwt_io.write o (Csexp.to_string sexp)) csexps
+        let close (_, o) = Lwt_io.close o
+
+        let write (_, o) csexps =
+          Lwt_list.iter_s (fun sexp -> Lwt_io.write o (Csexp.to_string sexp)) csexps
         ;;
       end)
 

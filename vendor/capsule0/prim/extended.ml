@@ -36,8 +36,8 @@ module Data = struct
   [%%template
   [@@@mode.default unique]
 
-  let create = Prim.Data.create_unique
-  let unwrap = Prim.Data.unwrap_unique]
+  let create = (Prim.Data.create [@mode unique])
+  let unwrap = (Prim.Data.unwrap [@mode unique])]
 
   [%%template
   [@@@mode.default local]
@@ -55,10 +55,22 @@ module Data = struct
 
   [@@@mode.default unique]
 
-  let create = Prim.Data.Local.create_unique
-  let unwrap = Prim.Data.Local.unwrap_unique]
+  let create = (Prim.Data.Local.create [@mode unique])
+  let unwrap = (Prim.Data.Local.unwrap [@mode unique])]
 
   [%%template let idx = Prim.Data.Local.idx [@@mode local]]
+
+  module Or_null = struct
+    type ('a : value_or_null, 'k) t = ('a, 'k) Prim.Data.Or_null.t
+
+    let%template create = (Prim.Data.Or_null.create [@mode u])
+    [@@mode u = (unique, aliased)]
+    ;;
+
+    let wrap = Prim.Data.Or_null.wrap
+    let unwrap = Prim.Data.Or_null.unwrap
+    let get_id = Prim.Data.Or_null.project
+  end
 end
 
 module Initial = struct
@@ -77,6 +89,15 @@ module Initial = struct
 
     let sexp_of_t sexp_of_a t = sexp_of_a (unwrap t)
     let t_of_sexp a_of_sexp a = wrap (a_of_sexp a)
+
+    module Or_null = struct
+      type ('a : value_or_null) t = ('a, k) Data.Or_null.t
+
+      let wrap a = Data.Or_null.wrap ~access a
+      let unwrap a = Data.Or_null.unwrap ~access a
+      let sexp_of_t sexp_of_a t = sexp_of_a (unwrap t)
+      let t_of_sexp a_of_sexp a = wrap (a_of_sexp a)
+    end
   end
 end
 
@@ -316,4 +337,76 @@ module Scoped = struct
     let iter = get
     let[@inline] map (P t) ~f = exclave_ P (Uncontended.map t ~f)
   end
+end
+
+module%template Portable_via_contended = struct
+  module Repr = struct
+    type ('a
+         , 'k)
+         unpacked :
+         (value & void) mod everything mod dynamic with ('a, 'k) Data.t with 'k Access.t =
+      #{ data : ('a, 'k) Data.t
+       ; access : 'k Access.t
+       }
+
+    type +'a t = P : ('a, 'k) unpacked -> 'a t [@@unboxed]
+  end
+
+  type +'a t : value mod everything with 'a @@ portable with (type : value) Access.t
+
+  [@@@mode.default m = (global, local)]
+
+  include struct
+    [@@@mode.default m]
+    [@@@mode.default c = (uncontended, contended)]
+
+    open struct
+      external unsafe_to_data
+        :  'a t @ c m
+        -> ('a, 'k) Data.t @ c m
+        @@ portable
+        = "%identity"
+
+      external unsafe_of_data
+        :  ('a, 'k) Data.t @ c m
+        -> 'a t @ c m
+        @@ portable
+        = "%identity"
+    end
+
+    let to_repr : 'a t @ c m -> 'a Repr.t @ c m =
+      fun t ->
+      (let (P access) = Prim.current () in
+       let data = unsafe_to_data t in
+       Repr.P #{ data; access })
+      [@exclave_if_local m ~reasons:[ May_return_regional ]]
+    ;;
+
+    let of_repr : 'a Repr.t @ c m -> 'a t @ c m =
+      fun (Repr.P #{ data; access = _ }) -> unsafe_of_data data [@exclave_if_local m]
+    ;;
+  end
+
+  let wrap a =
+    (let (P access) = Prim.current () in
+     (of_repr [@mode m]) (P #{ data = (Data.wrap [@mode m]) a ~access; access }))
+    [@exclave_if_local m ~reasons:[ May_return_regional ]]
+  ;;
+
+  let unwrap t =
+    (let (P #{ data; access }) = (to_repr [@mode m]) t in
+     (Data.unwrap [@mode m]) data ~access)
+    [@exclave_if_local m ~reasons:[ May_return_regional ]]
+  ;;
+
+  let unwrap_contended t =
+    (let (P #{ data; access = _ }) = (to_repr [@mode m contended]) t in
+     (Data.get_id [@mode m]) data)
+    [@exclave_if_local m ~reasons:[ May_return_regional ]]
+  ;;
+
+  (* Soundness: The [.access] field in the [a t] can be used with [Prim.Data.unify_access]
+     to unify [k] and the existential; then we just project the [.data] field of the
+     [a t]. This proof is more thoroughly fleshed out in the testing library of [Capsule]. *)
+  let unwrap_in_capsule : type a k. (a t, k) Data.t -> (a, k) Data.t = Obj.magic
 end

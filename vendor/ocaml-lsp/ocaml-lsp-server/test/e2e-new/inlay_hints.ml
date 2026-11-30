@@ -65,7 +65,7 @@ let apply_inlay_hints
           ~range:(Range.create ~start:hint.position ~end_:hint.position)
           ~newText)
     in
-    Test.apply_edits source text_edits |> print_endline
+    TextEdit.For_testing.apply_edits source text_edits |> print_endline
   | None -> print_endline "No hints found"
 ;;
 
@@ -87,14 +87,14 @@ let%expect_test "labeled argument" =
   let%map () =
     apply_inlay_hints ~hint_function_params:true ~source:"let f ~x = x + 1" ()
   in
-  [%expect {| let f ~x$: 'a$ = x + 1 |}]
+  [%expect {| let f ~x$: int$ = x + 1 |}]
 ;;
 
 let%expect_test "case argument" =
   let%map () =
     apply_inlay_hints ~hint_function_params:true ~source:"let f (Some x) = x + 1" ()
   in
-  [%expect {| let f (Some x$: 'a$) = x + 1 |}]
+  [%expect {| let f (Some x$: int$) = x + 1 |}]
 ;;
 
 let%expect_test "pattern variables" =
@@ -274,7 +274,7 @@ let bar a = function
   in
   [%expect
     {|
-    let bar a$: 'a$ = function
+    let bar a$: int$ = function
       | 0 -> 10
       | _ -> -a
     ;;
@@ -409,6 +409,78 @@ let%expect_test "let-syntax ppx annotations" =
       let%bind$.Nested$ () = return () in
       let%map$.Nested$ () = return () in
       return ()
+    ;;
+    |}];
+  return ()
+;;
+
+let%expect_test "local let-syntax open does not leak" =
+  let source =
+    {|
+module Deferred = struct
+  module Let_syntax = struct
+    module Let_syntax = struct end
+  end
+end
+
+module Async = struct
+  module Let_syntax = Deferred.Let_syntax
+end
+
+module Or_error = struct
+  module Let_syntax = struct
+    module Let_syntax = struct end
+  end
+end
+
+open Async
+
+let _function_a () =
+  let open Or_error.Let_syntax in
+  let%bind () = return () in
+  let%map something = return 1 in
+  something
+;;
+
+let _function_b () =
+  let%bind () = return () in
+  let%map something = return 1 in
+  something
+;;
+|}
+  in
+  let%bind () = apply_inlay_hints ~hint_let_syntax_ppx:true ~source () in
+  [%expect
+    {|
+    module Deferred = struct
+      module Let_syntax = struct
+        module Let_syntax = struct end
+      end
+    end
+
+    module Async = struct
+      module Let_syntax = Deferred.Let_syntax
+    end
+
+    module Or_error = struct
+      module Let_syntax = struct
+        module Let_syntax = struct end
+      end
+    end
+
+    open Async
+
+    let _function_a () =
+      let open Or_error.Let_syntax in
+      let%bind$.Or_error$ () = return () in
+      let%map$.Or_error$ something = return 1 in
+      something
+    ;;
+
+    let _function_b () =
+      let%bind$.Deferred$ () = return () in
+      let%map$.Deferred$ something = return 1 in
+      something
     ;;
     |}];
   return ()

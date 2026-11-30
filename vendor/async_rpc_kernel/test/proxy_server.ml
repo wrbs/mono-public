@@ -135,7 +135,7 @@ module%test [@name "Proxy Server"] _ = struct
         |}])
   ;;
 
-  let%expect_test "proxied pipe-rpcs do NOT work" =
+  let%expect_test "proxied pipe-rpcs do NOT work in on_unknown_rpc" =
     let%map () =
       with_proxied_rpc_connection ~f:(fun proxy_connection ->
         Rpc.Pipe_rpc.dispatch_iter real_pipe_rpc proxy_connection 5 ~f:(function

@@ -1,16 +1,21 @@
 (* Helper module which represents building blocks that [Builder] can use to generate more
    readable ppx expressions *)
-open! Base
+open! Ppx_helpers.Base_lite
 
 type t =
   | Text of string
-  | Tuple of t list
+  | Tuple of tuple_element list
   | Variant_row of variant_row
   | Record of
       { module_ : Module_name.t option
       ; fields : record_field list
       }
   | Local_expr of t
+
+and tuple_element =
+  { label : string option
+  ; value : t
+  }
 
 and variant_row =
   { name : Variant_row_name.t

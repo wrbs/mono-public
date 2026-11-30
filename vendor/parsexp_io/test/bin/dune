@@ -4,4 +4,4 @@
  (libraries core sexplib core_unix.command_unix parsexp parsexp_io
    core_unix.sys_unix)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

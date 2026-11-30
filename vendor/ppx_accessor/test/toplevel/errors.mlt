@@ -55,7 +55,8 @@ type gadt = T : _ -> gadt [@@deriving accessors]
 [%%expect
   {|
 Line _, characters _-_:
-Error: This expression has type $a but an expression was expected of type 'a
+Error: The value t__002_ has type $a but an expression was expected of type
+         'a
        The type constructor $a would escape its scope
        Hint: $a is an existential type bound by the constructor T.
 |}]

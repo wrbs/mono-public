@@ -292,7 +292,8 @@ let%expect_test "promotion" =
     Building (alias foo)
     Build (alias foo) failed
     [ "Add"
-    ; [ [ "id"; "0" ]
+    ; [ [ "directory"; "$CWD" ]
+      ; [ "id"; "0" ]
       ; [ "loc"
         ; [ [ "start"
             ; [ [ "pos_bol"; "0" ]
@@ -312,12 +313,18 @@ let%expect_test "promotion" =
         ]
       ; [ "message"
         ; [ "Verbatim"
-          ; "Error: Files _build/default/x and _build/default/x.gen differ.\n\
+          ; "--- x\n\
+             +++ x.gen\n\
+             @@ -1 +1 @@\n\
+             -titi\n\
+             \\ No newline at end of file\n\
+             +toto\n\
+             \\ No newline at end of file\n\
              "
           ]
         ]
       ; [ "promotion"
-        ; [ [ [ "in_build"; "$CWD/_build/default/x.gen" ]
+        ; [ [ [ "in_build"; "$CWD/_build/.promotion-staging/x" ]
             ; [ "in_source"; "$CWD/x" ]
             ]
           ]
@@ -326,7 +333,8 @@ let%expect_test "promotion" =
       ; [ "severity"; "error" ]
       ; [ "targets"; [] ]
       ]
-    ] |}]
+    ]
+    |}]
 ;;
 
 let%expect_test "optional promotion" =
@@ -348,9 +356,10 @@ let%expect_test "optional promotion" =
     {|
     Building (alias foo)
     Build (alias foo) failed
-    FAILURE: promotion file $CWD/_build/default/output.actual does not exist
+    FAILURE: promotion file $CWD/_build/.promotion-staging/output.expected does not exist
     [ "Add"
-    ; [ [ "id"; "0" ]
+    ; [ [ "directory"; "$CWD" ]
+      ; [ "id"; "0" ]
       ; [ "loc"
         ; [ [ "start"
             ; [ [ "pos_bol"; "0" ]
@@ -370,13 +379,18 @@ let%expect_test "optional promotion" =
         ]
       ; [ "message"
         ; [ "Verbatim"
-          ; "Error: Files _build/default/output.expected and _build/default/output.actual\n\
-             differ.\n\
+          ; "--- output.expected\n\
+             +++ output.actual\n\
+             @@ -1 +1 @@\n\
+             -foo\n\
+             \\ No newline at end of file\n\
+             +bar\n\
+             \\ No newline at end of file\n\
              "
           ]
         ]
       ; [ "promotion"
-        ; [ [ [ "in_build"; "$CWD/_build/default/output.actual" ]
+        ; [ [ [ "in_build"; "$CWD/_build/.promotion-staging/output.expected" ]
             ; [ "in_source"; "$CWD/output.expected" ]
             ]
           ]
@@ -385,13 +399,42 @@ let%expect_test "optional promotion" =
       ; [ "severity"; "error" ]
       ; [ "targets"; [] ]
       ]
-    ] |}]
+    ]
+    |}]
 ;;
 
-let%expect_test "warning detection" =
+(* Non-fatal compiler warnings aren't transferred to the RPC client. *)
+let%expect_test "warning non-detection" =
   diagnostic_with_build
-    [ "dune", "(executable (flags -w +26) (name foo))"
+    [ "dune", "(executable (flags (-w +26)) (name foo))"
     ; "foo.ml", "let () = let x = 10 in ()"
+    ]
+    "./foo.exe";
+  [%expect
+    {|  
+    Building ./foo.exe
+    Build ./foo.exe succeeded
+    <no diagnostics> |}]
+;;
+
+(* Compiler alerts aren't transferred to the RPC client. *)
+let%expect_test "alert non-detection" =
+  diagnostic_with_build
+    [ "dune", "(executable (name foo))"
+    ; ( "foo.ml"
+      , {|
+module A : sig
+
+  val f : unit
+  [@@alert foo "foobar"]
+
+end = struct
+  let f = ()
+end
+
+let () = A.f
+|}
+      )
     ]
     "./foo.exe";
   [%expect
@@ -664,9 +707,10 @@ let%expect_test "promoting dune files" =
            (Dyn.to_string (Dune_rpc.Response.Error.to_dyn e)));
       [%expect
         {|
-          attempting to promote
-          promoted file contents:
-          toto |}])
+        attempting to promote
+        promoted file contents:
+        toto
+        |}])
   in
   run (fun () -> with_dune_watch exec);
   [%expect {| |}]
@@ -703,117 +747,198 @@ let g = A.f
     let+ () = print_diagnostics poll in
     [%expect
       {|
-        [ "Add"
-        ; [ [ "directory"; "$CWD" ]
-          ; [ "id"; "0" ]
-          ; [ "loc"
-            ; [ [ "start"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "8" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "11" ]
-                  ]
+      [ "Add"
+      ; [ [ "directory"; "$CWD" ]
+        ; [ "id"; "0" ]
+        ; [ "loc"
+          ; [ [ "start"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "8" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "11" ]
                 ]
-              ; [ "stop"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "11" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "11" ]
-                  ]
+              ]
+            ; [ "stop"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "11" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "11" ]
                 ]
               ]
             ]
-          ; [ "message"; [ "Verbatim"; "foobar\n\
-                                        " ] ]
-          ; [ "promotion"; [] ]
-          ; [ "related"; [] ]
-          ; [ "severity"; "error" ]
-          ; [ "targets"; [] ]
           ]
+        ; [ "message"; [ "Verbatim"; "foobar\n\
+                                      " ] ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "warning" ]
+        ; [ "targets"; [] ]
         ]
-        [ "Add"
-        ; [ [ "directory"; "$CWD" ]
-          ; [ "id"; "1" ]
-          ; [ "loc"
-            ; [ [ "start"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "8" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "12" ]
-                  ]
+      ]
+      [ "Add"
+      ; [ [ "directory"; "$CWD" ]
+        ; [ "id"; "1" ]
+        ; [ "loc"
+          ; [ [ "start"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "8" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "12" ]
                 ]
-              ; [ "stop"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "11" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "12" ]
-                  ]
+              ]
+            ; [ "stop"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "11" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "12" ]
                 ]
               ]
             ]
-          ; [ "message"; [ "Verbatim"; "foobar\n\
-                                        " ] ]
-          ; [ "promotion"; [] ]
-          ; [ "related"; [] ]
-          ; [ "severity"; "error" ]
-          ; [ "targets"; [] ]
           ]
+        ; [ "message"; [ "Verbatim"; "foobar\n\
+                                      " ] ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "warning" ]
+        ; [ "targets"; [] ]
         ]
-        [ "Add"
-        ; [ [ "directory"; "$CWD" ]
-          ; [ "id"; "2" ]
-          ; [ "loc"
-            ; [ [ "start"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "4" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "11" ]
-                  ]
+      ]
+      [ "Add"
+      ; [ [ "directory"; "$CWD" ]
+        ; [ "id"; "2" ]
+        ; [ "loc"
+          ; [ [ "start"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "4" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "11" ]
                 ]
-              ; [ "stop"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "5" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "11" ]
-                  ]
+              ]
+            ; [ "stop"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "5" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "11" ]
                 ]
               ]
             ]
-          ; [ "message"; [ "Verbatim"; "unused value f.\n\
-                                        " ] ]
-          ; [ "promotion"; [] ]
-          ; [ "related"; [] ]
-          ; [ "severity"; "error" ]
-          ; [ "targets"; [] ]
           ]
+        ; [ "message"; [ "Verbatim"; "unused value f.\n\
+                                      " ] ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "error" ]
+        ; [ "targets"; [] ]
         ]
-        [ "Add"
-        ; [ [ "directory"; "$CWD" ]
-          ; [ "id"; "3" ]
-          ; [ "loc"
-            ; [ [ "start"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "4" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "12" ]
-                  ]
+      ]
+      [ "Add"
+      ; [ [ "directory"; "$CWD" ]
+        ; [ "id"; "3" ]
+        ; [ "loc"
+          ; [ [ "start"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "4" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "12" ]
                 ]
-              ; [ "stop"
-                ; [ [ "pos_bol"; "0" ]
-                  ; [ "pos_cnum"; "5" ]
-                  ; [ "pos_fname"; "$CWD/foo.ml" ]
-                  ; [ "pos_lnum"; "12" ]
-                  ]
+              ]
+            ; [ "stop"
+              ; [ [ "pos_bol"; "0" ]
+                ; [ "pos_cnum"; "5" ]
+                ; [ "pos_fname"; "$CWD/foo.ml" ]
+                ; [ "pos_lnum"; "12" ]
                 ]
               ]
             ]
-          ; [ "message"; [ "Verbatim"; "unused value g.\n\
-                                        " ] ]
-          ; [ "promotion"; [] ]
-          ; [ "related"; [] ]
-          ; [ "severity"; "error" ]
-          ; [ "targets"; [] ]
           ]
-        ] |}]);
-  [%expect {||}]
+        ; [ "message"; [ "Verbatim"; "unused value g.\n\
+                                      " ] ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "error" ]
+        ; [ "targets"; [] ]
+        ]
+      ]
+      |}])
+;;
+
+let%expect_test "cyclic dependency error simple" =
+  setup_diagnostics (fun client ->
+    files
+      [ "dune", "(executable (name foo))"; "foo.ml", "open Bar"; "bar.ml", "open Foo" ];
+    let* poll = poll_exn client Dune_rpc.Public.Sub.diagnostic in
+    let* () = print_diagnostics poll in
+    [%expect
+      {|
+        <no diagnostics> |}];
+    let* () = dune_build client "./foo.exe" in
+    [%expect
+      {|
+        Building ./foo.exe
+        Build ./foo.exe failed |}];
+    let+ () = print_diagnostics poll in
+    [%expect
+      {|
+      [ "Add"
+      ; [ [ "id"; "0" ]
+        ; [ "message"
+          ; [ "Verbatim"
+            ; "Error: dependency cycle between modules in _build/default:\n\
+              \   Foo\n\
+               -> Bar\n\
+               -> Foo\n\
+               "
+            ]
+          ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "error" ]
+        ; [ "targets"; [] ]
+        ]
+      ]
+      |}])
+;;
+
+let%expect_test "cyclic dependency error" =
+  setup_diagnostics (fun client ->
+    files
+      [ "dune", "(executable (name foo))"
+      ; "foo.ml", "open Bar open Baz"
+      ; "bar.ml", "open Baz"
+      ; "baz.ml", "open Bar"
+      ];
+    let* poll = poll_exn client Dune_rpc.Public.Sub.diagnostic in
+    let* () = print_diagnostics poll in
+    [%expect
+      {|
+        <no diagnostics> |}];
+    let* () = dune_build client "./foo.exe" in
+    [%expect
+      {|
+        Building ./foo.exe
+        Build ./foo.exe failed |}];
+    let+ () = print_diagnostics poll in
+    let backtrace_regex = Re.str "\\ " |> Re.compile in
+    [%expect.output]
+    |> String.split_lines
+    |> List.filter ~f:(fun s -> not (Re.execp backtrace_regex s))
+    |> String.concat ~sep:"\n"
+    |> print_endline;
+    [%expect
+      {|
+      [ "Add"
+      ; [ [ "id"; "0" ]
+        ; [ "message"
+          ; [ "Verbatim"
+            ; "Cycle_error.E\n\
+               "
+            ]
+          ]
+        ; [ "promotion"; [] ]
+        ; [ "related"; [] ]
+        ; [ "severity"; "error" ]
+        ; [ "targets"; [] ]
+        ]
+      ]
+      |}])
 ;;

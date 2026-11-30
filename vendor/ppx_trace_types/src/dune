@@ -1,0 +1,9 @@
+(library
+ (name ppx_trace_types)
+ (public_name ppx_trace_types)
+ (ppx_runtime_libraries ppx_trace_types.runtime)
+ (kind ppx_rewriter)
+ (libraries assert_false base compiler-libs.common ppxlib ppxlib_jane
+   trace_types_pearson_hash)
+ (preprocess
+  (pps ppxlib.metaquot)))

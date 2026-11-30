@@ -409,17 +409,18 @@ end = struct
       Adaptive_backoff.once ~random_key:(State.backoff_key state) ~log_scale;
       false
     in
-    let mutable prior = Atomic.Loc.get t in
-    if State.is_locked prior
+    let%mutable prior = Atomic.Loc.get t in
+    if State.is_locked [%mutable prior]
        ||
-       let state = prior in
-       prior
-       <- Atomic.Loc.compare_exchange
-            t
-            ~if_phys_equal_to:state
-            ~replace_with:(state |> State.and_locked);
-       not (phys_equal state prior)
-    then failed prior
+       let state = [%mutable prior] in
+       [%mutable
+         prior
+         <- Atomic.Loc.compare_exchange
+              t
+              ~if_phys_equal_to:state
+              ~replace_with:(state |> State.and_locked)];
+       not (phys_equal state [%mutable prior])
+    then failed [%mutable prior]
     else true
   ;;
 
@@ -478,14 +479,27 @@ end = struct
   ;;
 end
 
-module Sync = struct
+module State_common = struct
   module State = struct
     type 'k t = Prim.State.t
+
+    type 'a packed_with_data =
+      | P : #('k t * ('a, 'k) Capsule.Prim.Data.t) -> 'a packed_with_data
+    [@@unboxed]
   end
 
-  include Mutex_common.Make_sync (Prim)
-
   let make _ = Prim.State.make ()
+
+  let of_owned owned =
+    let (P #{ data; key }) = Capsule.Owned.to_repr owned in
+    let state = make key in
+    State.P #(state, data)
+  ;;
+end
+
+module Sync = struct
+  include State_common
+  include Mutex_common.Make_sync (Prim)
 
   let create ?padded key =
     let open struct
@@ -497,11 +511,6 @@ module Sync = struct
 end
 
 module Await = struct
-  module State = struct
-    type 'k t = Prim.State.t
-  end
-
+  include State_common
   include Mutex_common.Make_await (Prim)
-
-  let make _ = Prim.State.make ()
 end

@@ -20,11 +20,13 @@ module Selection_mode : sig
     | Multi_ux :
         { comparator :
             (module Comparator.S with type t = 'a and type comparator_witness = 'cmp)
+        ; clear_input_after_selection : bool
         }
         -> ('a, 'a list, 'a list) t
     (** Multi-select behavior. The controller stores a list of selected items and toggles
         items on each selection (adding if absent, removing if already selected). The
         popover stays open after each selection so the user can continue picking.
+        [clear_input_after_selection] controls whether each pick clears the search input.
         [on_select] receives the full list after each toggle. *)
 
   type ('a, 'selection) packed = T : ('a, 'selection, _) t -> ('a, 'selection) packed
@@ -34,9 +36,11 @@ module Selection_mode : sig
     :  (module Comparator.S with type t = 'a and type comparator_witness = 'cmp)
     -> ('a, 'a option, 'a option) t
 
-  (** Convenience constructor for [Multi_ux]. *)
+  (** Convenience constructor for [Multi_ux]. [clear_input_after_selection] defaults to
+      [true]. *)
   val multi_ux
-    :  (module Comparator.S with type t = 'a and type comparator_witness = 'cmp)
+    :  ?clear_input_after_selection:bool
+    -> (module Comparator.S with type t = 'a and type comparator_witness = 'cmp)
     -> ('a, 'a list, 'a list) t
 end
 
@@ -57,36 +61,20 @@ module Highlighted_splits = Highlighted_splits
       component should reset after each selection.
     - [?on_select] - effect run whenever the user selects an item. The payload depends on
       the selection mode; see [Selection_mode] for more information.
-    - [?size] - controls the size of controller-rendered popover contents, including
-      suggestion rows and the select-style search input (default [Md]). This should match
-      the [size] used by the paired input's enclosing [Skyline_field_v2.view]; the
-      controller cannot infer it from [Combobox_input.content] or [Select_input.content].
     - [?state] - a [(selected, set_selected)] pair. Use this if you need a controlled
       selection state, e.g. if the selection must live outside the component.
     - [?open_state] - a [(is_open, set_is_open)] pair for the popover open/closed state.
       Same controlled/uncontrolled semantics as [?state].
     - [~to_string] - converts items to the text shown in the input after selection and
-      when arrowing through suggestions. Also used for the default [render_suggestion].
-    - [~data] - source of suggestions, either local or RPC-backed
-    - [?render_popover_contents] - wraps the suggestions list inside the combobox and
-      select popovers. When omitted, the suggestions list is rendered directly. For the
-      combobox-style anchor, the text input that opens the popover lives outside the
-      popover and closes it on blur. Any custom interactive content in the popover (e.g.
-      toolbar buttons) should set [Attr.on_mousedown] to call [evt##preventDefault];
-      otherwise clicking the element will blur the anchor input and close the popover
-      before the click handler fires. The select-style anchor's search input is inside the
-      popover, so it isn't affected. *)
+      when arrowing through suggestions. Also used for the default suggestion rendering.
+    - [~data] - source of suggestions, either local or RPC-backed *)
 val component
   :  selection_mode:('a, 'selection, 'on_select_payload) Selection_mode.t
   -> ?state:'selection Bonsai.t * ('selection -> unit Effect.t) Bonsai.t
   -> ?open_state:bool Bonsai.t * (bool -> unit Effect.t) Bonsai.t
   -> ?on_select:('on_select_payload -> unit Effect.t) Bonsai.t
-  -> ?size:Skyline_size.t Bonsai.t
   -> to_string:('a -> string)
   -> data:'a Typeahead_data_source.t
-  -> ?render_suggestion:
-       ('a -> highlight:(string -> Highlighted_splits.t) -> Vdom.Node.t) Bonsai.t
-  -> ?render_popover_contents:(Vdom.Node.t -> Vdom.Node.t) Bonsai.t
   -> Bonsai.graph @ local
   -> ('a, 'selection) t Bonsai.t
 
@@ -97,12 +85,32 @@ val component
     button). *)
 val state : ('a, 'selection) t -> 'selection * ('selection -> unit Effect.t)
 
-(** Library-private APIs consumed by [Typeahead_combobox_input] and
-    [Typeahead_select_input]. *)
+(** Set the input text and search query, and open the popover, as if the user typed the
+    query. Does not change the selection or fire [on_select]. *)
+val set_query_and_open : (_, _) t -> string -> unit Effect.t
+
+(** Move focus to the next suggestion, matching the combobox input's ArrowDown behavior.
+    When focus moves, the combobox input text is updated to display the focused
+    suggestion. *)
+val focus_next_suggestion : (_, _) t -> unit Effect.t
+
+(** Move focus to the previous suggestion, matching the combobox input's ArrowUp behavior.
+    When focus moves, the combobox input text is updated to display the focused
+    suggestion. *)
+val focus_prev_suggestion : (_, _) t -> unit Effect.t
+
+(** Library-private APIs consumed by [Typeahead_combobox_input], [Typeahead_select_input],
+    and [Typeahead_suggestions]. Please don't use these APIs. *)
 module Private : sig
   (** The [to_string] function passed to [component]. Useful for rendering selected items
       in view components. *)
   val to_string : ('a, _) t -> 'a -> string
+
+  (** Select an item ([Some]) or clear the selection ([None]). Updates the selection
+      state, fires [on_select], resets the query appropriately for the selection mode, and
+      closes the popover as part of the selection effect, unless the selection mode keeps
+      it open for further picks ([Multi_ux]). *)
+  val select_item : ('a, _) t -> 'a option -> unit Effect.t
 
   (** Remove a single item from a [Multi_ux] selection. Only available for [Multi_ux]
       controllers (enforced by the ['a list] constraint). *)
@@ -111,18 +119,39 @@ module Private : sig
   (** The selection mode for the controller. *)
   val selection_mode : ('a, 'selection) t -> ('a, 'selection) Selection_mode.packed
 
-  (** For combobox-style anchors where the text input is the anchor. Includes anchor-aware
-      autoclose (clicking the anchor does not close the popover) and renders the
-      suggestion list. *)
-  val for_combobox_anchor : (_, _) t -> Vdom.Attr.t
+  (** The current (filtered) suggestions, in display order. *)
+  val suggestions : ('a, _) t -> 'a list
 
-  (** The input state pair [(value, set_value)] for combobox-style anchors. Pass this as
-      [~state] to [Skyline_text_input_v2.Composite.input]. *)
+  (** The roving-tabindex state for the suggestion rows. Gives view code
+      [Bonsai_web_focusable_list.container_attr] for the rows' container and [focusable]
+      for the active row. *)
+  val focusable_list : (_, _) t -> int Bonsai_web_focusable_list.t
+
+  (** Per-row attrs for the suggestion at [index]: roving tabindex/click-to-focus from the
+      focusable list, plus the data attrs the controller's scroll-into-view effect uses to
+      find the focused row. *)
+  val suggestion_item_attr : (_, _) t -> index:int -> Vdom.Attr.t
+
+  (** Splits a string into highlighted/unhighlighted segments based on the current search
+      query. The search query remains stable while arrow-key navigation previews
+      suggestions in the text input. View code should use this when rendering suggestions
+      so that search matches are highlighted. *)
+  val highlight : (_, _) t -> string -> Highlighted_splits.t
+
+  (** For combobox-style anchors where the text input is the anchor. Includes anchor-aware
+      autoclose (clicking the anchor does not close the popover). [contents] is the
+      popover contents, rendered at view time. *)
+  val for_combobox_anchor : (_, _) t -> contents:Vdom.Node.t -> Vdom.Attr.t
+
+  (** The query state pair [(value, set_value)] for the typeahead's text input: the
+      combobox-style anchor input ([~state] on [Skyline_text_input_v2.Composite.input]) or
+      the search input inside a select-style popover. Setting the value also opens the
+      popover. *)
   val combobox_input_state : (_, _) t -> string * (string -> unit Effect.t)
 
-  (** Interaction attrs for combobox-style anchors. Handles keyboard navigation (arrow
-      keys, Enter, Escape), click-to-open, and blur-to-close-and-reset. Attach this to the
-      text input element inside the anchor (e.g. via [~attrs] on
+  (** Interaction attrs for combobox-style inputs. Handles keyboard navigation (arrow
+      keys, Enter, Escape) and blur-to-close-and-reset. Attach this to the text input
+      element inside the anchor (e.g. via [~attrs] on
       [Skyline_text_input_v2.Composite.input]). Does not include value binding or
       on_input; those are provided by {!combobox_input_state}.
 
@@ -152,10 +181,17 @@ module Private : sig
       [for_combobox_input]. *)
   val focus_combobox_input : (_, _) t -> unit Effect.t
 
-  (** For select-style anchors where a button is the anchor. Renders a search input with a
-      hard-coded ["Search..."] placeholder above the suggestion list. Includes
-      click-outside autoclose behavior. *)
-  val for_select_anchor : (_, _) t -> Vdom.Attr.t
+  (** For select-style anchors where a button is the anchor. Includes click-to-open and
+      click-outside autoclose behavior. [contents] is the popover contents, rendered at
+      view time; [Typeahead_select_input] renders the default contents (a search input
+      above the suggestions list). *)
+  val for_select_anchor : (_, _) t -> contents:Vdom.Node.t -> Vdom.Attr.t
+
+  (** Keyboard navigation for the search input inside a select-style popover: arrow keys
+      move suggestion focus and preview the focused suggestion in the input, Enter selects
+      the focused suggestion, and Escape closes the popover. The input's value binding is
+      provided by {!combobox_input_state}. *)
+  val for_select_search_input : (_, _) t -> Vdom.Attr.t
 
   (** The Bonsai path id for the controller's state. Useful for scoping DOM queries (e.g.
       via data attributes) to a specific controller instance. *)

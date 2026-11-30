@@ -3,4 +3,4 @@
  (public_name parallel.sequence)
  (libraries parallel_kernel unboxed_datatypes)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

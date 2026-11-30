@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 module Definitions = struct
@@ -134,24 +134,29 @@ module Definitions = struct
       -> local:bool
       -> expression
 
-    (** Generates a list of type ids definitions.
-
-        e.g.
+    (** Pairs each element with the full value path for its type id and an optional
+        binding. Shallow elements get a value binding, for example:
 
         {[
           let (constr1 : (<type>) Type_equal.Id.t) =
             Type_equal.Id.create ~name:"constr1" Sexplib.Conv.opaque
           ;;
           ...
-        ]} *)
+        ]}
+
+        Deep elements get a module binding only when their [Type_ids] functor is applied;
+        otherwise the path refers directly to their [Type_ids.type_id]. *)
     val type_ids
       :  loc:location
       -> elements_to_convert:
            (supported_constructor_declaration * Type_kind.granularity) list
       -> core_type_params:core_type list
-      -> structure_item list
+      -> (((supported_constructor_declaration * Type_kind.granularity) * longident_loc)
+         * structure_item option)
+           list
 
-    (** Generates body for the [type_id] function For example:
+    (** Generates the body of [type_id] using the supplied value paths, applying them to
+        the subvariant for deep elements. For example:
 
         {[
           match t with
@@ -161,7 +166,8 @@ module Definitions = struct
     val type_id_function_body
       :  loc:location
       -> elements_to_convert:
-           (supported_constructor_declaration * Type_kind.granularity) list
+           ((supported_constructor_declaration * Type_kind.granularity) * longident_loc)
+             list
       -> expression
 
     val globalize0_function_body

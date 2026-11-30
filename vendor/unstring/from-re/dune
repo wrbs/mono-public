@@ -1,0 +1,6 @@
+(library
+ (name unstring_from_re)
+ (public_name unstring.from_re)
+ (libraries base char_set re)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

@@ -232,7 +232,7 @@ module type Command_rpc = sig
 
     type t
 
-    type 'a with_connection_args =
+    type ('a, 's) with_connection_args =
       ?new_fds_for_rpc:bool
         (** Defaults to [false]. If [true], instead of using [stdin] and [stdout] for the
             RPC connection, new pipes will be created for the connection, and [stdout]
@@ -250,7 +250,7 @@ module type Command_rpc = sig
       -> ?provide_rpc_shapes:bool
       -> ?max_message_size:int
       -> ?buffer_age_limit:Writer.buffer_age_limit
-      -> ?implementations:unit Rpc.Implementations.t
+      -> ?implementations:'s Rpc.Implementations.t
       -> ?env:Process.env (* defaults to [`Extend []] *)
       -> ?process_create:
            (prog:string
@@ -270,7 +270,14 @@ module type Command_rpc = sig
         child's stdin and stdout. The child will be killed and reaped when the connection
         is closed. If [propagate_stderr] is true, the child's stderr will be printed on
         the parent's stderr; otherwise it will be ignored. *)
-    val create : (unit -> t Or_error.t Deferred.t) with_connection_args
+    val create : (unit -> t Or_error.t Deferred.t, unit) with_connection_args
+
+    (** Like [create], but allows specifying the [connection_state] that gets passed to
+        [implementations]. *)
+    val create'
+      : ( connection_state:(Rpc.Connection.t -> 's) -> unit -> t Or_error.t Deferred.t
+          , 's )
+          with_connection_args
 
     (** [with_close] spawns a child and connects like [create], then calls the function
         passed in on the resulting connection. Like [Rpc.Connection.with_close], if
@@ -278,7 +285,18 @@ module type Command_rpc = sig
         closed by either the parent or the child; otherwise, it closes the connection and
         kills the child when the provided function returns. *)
     val with_close
-      : ((t -> 'a Or_error.t Deferred.t) -> 'a Or_error.t Deferred.t) with_connection_args
+      : ( (t -> 'a Or_error.t Deferred.t) -> 'a Or_error.t Deferred.t
+          , unit )
+          with_connection_args
+
+    (** Like [with_close], but allows specifying the [connection_state] that gets passed
+        to [implementations]. *)
+    val with_close'
+      : ( connection_state:(Rpc.Connection.t -> 's)
+          -> (t -> 'a Or_error.t Deferred.t)
+          -> 'a Or_error.t Deferred.t
+          , 's )
+          with_connection_args
 
     (** Get the RPC connection needed to talk to the command-rpc executable. *)
     val rpc_connection : t -> Rpc.Connection.t

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 module Key : sig
   type t

@@ -163,8 +163,10 @@ let suggestion_list ~inject ~filtered ~suggestion ~offset ~limit ~current =
         ; (if is_current
            then Vdom.Attr.style (Css_gen.background_color Skyline_theme_v1.border)
            else Vdom.Attr.empty)
-        ; Vdom.Attr.on_mouseenter (fun _ -> inject (Suggestion_state.Move_to idx))
-        ; Vdom.Attr.on_mousedown (fun _ -> inject (Suggestion_state.Select idx))
+        ; Vdom.Attr.on_mouseenter_js_of_ocaml (fun _ ->
+            inject (Suggestion_state.Move_to idx))
+        ; Vdom.Attr.on_mousedown_js_of_ocaml (fun _ ->
+            inject (Suggestion_state.Select idx))
         ]
       [ suggestion item ]
   in

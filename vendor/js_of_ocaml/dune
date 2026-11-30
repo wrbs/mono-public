@@ -47,6 +47,30 @@
   (binaries
    (tools/node_wrapper.exe as node)
    (tools/node_wrapper.exe as node.exe)))
+ (wasi
+  (wasm_of_ocaml
+   (flags
+    (:standard --pretty --enable wasi))
+   ; Wasmtime is slow on large binaries, so use whole program compilation
+   (compilation_mode whole_program))
+  (binaries
+   (tools/node_wrapper.exe as node)
+   (tools/node_wrapper.exe as node.exe))
+  (env-vars
+   (JSOO_TEST_ENGINE wasi)))
+ (wasi-with-native-effects
+  (js_of_ocaml
+   ;; Native effects is not supported in js
+   (enabled_if false))
+  (wasm_of_ocaml
+   (compilation_mode separate)
+   (flags
+    (:standard --effects native --enable wasi)))
+  (binaries
+   (tools/node_wrapper.exe as node)
+   (tools/node_wrapper.exe as node.exe))
+  (env-vars
+   (JSOO_TEST_ENGINE wasi)))
  (bench_no_debug
   (flags
    (:standard \ -g))

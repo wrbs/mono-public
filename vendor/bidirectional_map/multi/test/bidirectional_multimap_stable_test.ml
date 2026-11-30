@@ -54,7 +54,7 @@ end = struct
     in
     print_and_check_stable_type
       (module struct
-        type t = V1.M(Int)(Int).t [@@deriving compare, sexp]
+        type t = V1.M(Int)(Int).t [@@deriving compare ~localize, sexp]
 
         include V1.Provide_bin_io (Int) (Int)
       end)
@@ -69,7 +69,7 @@ end = struct
     print_and_check_stable_type
       (module struct
         type t = V1.M(Stable_int)(Stable_int).t
-        [@@deriving bin_io, compare, sexp, stable_witness]
+        [@@deriving bin_io, compare ~localize, sexp, stable_witness]
       end)
       examples;
     check ()

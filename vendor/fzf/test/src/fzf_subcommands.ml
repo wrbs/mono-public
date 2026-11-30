@@ -7,7 +7,7 @@ let debug = ref false
 let last_subcommand_description = "print this help"
 
 let%expect_test "fzf completion" =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let%bind () = Unix.chdir (root ^/ "lib/fzf/test/bin/") in
   let complete_exe = "./command_complete_example.exe" in
   let run_test tmux =

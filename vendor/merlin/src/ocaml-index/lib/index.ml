@@ -143,15 +143,21 @@ let index_of_artifact ~into ~root ~rewrite_root ~build_path
     match cmt_sourcefile with
     | None -> into.stats
     | Some src -> (
+      let src, preprocessed =
+        match Locate.sourcefile_for_ppx_sourcefile src with
+        | Some raw_src -> (raw_src, true)
+        | None -> (src, false)
+      in
       let rooted_src = with_root ?root src in
       try
         let stats = Unix.stat rooted_src in
+        let source_digest =
+          if preprocessed then Some (Digest.file rooted_src)
+          else cmt_source_digest
+        in
         let src = if rewrite_root then rooted_src else src in
         Stats.add src
-          { mtime = stats.st_mtime;
-            size = stats.st_size;
-            source_digest = cmt_source_digest
-          }
+          { mtime = stats.st_mtime; size = stats.st_size; source_digest }
           into.stats
       with Unix.Unix_error _ -> into.stats)
   in
@@ -192,7 +198,8 @@ let shape_of_cmt { Cmt_format.cmt_impl_shape; cmt_modname; _ } =
 let shape_of_cms { Cms_format.cms_impl_shape; cms_modname; _ } =
   shape_of_artifact ~impl_shape:cms_impl_shape ~modname:cms_modname
 
-let index_of_cmt ~root ~build_path ~shapes ~store_shapes cmt_infos =
+let index_of_cmt ~into ~root ~rewrite_root ~build_path ~do_not_use_cmt_loadpath
+    ~shapes ~store_shapes cmt_infos =
   let { Cmt_format.cmt_loadpath;
         cmt_impl_shape;
         cmt_modname;
@@ -212,12 +219,13 @@ let index_of_cmt ~root ~build_path ~shapes ~store_shapes cmt_infos =
         (uid, Typedtree_utils.location_of_declaration ~uid fragment))
     |> Shape.Uid.Tbl.of_list
   in
-  index_of_artifact ~root ~build_path ~shapes ~store_shapes ~cmt_loadpath
-    ~cmt_impl_shape ~cmt_modname ~uid_to_loc ~cmt_ident_occurrences
-    ~cmt_initial_env ~cmt_sourcefile ~cmt_source_digest
-    ~cmt_declaration_dependencies
+  index_of_artifact ~into ~root ~rewrite_root ~build_path
+    ~do_not_use_cmt_loadpath ~shapes ~store_shapes ~cmt_loadpath ~cmt_impl_shape
+    ~cmt_modname ~uid_to_loc ~cmt_ident_occurrences ~cmt_initial_env
+    ~cmt_sourcefile ~cmt_source_digest ~cmt_declaration_dependencies
 
-let index_of_cms ~root ~build_path ~shapes ~store_shapes cms_infos =
+let index_of_cms ~into ~root ~rewrite_root ~build_path ~do_not_use_cmt_loadpath
+    ~shapes ~store_shapes cms_infos =
   let { Cms_format.cms_impl_shape;
         cms_modname;
         cms_uid_to_loc;
@@ -235,7 +243,8 @@ let index_of_cms ~root ~build_path ~shapes ~store_shapes cms_infos =
     |> List.map (fun (uid, l) -> (uid, Some l))
     |> Shape.Uid.Tbl.of_list
   in
-  index_of_artifact ~root ~build_path ~shapes ~store_shapes
+  index_of_artifact ~into ~root ~rewrite_root ~build_path
+    ~do_not_use_cmt_loadpath ~shapes ~store_shapes
     ~cmt_loadpath:{ visible = []; hidden = [] }
     ~cmt_impl_shape:cms_impl_shape ~cmt_modname:cms_modname ~uid_to_loc
     ~cmt_ident_occurrences:cms_ident_occurrences

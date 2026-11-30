@@ -1,7 +1,6 @@
 Exercise differences between the behavior of `dune fmt` when a lockdir is
 present and a lockdir is absent.
 
-  $ . ./helpers.sh
   $ mkrepo
   $ make_project_with_dev_tool_lockdir
 
@@ -40,11 +39,14 @@ attempt to build the package "foo".
   $ cat foo.ml
   let () = print_endline "Hello, world"
   $ DUNE_CONFIG__LOCK_DEV_TOOL=enabled dune fmt
-  Solution for dev-tools.locks/ocamlformat:
+  Solution for _build/.dev-tools.locks/ocamlformat:
   - ocamlformat.0.0.1
   File "foo.ml", line 1, characters 0-0:
-  Error: Files _build/default/foo.ml and _build/default/.formatted/foo.ml
-  differ.
+  --- foo.ml
+  +++ .formatted/foo.ml
+  @@ -1 +1,2 @@
+   let () = print_endline "Hello, world"
+  +(* formatted with fake ocamlformat *)
   Promoting _build/default/.formatted/foo.ml to foo.ml.
   [1]
   $ cat foo.ml
@@ -53,11 +55,8 @@ attempt to build the package "foo".
 
 Create a lockdir and define the package "bar". Note its install command is
 `false` so it will fail to install.
-  $ mkdir dune.lock
-  $ cat > dune.lock/lock.dune <<EOF
-  > (lang package 0.1)
-  > EOF
-  $ cat > dune.lock/bar.pkg <<EOF
+  $ make_lockdir
+  $ make_lockpkg bar <<EOF
   > (version 0.0.1)
   > (install (run false))
   > EOF

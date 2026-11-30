@@ -108,7 +108,7 @@ module Timing_histograms : sig
         (** At startup only: Total time to construct the initial graph *)
         | Bonsai_preprocess (** At startup only: Total time to optimize the graph *)
         | Bonsai_gather (** At startup only: Total time to make the graph runnable *)
-      [@@deriving string, sexp_of, equal, compare, enumerate]
+      [@@deriving string, sexp_of, equal ~localize, compare ~localize, enumerate]
     end
 
     module Aggregated : sig
@@ -117,13 +117,13 @@ module Timing_histograms : sig
       type t =
         | Bonsai_stabilization_all
         (** Aggregates all phases of the bonsai stabilization *)
-      [@@deriving string, sexp_of, equal, compare, enumerate]
+      [@@deriving string, sexp_of, equal ~localize, compare ~localize, enumerate]
     end
 
     type t =
       | Input of Input.t
       | Aggregated of Aggregated.t
-    [@@deriving string, sexp_of, equal, compare, enumerate]
+    [@@deriving string, sexp_of, equal ~localize, compare ~localize, enumerate]
   end
 
   val observe : Kind.Input.t -> Time_ns.Span.t -> unit
@@ -169,7 +169,7 @@ module Counters : sig
       | Bonsai_switch_action_dropped
       | Bonsai_leaf0_apply_action_got_dynamic_action
       | Bonsai_leaf1_apply_action_got_static_action
-    [@@deriving string, sexp_of, equal, compare]
+    [@@deriving string, sexp_of, equal ~localize, compare ~localize]
 
     include Comparator.S with type t := t
   end
@@ -196,7 +196,7 @@ module One_off_timings : sig
       | Incr_app_creation
       | First_stabilization
       | Mount_initial_dom
-    [@@deriving sexp_of, equal, string, compare]
+    [@@deriving sexp_of, equal ~localize, string, compare ~localize]
 
     include Comparator.S with type t := t
   end

@@ -1,7 +1,5 @@
 Testing that files are only fetched once.
 
-  $ . ./helpers.sh
-
 No need to set DUNE_CACHE (enabled by default) as the
 fetch rules are always considered safe to cache, but we'll set a custom
 directory for the shared cache.
@@ -18,7 +16,7 @@ Set up a project that depends on a package that is being downloaded
   $ echo test.tar > fake-curls
   $ SRC_PORT=1
   $ SRC_CHECKSUM=$(md5sum test.tar | cut -f1 -d' ')
-  $ cat >dune.lock/test.pkg <<EOF
+  $ make_lockpkg test <<EOF
   > (version 0.0.1)
   > (source
   >  (fetch
@@ -37,7 +35,7 @@ disabling the download of the source a second time.
 
 Make sure that the file that was fetched is in the cache:
 
-  $ find $DUNE_CACHE_ROOT/files -type f -exec md5sum {} \; | grep --quiet $CONTENT_CHECKSUM
+  $ find $DUNE_CACHE_ROOT/db/files -type f -exec md5sum {} \; | grep --quiet $CONTENT_CHECKSUM
 
 Cleaning the project to force rebuilding. If we attempt to build without the
 cache, it will fail, as the source is 404 now:
@@ -48,7 +46,7 @@ cache, it will fail, as the source is 404 now:
   File "dune.lock/test.pkg", line 4, characters 7-25:
   4 |   (url http://localhost:1)
              ^^^^^^^^^^^^^^^^^^
-  Error: download failed with code 404
+  Error: Download failed with code 404
          
   [1]
 

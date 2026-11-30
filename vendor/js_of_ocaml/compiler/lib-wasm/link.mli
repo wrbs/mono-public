@@ -19,9 +19,17 @@
 open! Stdlib
 
 module Wasm_binary : sig
+  type importdesc =
+    | Func of int
+    | Table
+    | Mem
+    | Global
+    | Tag
+
   type import =
     { module_ : string
     ; name : string
+    ; desc : importdesc
     }
 
   val check : contents:string -> bool
@@ -31,6 +39,11 @@ module Wasm_binary : sig
   (** Checks whether [file] contains a Wasm Module *)
 
   val read_imports : file:string -> import list
+
+  val function_start_offsets : file:string -> int list
+  (** Offset of the start of each function body in the code section of the
+      module, in increasing order. This is the position profilers report
+      for stack frames within a function. *)
 
   val append_source_map_section : file:string -> url:string -> unit
 end

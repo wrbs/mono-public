@@ -26,7 +26,7 @@ type t =
 val suggestion_popover
   :  input_width:float Bonsai.t
   -> Vdom.Node.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Attr.t Bonsai.t
 
 val component

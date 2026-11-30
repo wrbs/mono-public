@@ -12,7 +12,7 @@ module rec T : sig
   type 'a t =
     | Return : 'a -> 'a t
     | Concat_unit : unit t list -> unit t
-    | Map_list : 'args Hlist.t * ('args Heterogeneous_list.t -> 'a) -> 'a t
+    | Map_list : 'args Hlist.t * ('args Core.Hlist.t -> 'a) -> 'a t
     | Char : Char_filter.t -> unit t
     | Capture : 'a t * ('a, 'b) How_to_capture.t -> 'b t
     | Literal : string -> unit t
@@ -21,8 +21,7 @@ module rec T : sig
 end =
   T
 
-and Hlist : (Heterogeneous_list.S1 with type 'a Element.t = 'a T.t) =
-  Heterogeneous_list.Make (T)
+and Hlist : (Core.Hlist.S with type 'a elt = 'a T.t) = Core.Hlist.Make (T)
 
 and Fold_spec : sig
   type ('acc, 'item) t =
@@ -70,6 +69,21 @@ module Open_on_rhs = struct
             }
         ]
       , fun [ list ] -> List.rev list )
+  ;;
+
+  let nonempty_list ?sep ?(bounds = ((Incl 1, Unbounded) : Bound.t * Bound.t)) t =
+    let tail_item =
+      match sep with
+      | None -> t
+      | Some sep -> map2 sep t ~f:(fun () x -> x)
+    in
+    let tail_bounds =
+      let minus_head = Maybe_bound.map ~f:(fun n -> n - 1) in
+      let lower, upper = bounds in
+      minus_head lower, minus_head upper
+    in
+    map2 t (list ~bounds:tail_bounds tail_item) ~f:(fun hd tl : _ Nonempty_list.t ->
+      hd :: tl)
   ;;
 
   let fold ?sep ?(bounds = unbounded) t ~init ~f =
@@ -130,6 +144,12 @@ module Open_on_rhs_intf = struct
     val capture' : 'a t -> f:('a -> input:string -> pos:int -> len:int -> 'b) -> 'b t
     val list : ?sep:unit t -> ?bounds:Bound.t * Bound.t -> 'a t -> 'a list t
 
+    val nonempty_list
+      :  ?sep:unit t
+      -> ?bounds:Bound.t * Bound.t
+      -> 'a t
+      -> 'a Nonempty_list.t t
+
     val fold
       :  ?sep:unit t
       -> ?bounds:Bound.t * Bound.t
@@ -139,7 +159,7 @@ module Open_on_rhs_intf = struct
       -> 'acc t
 
     val choice : 'a t list -> 'a t
-    val map_hlist : 'shape Hlist.t -> f:('shape Heterogeneous_list.t -> 'a) -> 'a t
+    val map_hlist : 'shape Hlist.t -> f:('shape Core.Hlist.t -> 'a) -> 'a t
     val option : 'a t -> none:unit t -> 'a option t
     val bool : bool t
     val int : int t
@@ -158,10 +178,10 @@ let rec build_grammar : type a. a t -> a Defs.Grammar.t = function
   | Return x -> Return x
   | Concat_unit ts -> Concat_unit (List.map ts ~f:build_grammar)
   | Map_list (args, f) ->
-    let rec parsers : type args. args Hlist.t -> args Heterogeneous_list.t Defs.Grammar.t
+    let rec parsers : type args. args Hlist.t -> args Core.Hlist.t Defs.Grammar.t
       = function
-      | [] -> Return Heterogeneous_list.[]
-      | [ a ] -> Map (build_grammar a, fun a -> Heterogeneous_list.[ a ])
+      | [] -> Return Core.Hlist.[]
+      | [ a ] -> Map (build_grammar a, fun a -> Core.Hlist.[ a ])
       | a :: rest -> Append (build_grammar a, parsers rest, fun a tail -> a :: tail)
     in
     Map (parsers args, f)
@@ -252,32 +272,71 @@ let make_of_string (type a) (t : a t) ~compile_when ~on_ambiguity =
     | None -> raise_s [%message "Unstring: no parse found"])
 ;;
 
+type 'a unstring = 'a t
+
+module Repeated = struct
+  type t =
+    { sep : unit unstring
+    ; bounds : Bound.t * Bound.t
+    }
+end
+
 module Export = struct
   (* Named parsers for ppx_unstring *)
   let unstring_int = int
   let unstring_float = float
   let unstring_bool = bool
-  let unstring_string = string ()
-  let unstring_string_chars ~chars = string ~chars ()
-  let unstring_unit ~unit = unit
-  let unstring_list ~sep inner = list ~sep inner
-  let unstring_option ~some ~none inner = option (some inner) ~none
+  let unstring_string ~pattern = capture pattern
+
+  let unstring_char ~char:char_filter =
+    capture' (char char_filter) ~f:(fun () ~input ~pos ~len ->
+      assert (len = 1);
+      input.[pos])
+  ;;
+
+  let unstring_unit ~pattern = pattern
+
+  let unstring_list ~repeated:({ sep; bounds } : Repeated.t) inner =
+    list ~sep ~bounds inner
+  ;;
+
+  let unstring_option ~none inner = option inner ~none
 
   (* Named restring functions for ppx_unstring ~restring *)
   let restring_int = Int.to_string
   let restring_float = Float.to_string
   let restring_bool = Bool.to_string
   let restring_string = Fn.id
+  let restring_char = Char.to_string
   let restring_unit ~unit:s () = s
   let restring_list ~sep f xs = List.map xs ~f |> String.concat ~sep
 
-  let restring_option ~some ~none f = function
-    | Some x -> some f x
+  let restring_option ~none f = function
+    | Some x -> f x
     | None -> none
   ;;
+end
+
+module Export_extra = struct
+  module Nonempty_list = struct
+    let unstring ~repeated:({ sep; bounds } : Repeated.t) inner =
+      nonempty_list ~sep ~bounds inner
+    ;;
+
+    let restring ~sep f xs = Nonempty_list.to_list xs |> List.map ~f |> String.concat ~sep
+
+    include Nonempty_list
+  end
 end
 
 module Printable_shape = Printable_shape
 
 let to_printable_shape t = build_grammar t |> Printable_shape.of_grammar
 let print_shape t = t |> to_printable_shape |> Printable_shape.to_string |> print_endline
+
+module For_ppx = struct
+  module List = List
+  module Sexp = Sexp
+  module Staged = Staged
+  module String = String
+end

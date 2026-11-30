@@ -14,7 +14,10 @@ let round_trip_prefix prefix ~len ~parser_input ~verbose =
 let test_prefix state stack ~len ~parser_input ~verbose =
   Option.iter (Sexp_prefix.create state stack) ~f:(fun prefix ->
     let observed = round_trip_prefix prefix ~len ~parser_input ~verbose in
-    if not ([%compare.equal: Sexp_string.Compare_sexps.t] parser_input observed)
+    if not
+         (([%compare.equal: Sexp_string.Compare_sexps.t] [@mode local])
+            parser_input
+            observed)
     then raise_s [%message (len : int) (observed : string) (parser_input : string)])
 ;;
 

@@ -9,8 +9,6 @@ open struct
   module Board = Board
   module Utils = Utils
   module Nexys = Nexys_a7_100t
-  module Uart = Uart
-  module Uart_types = Uart_types
   module Clock_utils = Clock_utils
 end
 

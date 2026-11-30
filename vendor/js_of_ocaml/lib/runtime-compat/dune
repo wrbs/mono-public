@@ -1,0 +1,10 @@
+;; Upstream's name for the runtime library, which lives in the
+;; js_of_ocaml-runtime package here, so that code using
+;; js_of_ocaml-compiler.runtime keeps working.
+
+(library
+ (name jsoo_runtime_compat)
+ (public_name js_of_ocaml-compiler.runtime)
+ (modules)
+ (libraries
+  (re_export js_of_ocaml-runtime)))

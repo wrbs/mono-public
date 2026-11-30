@@ -17,8 +17,10 @@ open! Core
     determines what strings can match, without any value-level semantics (maps, folds,
     captures' return types, etc.).
 
-    During construction via [of_grammar], the tree is normalized: nested [Concat]s are
-    flattened, and adjacent single-character terminals are merged into [Literal]s. *)
+    During construction via [of_grammar], the tree is normalized: nested [Concat]s and
+    [Union]s are flattened, adjacent single-character terminals are merged into
+    [Literal]s, and function-based character filters equivalent to named filters are
+    replaced by those named filters. *)
 type t =
   | Literal of string
   | Terminal of Char_filter.t

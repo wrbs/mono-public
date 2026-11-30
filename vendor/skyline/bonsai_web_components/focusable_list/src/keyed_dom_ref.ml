@@ -31,7 +31,7 @@ let create (type key cmp) ((module Key) : (key, cmp) Comparator.Module.t) (local
   let attr ~key =
     Vdom.Attr.create_hook
       "keyed-dom-ref"
-      (Vdom.Attr.Hooks.unsafe_create
+      (Vdom.Attr.Hooks.unsafe_create_js_of_ocaml
          ~combine_inputs:(fun _ i -> i)
          ~id:hook_id
          ~extra:(key, key_id)

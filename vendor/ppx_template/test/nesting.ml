@@ -13,6 +13,8 @@ module _ : sig
 
     module%template.portable M () : sig end]]
 
+  [@@@ocaml.warning "-redundant-modality"]
+
   [@@@ocaml.text "/*"]
 
   val x__m1a : unit
@@ -43,6 +45,7 @@ module _ : sig
 
   [@@@ocaml.text "/*"]
 
+  [@@@ocaml.warning "+redundant-modality"]
   [@@@end]
 end = struct
   [@@@expand_inline

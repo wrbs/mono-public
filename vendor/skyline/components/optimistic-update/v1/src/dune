@@ -3,4 +3,9 @@
  (public_name skyline.optimistic_update_v1)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai))
- (libraries bonsai bonsai.kernel_components.wait_effect bonsai_web core))
+ (libraries bonsai.kernel_components.wait_effect bonsai_web core))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

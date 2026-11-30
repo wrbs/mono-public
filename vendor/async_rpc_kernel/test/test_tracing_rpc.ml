@@ -789,7 +789,7 @@ let%expect_test "expert unknown rpc handler" =
   write_query
     ~metadata:
       (Async_rpc_kernel.Rpc_metadata.V2.singleton
-         Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+         Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
          (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate
             "example metadata") [@alert "-legacy_query_metadata"])
     t;

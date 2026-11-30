@@ -139,7 +139,7 @@ let toast_content ~close toast =
         ~attrs:[ Style.text_content ]
         [ maybe_title; Skyline_text_v1.span message ]
     ; Vdom.Node.button
-        ~attrs:[ Style.close_button; Vdom.Attr.on_click (const close) ]
+        ~attrs:[ Style.close_button; Vdom.Attr.on_click_js_of_ocaml (const close) ]
         [ Codicons.svg ~color:Skyline_theme_v1.primary Close ]
     ]
 ;;
@@ -153,7 +153,7 @@ let custom_toast_content ~close custom_toast =
     ~justify:Space_between
     [ content
     ; Vdom.Node.button
-        ~attrs:[ Style.close_button; Vdom.Attr.on_click (const close) ]
+        ~attrs:[ Style.close_button; Vdom.Attr.on_click_js_of_ocaml (const close) ]
         [ Codicons.svg ~color:Skyline_theme_v1.primary Close ]
     ]
 ;;

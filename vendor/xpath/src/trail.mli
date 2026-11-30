@@ -6,7 +6,7 @@ module Specifier : sig
     | Prefixed_namespace of string
     | Attribute of int
     | Element_child of int
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 
   include Comparable.S_plain with type t := t
 end
@@ -16,6 +16,6 @@ end
 
     Note that the comparison does not include the node, and it is *not* safe to mix path
     comparisons from different source xml documents. *)
-type t = (Specifier.t * Node.t) list [@@deriving sexp_of, compare]
+type t = (Specifier.t * Node.t) list [@@deriving sexp_of, compare ~localize]
 
 include Comparable.S_plain with type t := t

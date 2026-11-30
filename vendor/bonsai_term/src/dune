@@ -1,8 +1,14 @@
 (library
  (name bonsai_term)
  (public_name bonsai_term)
- (libraries async bonsai bonsai.driver core notty-community notty_async
+ (libraries async async_log.kernel bonsai bonsai.driver bonsai.private_base
+   bonsai_term_for_introspection core notty-community notty_async
    notty-community.unix virtual_dom.ui_effect
    virtual_dom.ui_effect_of_deferred unboxed_datatypes)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

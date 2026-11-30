@@ -1,6 +1,6 @@
 (library
  (name wisc_test)
- (libraries core hardcaml wisc expectree)
+ (libraries core hardcaml expectree wisc wisc_asm wisc_hw)
  (inline_tests)
  (preprocess
   (pps ppx_jane ppx_hardcaml)))

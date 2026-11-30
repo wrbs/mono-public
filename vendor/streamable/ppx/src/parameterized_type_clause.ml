@@ -1,10 +1,10 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 module Longident = struct
   include Longident
 
-  let compare__local : t @ local -> t @ local -> int = Poly.compare__local
+  let compare__local : t @ local -> t @ local -> int = Stdlib.compare
 end
 
 let%template maybe_match type_ (_ : Ctx.t) =

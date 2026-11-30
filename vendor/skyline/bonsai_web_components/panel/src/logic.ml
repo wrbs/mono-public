@@ -275,8 +275,11 @@ let update_size_child_layouts ~parent_layout_type ~child_layouts ~offset ~parent
           List.foldi
             ~init:(Percent Percent.zero)
             child_layouts
-            ~f:(fun i acc { Bonsai_web_panel_config.Child_layout.expanded; _ } ->
-              match expanded, List.nth_exn sizes_normalized_to_percent_of_parent i with
+            ~f:(fun i acc child_layout ->
+              match
+                ( Bonsai_web_panel_config.Child_layout.expanded child_layout
+                , List.nth_exn sizes_normalized_to_percent_of_parent i )
+              with
               | true, v -> add ~parent_size acc v
               | _ -> acc)
         in
@@ -362,6 +365,13 @@ module Child_sizes = struct
   ;;
 end
 
+let expansion_bubbles_to_parent (config : 'a Bonsai_web_panel_config.t) =
+  match Bonsai_web_panel_config.child_float_layouts config with
+  | None -> true
+  | Some child_layouts ->
+    List.count child_layouts ~f:(Bonsai_web_panel_config.Child_layout.hidden >> not) <= 1
+;;
+
 let child_has_divider
   ~(child_layouts : Bonsai_web_panel_config.Child_layout.t list)
   ~parent_layout_type
@@ -401,24 +411,20 @@ let inject_action config action =
         Bonsai_web_panel_config.child_configs config |> Option.value_exn
       in
       let child_layouts = Bonsai_web_panel_config.child_float_layouts config in
-      let non_hidden_child_layouts =
-        let%map.Option child_layouts in
-        List.filter ~f:(Bonsai_web_panel_config.Child_layout.hidden >> not) child_layouts
-      in
       (match action with
        | Action.Bubble event -> ~config, ~bubbled_events:[ event ]
        | Toggle_expanded panel_id ->
-         if Option.value_map ~f:List.length ~default:0 non_hidden_child_layouts > 1
-         then
+         if expansion_bubbles_to_parent config
+         then ~config, ~bubbled_events:[ Event.Toggle_expanded ]
+         else
            ( ~config:(toggle_expand_child_layouts_by_panel_id config panel_id)
            , ~bubbled_events:[] )
-         else ~config, ~bubbled_events:[ Event.Toggle_expanded ]
        | Expand panel_id ->
-         if Option.value_map ~f:List.length ~default:0 non_hidden_child_layouts > 1
-         then
+         if expansion_bubbles_to_parent config
+         then ~config, ~bubbled_events:[ Event.Expand ]
+         else
            ( ~config:(set_expanded_child_layouts_by_panel_id config panel_id true)
            , ~bubbled_events:[] )
-         else ~config, ~bubbled_events:[ Event.Expand ]
        | Update_size (~panel_id, ~offset, ~parent_size) ->
          (match find_child_index_by_panel_id config panel_id with
           | None ->

@@ -45,6 +45,18 @@ module Style_config = struct
   ;;
 end
 
+module Collapse_control = struct
+  type t =
+    | Header
+    | Chevron_only
+  [@@deriving sexp, equal]
+
+  let header_clicks_toggle = function
+    | Header -> true
+    | Chevron_only -> false
+  ;;
+end
+
 module Dragging_divider = struct
   type t =
     { index : int
@@ -69,21 +81,6 @@ module Styling =
         flex-shrink: 1;
         flex-basis: 0;
         overflow: hidden;
-      }
-
-      .panel-expanded .chevron-expanded,
-      .panel-collapsed .chevron-collapsed {
-        display: block;
-      }
-
-      .panel-collapsed .chevron-expanded,
-      .panel-expanded .chevron-collapsed {
-        display: none;
-      }
-
-      .panel-collapsed .panel-expanded .chevron-expanded,
-      .panel-expanded .panel-collapsed .chevron-collapsed {
-        display: block;
       }
 
       .tab-stack {
@@ -142,7 +139,7 @@ module Styling =
     |}]
 
 module Content = struct
-  type 'a t = 'a Bonsai.t -> local_ Bonsai.graph -> Node.t Bonsai.t
+  type 'a t = 'a Bonsai.t -> Bonsai.graph @ local -> Node.t Bonsai.t
 end
 
 type 'a flex_stack =
@@ -183,7 +180,7 @@ let container
     [%css
       {|
         display: grid;
-        user-select: %{user_select};
+        user-select: #{user_select};
         height: 100%;
         width: 100%;
 
@@ -462,8 +459,8 @@ let divider
     [%css
       {|
         transform-origin: bottom right;
-        transform: scale(%{scale});
-        cursor: %{cursor};
+        transform: scale(#{scale});
+        cursor: #{cursor};
         display: grid;
         overflow: visible;
         flex: 0 0 auto;
@@ -471,9 +468,9 @@ let divider
   in
   let pointer_event_handlers =
     Attr.many
-      [ Attr.on_pointerdown on_pointerdown
-      ; Attr.on_pointerup on_pointerup
-      ; Attr.on_pointermove on_pointermove
+      [ Attr.on_pointerdown_js_of_ocaml on_pointerdown
+      ; Attr.on_pointerup_js_of_ocaml on_pointerup
+      ; Attr.on_pointermove_js_of_ocaml on_pointermove
       ]
   in
   Node.div
@@ -495,12 +492,12 @@ let divider
          in
          [%css
            {|
-             height: %{height};
-             width: %{width};
+             height: #{height};
+             width: #{width};
              flex-shrink: 0;
              flex-grow: 0;
              transform-origin: bottom right;
-             transform: scale(%{scale});
+             transform: scale(#{scale});
            |}]
        in
        let svg_border_styles =
@@ -511,17 +508,17 @@ let divider
          in
          [%css
            {|
-             border-left: %{border_left_width#Css_gen.Length} solid
-               %{border_color#Css_gen.Color};
-             border-top: %{border_top_width#Css_gen.Length} solid
-               %{border_color#Css_gen.Color};
+             border-left: #{border_left_width#Css_gen.Length} solid
+               #{border_color#Css_gen.Color};
+             border-top: #{border_top_width#Css_gen.Length} solid
+               #{border_color#Css_gen.Color};
            |}]
        in
        let rect_fill_styles =
          [ [%css
              {|
                user-select: none;
-               fill: %{background_color#Css_gen.Color};
+               fill: #{background_color#Css_gen.Color};
              |}]
          ; A.create "height" "100%"
          ; A.create "width" "100%"
@@ -529,43 +526,41 @@ let divider
        in
        [%html.Virtual_dom_svg
          {|
-           <svg %{svg_size_and_scale_styles} %{svg_border_styles}>
-             <rect *{rect_fill_styles}></rect>
-             <circle *{dot_attrs ~offset:0 ~count:4}></circle>
-             <circle *{dot_attrs ~offset:1 ~count:4}></circle>
-             <circle *{dot_attrs ~offset:2 ~count:4}></circle>
-             <circle *{dot_attrs ~offset:3 ~count:4}></circle>
-           </svg>
+          <svg %{svg_size_and_scale_styles} %{svg_border_styles}>
+            <rect *{rect_fill_styles}></rect>
+            <circle *{dot_attrs ~offset:0 ~count:4}></circle>
+            <circle *{dot_attrs ~offset:1 ~count:4}></circle>
+            <circle *{dot_attrs ~offset:2 ~count:4}></circle>
+            <circle *{dot_attrs ~offset:3 ~count:4}></circle>
+          </svg>
          |}])
     ]
 ;;
 
-let chevron_buttons ?(on_click = Effect.Ignore) icon_color =
-  let open Codicons in
+let chevron_button ?on_click ~(collapsed : Logic.Direction.t option) icon_color =
   let cursor_style =
     [%css
       {|
         cursor: pointer;
-        fill: currentcolor;
+        stroke: currentcolor;
       |}]
   in
-  let collapsed_svg =
-    Codicons.svg
-      ~extra_attrs:
-        [ Styling.chevron_collapsed; cursor_style; Attr.on_click (fun _ -> on_click) ]
-      ~color:icon_color
-      ~size:(`Em_float 1.)
-      Chevron_right
+  let on_click_attr =
+    match on_click with
+    | None -> Attr.empty
+    | Some on_click -> Attr.on_click_js_of_ocaml (fun _ -> on_click)
   in
-  let expanded_svg =
-    Codicons.svg
-      ~extra_attrs:
-        [ Styling.chevron_expanded; cursor_style; Attr.on_click (fun _ -> on_click) ]
-      ~color:icon_color
-      ~size:(`Em_float 1.)
-      Chevron_down
+  let icon =
+    match collapsed with
+    | Some _ -> Lucide.chevron_right
+    | None -> Lucide.chevron_down
   in
-  {%html|<> %{collapsed_svg} %{expanded_svg} </>|}
+  Bonsai_web_icon.view
+    ~attrs:[ cursor_style; on_click_attr ]
+    ~color:icon_color
+    ~size:(`Em_float 1.)
+    ~icon
+    ()
 ;;
 
 let config_editor_button ~open_open_config_editor ~icon_color =
@@ -574,23 +569,30 @@ let config_editor_button ~open_open_config_editor ~icon_color =
   | Some open_open_config_editor ->
     let%arr icon_color and open_open_config_editor in
     let click_handler =
-      Attr.on_click (fun _ ->
+      Attr.on_click_js_of_ocaml (fun _ ->
         Effect.Many
           [ (Effect.Prevent_default [@alert "-deprecated"]); Effect.Stop_propagation ])
     in
     let gear_svg =
-      Codicons.svg
-        ~extra_attrs:[ [%css {|fill: currentcolor;|}] ]
+      Bonsai_web_icon.view
+        ~attrs:[ [%css {|stroke: currentcolor;|}] ]
         ~color:icon_color
         ~size:(`Em_float 1.)
-        Codicons.Gear
+        ~icon:Lucide.settings
+        ()
     in
-    {%html|<div %{click_handler} %{open_open_config_editor}>%{gear_svg}</div>|}
+    {%html|
+      <div %{click_handler} %{open_open_config_editor}>
+        %{gear_svg}
+      </div>
+    |}
     |> Option.return
 ;;
 
 let accordion
   ~collapsed
+  ~collapsible
+  ~collapse_control
   ~toggle_expanded
   ~title
   ~content
@@ -600,7 +602,25 @@ let accordion
   ~custom_header
   =
   let expanded = Option.is_none collapsed in
-  let chevron_button = chevron_buttons icon_color in
+  let header_clicks_toggle =
+    collapsible && Collapse_control.header_clicks_toggle collapse_control
+  in
+  let chevron_on_click =
+    if collapsible && not header_clicks_toggle then Some toggle_expanded else None
+  in
+  let header_click_attr =
+    if header_clicks_toggle
+    then Attr.on_click_js_of_ocaml (fun _ -> toggle_expanded)
+    else Attr.empty
+  in
+  let header_cursor_attr =
+    if header_clicks_toggle then Attr.empty else [%css {|cursor: default;|}]
+  in
+  let chevron_button =
+    Option.some_if
+      collapsible
+      (chevron_button ?on_click:chevron_on_click ~collapsed icon_color)
+  in
   let title_attr_value =
     Attr.many
       [ title_attr (Style_config.title_attr_of_layout_direction collapsed)
@@ -623,12 +643,30 @@ let accordion
   let title_flex_grow =
     if Option.is_none custom_header then Some [%css {|flex-grow: 1;|}] else None
   in
-  let title_div = {%html|<div class="title-text" ?{title_flex_grow}>%{title}</div>|} in
+  let title_div =
+    {%html|
+      <div
+        class="title-text"
+        css="
+          /* A flex item will not shrink below its content unless its minimum is zero, and a
+             horizontally collapsed header rotates its contents, so both axes need one. */
+          min-width: 0;
+          min-height: 0;
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+        "
+        ?{title_flex_grow}
+      >
+        %{title}
+      </div>
+    |}
+  in
   let custom_header =
     let%map.Option custom_header in
     {%html|
       <div
-        style="
+        css="
           flex-grow: 1;
           align-self: stretch;
           display: grid;
@@ -643,8 +681,13 @@ let accordion
   in
   let header =
     {%html|
-      <div %{Styling.header} %{Attr.on_click toggle_expanded} %{title_attr_value}>
-        %{chevron_button} %{title_div} ?{custom_header} ?{config_editor}
+      <div
+        %{Styling.header}
+        %{header_click_attr}
+        %{title_attr_value}
+        %{header_cursor_attr}
+      >
+        ?{chevron_button} %{title_div} ?{custom_header} ?{config_editor}
       </div>
     |}
   in
@@ -656,18 +699,30 @@ let accordion
   |}
 ;;
 
+module Collapse_state = struct
+  type t =
+    { collapsed : Logic.Direction.t option
+    ; collapsible : bool
+    }
+
+  (* Events that bubble out of the root are discarded by [Logic], so a root panel whose
+     toggles bubble (a tabbed root, or a root stack with a single visible child) can't
+     collapse at all. *)
+  let root = { collapsed = None; collapsible = false }
+end
+
 type 'a recurse_state_record =
   { config : 'a Bonsai_web_panel_config.t
   ; inject : 'a Logic.Action.t -> unit Effect.t
   ; style_config : Style_config.t
-  ; collapsed : Logic.Direction.t option
+  ; collapse_state : Collapse_state.t
   }
 
 type 'a recurse_state = 'a recurse_state_record Bonsai.t
 
-let wrap_recurse_state ~config ~inject ~style_config ~collapsed : 'a recurse_state =
-  let%arr config and inject and style_config and collapsed in
-  { config; inject; style_config; collapsed }
+let wrap_recurse_state ~config ~inject ~style_config ~collapse_state : 'a recurse_state =
+  let%arr config and inject and style_config and collapse_state in
+  { config; inject; style_config; collapse_state }
 ;;
 
 let recurse_state_config (recurse_state : 'a recurse_state) =
@@ -685,8 +740,13 @@ let recurse_state_style_config (recurse_state : 'a recurse_state) =
   style_config
 ;;
 
+let recurse_state_collapse_state (recurse_state : 'a recurse_state) =
+  let%arr { collapse_state; _ } = recurse_state in
+  collapse_state
+;;
+
 let recurse_state_collapsed (recurse_state : 'a recurse_state) =
-  let%arr { collapsed; _ } = recurse_state in
+  let%arr { collapse_state = { collapsed; _ }; _ } = recurse_state in
   collapsed
 ;;
 
@@ -712,8 +772,8 @@ module Stack_rendering = struct
     let border_style =
       [%css
         {|
-          border: %{width#Css_gen.Length} solid %{color#Css_gen.Color};
-          border-radius: %{radius#Css_gen.Length};
+          border: #{width#Css_gen.Length} solid #{color#Css_gen.Color};
+          border-radius: #{radius#Css_gen.Length};
         |}]
     in
     [ expansion_style; border_style ]
@@ -723,6 +783,8 @@ module Stack_rendering = struct
     ~title
     ~child
     ~collapsed
+    ~collapsible
+    ~collapse_control
     ~toggle_expanded
     ~title_attr
     ~icon_color
@@ -735,6 +797,8 @@ module Stack_rendering = struct
         let accordion_content =
           accordion
             ~collapsed
+            ~collapsible
+            ~collapse_control
             ~toggle_expanded
             ~title:{%html|#{title}|}
             ~content:child
@@ -745,7 +809,13 @@ module Stack_rendering = struct
         in
         let content_with_title =
           {%html|
-            <div style="display: flex; flex-grow: 1; overflow: hidden">
+            <div
+              css="
+                display: flex;
+                flex-grow: 1;
+                overflow: hidden;
+              "
+            >
               %{accordion_content}
             </div>
           |}
@@ -753,7 +823,17 @@ module Stack_rendering = struct
         Some (~content_with_title, ~custom_header:None))
       ~default:
         (Some
-           ( ~content_with_title:{%html|<div style="display: flex; flex-grow: 1; overflow: hidden">%{child}</div>|}
+           ( ~content_with_title:{%html|
+                                  <div
+                                    css="
+                                      display: flex;
+                                      flex-grow: 1;
+                                      overflow: hidden;
+                                    "
+                                  >
+                                    %{child}
+                                  </div>
+                                 |}
            , (* If the custom header isn't used in the child, bubble it up to the parent. *)
            ~custom_header ))
   ;;
@@ -810,6 +890,8 @@ module Stack_rendering = struct
     ~divider_attr
     ~set_parent_rect
     ~parent_rect
+    ~collapse_control
+    ~collapsible_for_child
     ~toggle_expanded
     ~title_attr
     ~icon_color
@@ -848,7 +930,9 @@ module Stack_rendering = struct
           ~title
           ~child
           ~collapsed
-          ~toggle_expanded:(fun _ -> toggle_expanded panel_id)
+          ~collapsible:(collapsible_for_child layout)
+          ~collapse_control
+          ~toggle_expanded:(toggle_expanded panel_id)
           ~title_attr
           ~icon_color
           ~config_editor
@@ -879,22 +963,27 @@ module Stack_rendering = struct
       [%css
         {|
           display: flex;
-          flex-direction: %{flex_direction};
+          flex-direction: #{flex_direction};
           overflow: hidden;
           align-items: stretch;
         |}]
     in
     let children = [ content_with_title; child_divider ] |> List.filter_opt in
-    ( {%html|<div %{base_css} %{expansion_style} %{border_style}>*{children}</div>|}
+    ( {%html|
+        <div %{base_css} %{expansion_style} %{border_style}>
+          *{children}
+        </div>
+      |}
     , custom_header )
   ;;
 end
 
 (** A stack of panels. Should never be called with a single [Content] *)
 let fixed_stack
+  ~collapse_control
   ~(recurse :
       'a recurse_state
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> (Node.t * A.t option * Node.t option) Bonsai.t)
   (recurse_state : 'a recurse_state)
   (local_ graph)
@@ -902,7 +991,9 @@ let fixed_stack
   =
   let config = recurse_state_config recurse_state in
   let inject = recurse_state_inject recurse_state in
-  let collapsed = recurse_state_collapsed recurse_state in
+  let%sub { Collapse_state.collapsed; collapsible = parent_collapsible } =
+    recurse_state_collapse_state recurse_state
+  in
   let style_config = recurse_state_style_config recurse_state in
   let%sub flex_stack_config =
     Bonsai.map ~f:(fun config -> to_flex_stack config |> Option.value_exn) config
@@ -910,6 +1001,12 @@ let fixed_stack
   let layout_direction =
     let%arr config in
     Logic.Direction.of_config_exn config.config
+  in
+  let collapsible_for_child =
+    let%arr config and parent_collapsible in
+    if Logic.expansion_bubbles_to_parent config
+    then fun (_ : Bonsai_web_panel_config.Child_layout.t) -> parent_collapsible
+    else Bonsai_web_panel_config.Child_layout.collapsible
   in
   let children_content (children : 'a Bonsai_web_panel_config.t list Bonsai.t) =
     let children_by_id =
@@ -933,20 +1030,23 @@ let fixed_stack
               let%arr panel_id and inject in
               fun action -> inject (Logic.Action.Update_child_config (~panel_id, ~action))
             in
+            let collapse_state =
+              let%arr collapsed
+              and layout_direction
+              and layout
+              and collapsible_for_child in
+              let collapsed =
+                match collapsed with
+                | Some _ -> collapsed
+                | None ->
+                  if Bonsai_web_panel_config.Child_layout.expanded layout
+                  then None
+                  else Some layout_direction
+              in
+              { Collapse_state.collapsed; collapsible = collapsible_for_child layout }
+            in
             let recurse_state =
-              match%sub collapsed with
-              | None ->
-                wrap_recurse_state
-                  ~config:content
-                  ~inject
-                  ~style_config
-                  ~collapsed:
-                    (let%arr layout_direction and layout in
-                     if not (Bonsai_web_panel_config.Child_layout.expanded layout)
-                     then Some layout_direction
-                     else None)
-              | Some _ ->
-                wrap_recurse_state ~config:content ~inject ~style_config ~collapsed
+              wrap_recurse_state ~config:content ~inject ~style_config ~collapse_state
             in
             let%sub view, open_open_config_editor, custom_header =
               recurse recurse_state graph
@@ -990,7 +1090,8 @@ let fixed_stack
     recurse_state_style_config recurse_state
   and parent_rect
   and set_parent_rect
-  and layout_direction in
+  and layout_direction
+  and collapsible_for_child in
   let parent_layout_type = Logic.Parent_layout_type.of_config_exn config.config in
   let child_layouts = Map.map ~f:(fun (_, _, child_layout) -> child_layout) content in
   let child_layouts_in_config_order =
@@ -1047,6 +1148,8 @@ let fixed_stack
       ~divider_attr
       ~set_parent_rect
       ~parent_rect
+      ~collapse_control
+      ~collapsible_for_child
       ~toggle_expanded:toggle_expanded_by_panel_id
       ~title_attr
       ~icon_color
@@ -1078,9 +1181,10 @@ let fixed_stack
 ;;
 
 let tabbed_stack
+  ~collapse_control
   ~(recurse :
       'a recurse_state
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> (Node.t * A.t option * Node.t option) Bonsai.t)
   ~tabs
   recurse_state
@@ -1089,7 +1193,7 @@ let tabbed_stack
   let%sub { Bonsai_web_panel_config.Tabbed.tabs; current_tab } = tabs in
   let inject = recurse_state_inject recurse_state in
   let style_config = recurse_state_style_config recurse_state in
-  let collapsed = recurse_state_collapsed recurse_state in
+  let collapse_state = recurse_state_collapse_state recurse_state in
   let content =
     let config =
       let%arr tabs and current_tab in
@@ -1106,7 +1210,9 @@ let tabbed_stack
         inject
           (Logic.Action.Update_child_config (~panel_id:current_tab_panel_id, ~action))
     in
-    let recurse_state = wrap_recurse_state ~config ~inject ~style_config ~collapsed in
+    let recurse_state =
+      wrap_recurse_state ~config ~inject ~style_config ~collapse_state
+    in
     recurse recurse_state graph
   in
   let%sub content_view, open_open_config_editor, custom_header = content in
@@ -1114,7 +1220,7 @@ let tabbed_stack
   let config_editor_button = config_editor_button ~icon_color ~open_open_config_editor in
   let%arr tabs
   and inject
-  and collapsed
+  and { Collapse_state.collapsed; collapsible } = collapse_state
   and current_tab
   and content_view
   and icon_color
@@ -1124,8 +1230,14 @@ let tabbed_stack
   and config_editor_button
   and custom_header
   and theme = View.Theme.current graph in
-  let toggle_expand = inject (Logic.Action.Bubble Logic.Event.Toggle_expanded) in
-  let chevron_button = chevron_buttons icon_color ~on_click:toggle_expand in
+  let chevron_button =
+    Option.some_if
+      collapsible
+      (chevron_button
+         ~collapsed
+         ~on_click:(inject (Logic.Action.Bubble Logic.Event.Toggle_expanded))
+         icon_color)
+  in
   let tab_header_flex_style =
     [%css
       {|
@@ -1143,27 +1255,44 @@ let tabbed_stack
       let inactive_tab_expanded_style =
         if current_tab = i then Attr.empty else Styling.tab_expanded
       in
+      let tab_panel_id =
+        Nonempty_list.nth_exn tabs i |> fst |> Bonsai_web_panel_config.panel_id
+      in
       let tab_click_handler =
-        Attr.on_click (fun _ ->
-          let tab_panel_id =
-            Nonempty_list.nth_exn tabs i |> fst |> Bonsai_web_panel_config.panel_id
-          in
-          if i = current_tab
-          then inject (Logic.Action.Toggle_expanded tab_panel_id)
-          else
+        if Int.equal i current_tab
+        then
+          if collapsible && Collapse_control.header_clicks_toggle collapse_control
+          then
+            Attr.on_click_js_of_ocaml (fun _ ->
+              inject (Logic.Action.Toggle_expanded tab_panel_id))
+          else Attr.empty
+        else
+          Attr.on_click_js_of_ocaml (fun _ ->
             inject
               (Logic.Action.Change_tab (~panel_id:tab_panel_id, ~trigger_collapse:true)))
       in
       {%html|
         <div
+          css="
+            min-width: 0;
+            min-height: 0;
+          "
           %{tab_attr
               ~active:(if current_tab = i then `Active else `Inactive)
-              ~collapsed:
-                (Style_config.title_attr_of_layout_direction collapsed)}
+              ~collapsed:(Style_config.title_attr_of_layout_direction collapsed)}
           %{inactive_tab_expanded_style}
           %{tab_click_handler}
         >
-          <div class="title-text">#{name}</div>
+          <div
+            class="title-text"
+            css="
+              overflow: hidden;
+              white-space: nowrap;
+              text-overflow: ellipsis;
+            "
+          >
+            #{name}
+          </div>
         </div>
       |})
     |> Nonempty_list.to_list
@@ -1175,7 +1304,7 @@ let tabbed_stack
     let%map.Option custom_header in
     {%html|
       <div
-        style="
+        css="
           flex-grow: 1;
           align-self: stretch;
           display: grid;
@@ -1205,7 +1334,8 @@ let tabbed_stack
     {%html|<div ?{spacing_attr}>%{config_editor_button}</div>|}
   in
   let header_children =
-    (chevron_button :: tab_elements)
+    Option.to_list chevron_button
+    @ tab_elements
     @ [ badge_element ]
     @ Option.to_list custom_header
     @ Option.to_list config_editor_button
@@ -1222,16 +1352,21 @@ let tabbed_stack
     | None -> Some {%html|<div %{Styling.tab_stack_content}>%{content_view}</div>|}
     | Some _ -> None
   in
-  {%html|<div %{Styling.tab_stack}>%{header_element} ?{content_element}</div>|}
+  {%html|
+    <div %{Styling.tab_stack}>
+      %{header_element} ?{content_element}
+    </div>
+  |}
 ;;
 
 let stack
   ?open_config_editor
   ?custom_header
+  ~collapse_control
   ~(content : 'a Content.t)
   ~(recurse :
       'a recurse_state
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> (Node.t * A.t option * Node.t option) Bonsai.t)
   (recurse_state : 'a recurse_state)
   (local_ graph)
@@ -1265,7 +1400,7 @@ let stack
     in
     ( {%html|
         <div
-          style="
+          css="
             flex-grow: 1;
             overflow: auto;
             flex-basis: 0;
@@ -1283,14 +1418,17 @@ let stack
   | { config = Vertical_fixed _; _ }
   | { config = Horizontal_fixed _; _ }
   | { config = Vertical_variable _; _ } ->
-    let%arr ~view, ~custom_header = fixed_stack ~recurse recurse_state graph in
+    let%arr ~view, ~custom_header =
+      fixed_stack ~collapse_control ~recurse recurse_state graph
+    in
     view, None, custom_header
   | { config = Tabbed tabs; _ } ->
-    let%arr view = tabbed_stack ~recurse ~tabs recurse_state graph in
+    let%arr view = tabbed_stack ~collapse_control ~recurse ~tabs recurse_state graph in
     view, None, None
 ;;
 
 let component
+  ?(collapse_control = Collapse_control.Header)
   ?open_config_editor
   ?custom_header
   ~(style_config : Style_config.t Bonsai.t)
@@ -1301,10 +1439,17 @@ let component
   =
   let%sub.Bonsai { config; inject; _ } = logic in
   let recurse_state =
-    wrap_recurse_state ~config ~inject ~style_config ~collapsed:(Bonsai.return None)
+    wrap_recurse_state
+      ~config
+      ~inject
+      ~style_config
+      ~collapse_state:(Bonsai.return Collapse_state.root)
   in
   let%sub view, _, _ =
-    Bonsai.fix ~f:(stack ?open_config_editor ?custom_header ~content) recurse_state graph
+    Bonsai.fix
+      ~f:(stack ?open_config_editor ?custom_header ~collapse_control ~content)
+      recurse_state
+      graph
   in
   view
 ;;

@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ppxlib
 open Ppx_html_syntax
 
@@ -19,14 +19,6 @@ let register_experimental_component_syntax_flag () =
 ;;
 
 let () = register_experimental_component_syntax_flag ()
-
-let loc_ghoster =
-  object
-    inherit Ast_traverse.map as super
-    method! location location = super#location { location with loc_ghost = true }
-  end
-;;
-
 let is_capitalized s = (not (String.is_empty s)) && Char.is_uppercase s.[0]
 
 let experimental_feature_checker ~loc:_ =
@@ -36,8 +28,7 @@ let experimental_feature_checker ~loc:_ =
     method! literal literal =
       match literal with
       | Literal _ as literal -> super#literal literal
-      | Component { name = { loc; txt = name }; string_relative_location = _; code = _ }
-        ->
+      | Component { name = { loc; txt = name }; code = _ } ->
         (match name with
          | (Lident x | Ldot (_, x)) when is_capitalized x ->
            Location.raise_errorf
@@ -71,5 +62,5 @@ let extension ~name ~runtime_kind ~experimental_features_allowed =
         List.iter model ~f:(fun node ->
           (ignore : Model.Node.t -> unit) ((experimental_feature_checker ~loc)#node node));
       Model_code_gen.code ~loc:outer_loc ~html_syntax_module ~runtime_kind model
-      |> loc_ghoster#expression)
+      |> Ppx_helpers.ghoster#expression)
 ;;

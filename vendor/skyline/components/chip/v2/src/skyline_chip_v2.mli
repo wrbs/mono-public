@@ -70,7 +70,7 @@ end
 (** [view] creates a Chip
 
     - [?test_selector] - for testing hooks (default None)
-    - [?size] - controls component dimensions (default `Md)
+    - [?size] - controls component dimensions (default `Sm)
     - [?attrs] - add arbitrary attributes to the chip (default None)
     - content - the content
     - [?pill] - whether the chip should be pill-like in appearance (default false)

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 val create_core
   :  How_to_diff.t Type_kind.core_kind

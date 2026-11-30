@@ -9,7 +9,11 @@ module Option = struct
     | Some of 'a
 end
 
-external ignore : _ -> unit = "%ignore"
-external poly_equal : 'a -> 'a -> bool = "%equal"
+external ignore : _ -> unit @@ portable = "%ignore"
+external poly_equal : 'a -> 'a -> bool @@ portable = "%equal"
 
 let ( ! ) : 'a ref -> 'a = fun x -> !x
+
+let[@inline] check_extra_record_fields () =
+  Basement.Dynamic.get Yojson_conv.record_check_extra_fields
+;;

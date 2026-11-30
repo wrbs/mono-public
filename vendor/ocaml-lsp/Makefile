@@ -1,104 +1,110 @@
-.DEFAULT_GOAL := all
+# Where OSS build should put its artifacts
+BUILD_DIR ?= _build_oss
 
-TEST_E2E_DIR = ocaml-lsp-server/test/e2e
+# Which version of the `ocaml` (*not* `oxcaml`) compiler to use to build this version of `ocaml-lsp`
+OCAML_COMPILER ?= ocaml-base-compiler.5.4.1
 
-.PHONY: yarn-install
-yarn-install:
-	yarn install --frozen-lockfile
+# Where oxcaml and merlin live
+OXCAML_REPO ?= https://github.com/oxcaml/oxcaml.git
 
--include Makefile.dev
+# Which commit of $OXCAML_REPO to get Merlin from
+OXCAML_MERLIN_HASH ?= $(shell cat oxcaml_merlin_hash)
 
-.PHONY: all
-all:
-	dune build @all
+MERLIN_PIN ?= git+$(OXCAML_REPO)\#$(OXCAML_MERLIN_HASH)
 
-# we don't use --with-test because it pulls test dependencies transitively in
-# practice this ends up pulling a lot of extra packages which invariably
-# results in a conflict
-.PHONY: install-test-deps
-install-test-deps:
-	opam install --yes cinaps 'ppx_expect>=v0.17.0' \
-		ocamlformat.$$(awk -F = '$$1 == "version" {print $$2}' .ocamlformat)
+# Where Merlin lives in $OXCAML_REPO
+MERLIN_SUBPATH ?= external/merlin
 
-.PHONY: dev
-dev: ## Setup a development environment
-	opam switch create --no-install . ocaml-base-compiler.4.14.0
-	opam install -y dune-release merlin ocamlformat utop ocaml-lsp-server
-	opam install --locked --deps-only --with-doc -y .
-	$(MAKE) install-test-deps
+# When OXCAML_INSTALL is not supplied, and we're building our own OX_STDLIB, everything
+# OxCaml-compiler-related lives under $(OXCAML_DIR): the compiler is cloned
+# and built in $(OXCAML_DIR)/oxcaml (removed once installed), installed with
+# $(OXCAML_DIR)/_install as its --prefix, and stamped with $(OXCAML_DIR)/HASH.
+OXCAML_DIR ?= _oxcaml
 
-.PHONY: install
-install: ## Install the packages on the system
-	dune build @install && dune install
+# Optionally set this to the installation prefix of a pre-built OxCaml compiler (a
+# directory containing lib/ocaml). When set, [ox-stdlib] builds nothing and the tests use
+# that installation's stdlib (`$(OXCAML_INSTALL)/lib/ocaml`) instead. When supplying this,
+# it is the caller's responsibility to ensure that `$OXCAML_INSTALL` was built from the a
+# version of the codebase compatible with the pinned merlin version.
+OXCAML_INSTALL ?=
 
-.PHONY: lock
-lock: ## Generate the lock files
-	opam lock -y .
+# Name of the `autoconf` binary. Only necessary if it is not `autoconf` and if the oxcaml
+# stdlib is being built (so not necessary for `buildoss`, but necessary for `runtestoss`)
+AUTOCONF ?= autoconf # Note: this has to be autoconf >= 2.71
 
-.PHONY: bench
-bench: ##
-	dune exec ocaml-lsp-server/bench/ocaml_lsp_bench.exe --profile bench
+ifeq ($(OXCAML_INSTALL),)
+OX_STDLIB = $(abspath $(OXCAML_DIR))/_install/lib/ocaml
+else
+OX_STDLIB = $(OXCAML_INSTALL)/lib/ocaml
+endif
 
-.PHONY: test-ocaml
-test-ocaml: ## Run the unit tests
-	dune build @lsp/test/runtest @lsp-fiber/runtest @jsonrpc-fiber/runtest @ocaml-lsp-server/runtest
+export DUNE_BUILD_DIR := $(BUILD_DIR)
 
-.PHONY: promote
-promote:
-	dune promote
+# Supplying `OSS_DEPS_ALREADY_INSTALLED` makes this makefile not build a local opam switch
+ifndef OSS_DEPS_ALREADY_INSTALLED
+OSS_DEPS_PREREQUISITE := oss-deps
+OPAM_ENV := eval "$$(opam --cli=2.5 env)";
+endif
 
-.PHONY: check
-check:
-	dune build @check
+.PHONY: oss-deps buildoss runtestoss ox-stdlib cleanoss deepcleanoss
 
-.PHONY: test-e2e
-test-e2e: yarn-install
-	dune build @install && dune exec -- ocaml-lsp-server/test/run_test_e2e.exe
+cleanoss:
+	rm -rf $(BUILD_DIR)
 
-.PHONY: promote-e2e
-promote-e2e:
-	dune build @install && cd $(TEST_E2E_DIR) && dune exec -- yarn run promote
+deepcleanoss: cleanoss
+	rm -rf _opam $(OXCAML_DIR)
 
-.PHONY: test
-test: test-ocaml test-e2e
+oss-deps:
+	@if [ ! -d _opam ]; then \
+		opam --cli=2.5 switch create . $(OCAML_COMPILER) --no-install --yes; \
+	fi
+	eval "$$(opam --cli=2.5 env)"; \
+	opam --cli=2.5 pin add merlin-lib "$(MERLIN_PIN)" --subpath="$(MERLIN_SUBPATH)" --no-action --yes; \
+	python3 -c 'from pathlib import Path; p = Path("_opam/.opam-switch/overlay/merlin-lib/opam"); p.write_text(p.read_text().replace("  [\"dune\" \"subst\"] {dev}\n", ""))'; \
+	opam --cli=2.5 install merlin-lib --skip-updates --yes; \
+	opam --cli=2.5 install ./ocaml-lsp.opam --deps-only --with-test --skip-updates --yes
 
-.PHONY: clean
-clean: ## Clean build artifacts and other generated files
-	dune clean
+buildoss: $(OSS_DEPS_PREREQUISITE)
+	$(OPAM_ENV) dune build --root .
 
-.PHONY: fmt
-fmt: ## Format the codebase with ocamlformat
-	dune build @fmt --auto-promote
+# The merlin-lib we pin comes from the oxcaml repo, so it cannot read `.cmi`s produced by
+# the `ocaml` compiler. Without an `oxcaml`-built stdlib from the same revision, no
+# identifier from the standard library resolves in the tests.
 
-.PHONY: watch
-watch: ## Watch for the filesystem and rebuild on every change
-	dune build --watch
+ox-stdlib: $(OSS_DEPS_PREREQUISITE)
+	@set -e; \
+	if [ -n "$(OXCAML_INSTALL)" ]; then \
+		echo "Using pre-built OxCaml install at $(OXCAML_INSTALL)"; \
+	else \
+		oxcaml_hash="$(OXCAML_MERLIN_HASH)"; \
+		if [ -f $(OXCAML_DIR)/HASH ] \
+		  && [ "$$(cat $(OXCAML_DIR)/HASH)" = "$$oxcaml_hash" ]; then \
+			echo "OxCaml stdlib for $$oxcaml_hash already present in $(OXCAML_DIR)"; \
+		else \
+			autoconf_version=$$($(AUTOCONF) --version | sed -n '1s/.* \([0-9][0-9.]*\)$$/\1/p'); \
+			if [ "$$(printf '%s\n' 2.71 "$$autoconf_version" | sort -V | head -n 1)" != "2.71" ]; then \
+				echo "error: autoconf >= 2.71 is required to build the OxCaml stdlib" \
+				  "(found $$autoconf_version). Maybe try: make ox-stdlib AUTOCONF=autoconf27"; \
+				exit 1; \
+			fi; \
+			rm -rf $(OXCAML_DIR); \
+			mkdir -p $(OXCAML_DIR)/oxcaml; \
+			git -C $(OXCAML_DIR)/oxcaml init -q; \
+			git -C $(OXCAML_DIR)/oxcaml remote add origin $(OXCAML_REPO); \
+			git -C $(OXCAML_DIR)/oxcaml fetch --depth 1 origin "$$oxcaml_hash"; \
+			git -C $(OXCAML_DIR)/oxcaml checkout -q FETCH_HEAD; \
+			$(OPAM_ENV) \
+			cd $(OXCAML_DIR)/oxcaml; \
+			$(AUTOCONF); \
+			./configure --enable-dev --prefix="$(abspath $(OXCAML_DIR))/_install"; \
+			env -u DUNE_BUILD_DIR $(MAKE) install; \
+			cd "$(abspath .)"; \
+			echo "$$oxcaml_hash" > $(OXCAML_DIR)/HASH; \
+			rm -rf $(OXCAML_DIR)/oxcaml; \
+		fi; \
+	fi
 
-.PHONY: utop
-utop: ## Run a REPL and link with the project's libraries
-	dune utop . -- -implicit-bindings
-
-.PHONY: release
-release: ## Release on Opam
-	dune-release distrib --skip-build --skip-lint --skip-tests --include-submodules
-	# See https://github.com/ocamllabs/dune-release/issues/206
-	DUNE_RELEASE_DELEGATE=github-dune-release-delegate dune-release publish distrib --verbose
-	dune-release opam pkg
-	dune-release opam submit
-
-.PHONY: nix-tests
-nix-tests: yarn-install
-	make test
-
-.PHONY: nix-fmt
-nix-fmt: yarn-install
-	dune build @fmt --auto-promote
-
-.PHONY: coverage-deps
-coverage-deps:
-	opam install -y bisect_ppx
-
-.PHONY: test-coverage
-test-coverage:
-	dune build --instrument-with bisect_ppx --force @lsp/test/runtest @lsp-fiber/runtest @jsonrpc-fiber/runtest @ocaml-lsp-server/runtest
-	bisect-ppx-report send-to Coveralls
+runtestoss: $(OSS_DEPS_PREREQUISITE) ox-stdlib
+	$(OPAM_ENV) \
+	OCAMLLSP_STDLIB="$(OX_STDLIB)" \
+	dune runtest --display=short --root .

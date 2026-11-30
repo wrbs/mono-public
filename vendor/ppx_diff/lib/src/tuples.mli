@@ -2,7 +2,26 @@
 
 open! Base
 
-val max_supported : int * Lexing.position
+val max_supported : int
+
+module Labeled_element : sig
+  (** A zero-runtime wrapper used for representing labeled tuple element diffs. It's
+      essentially a hack around the fact that there are no labeled singletons.
+
+      The first parameter is a phantom label, usually a singleton polymorphic variant such
+      as [[ `x ]]. It makes diffs for same-typed labeled tuple positions distinct in the
+      type system while keeping the runtime representation equal to the payload.
+
+      The sexp representation is (~ <payload>), ignoring the label.
+
+      If labeled singletons ever do get supported, we will be able to add the label to the
+      sexp and upgrade in-place by supporting both old and new sexp representations. *)
+  type ('label, 'a) t [@@deriving sexp, bin_io, quickcheck]
+
+  val create : 'label -> 'a -> ('label, 'a) t
+  val value : 'label -> ('label, 'a) t -> 'a
+  val values : 'label -> ('label, 'a) t list -> 'a list
+end
 
 (*$
   open! Core

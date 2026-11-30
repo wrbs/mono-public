@@ -40,10 +40,27 @@ open! Core
       | Some (module_, type_) -> [%string {|%{module_}.%{String.capitalize type_}|}]
     in
     let c_name = Ppx_c_bindings_common.For_testing.Type_.ocaml_to_c ocaml_type in
+    (* allows negative values *)
+    let is_signed =
+      match N.of_int_exn (-1) with
+      | _ -> true
+      | exception _ -> false
+    in
+    (* The [to_int] checks below return the value from C as an [int [@untagged]]. For
+       signed 64-bit types, [min_value] and [max_value] do not fit in OCaml's 63-bit
+       [int], and converting an out-of-range value is undefined behavior: the result
+       depends on the compiler backend and optimization level (see rh-2171). So we skip
+       the [to_int] checks for those values. (Unsigned 64-bit types are fine: the
+       generated C stub converts [max_value] to the in-range [intnat] [-1].) All other
+       sample values are constructed from in-range OCaml [int] literals. *)
+    let extreme_values_fit_in_ocaml_int =
+      (not is_signed) || N.to_int_trunc N.num_bits < 64
+    in
     let module Sample_value = struct
       type t =
         { value : N.t
         ; ox_expr : string
+        ; to_int_is_defined : bool
         }
     end
     in
@@ -67,8 +84,14 @@ open! Core
       let%expect_test "%{ocaml_type} (%{alloc})" =
         let to_int (n:%{ocaml_type}) = [%c.%{alloc} ({| %{return} (%{pct}{n:%{ocaml_type}}); |} : int)] in
             |ocaml}];
-        [ { Sample_value.value = N.zero; ox_expr = [%string {|%{ocaml_module}.zero|}] }
-        ; { Sample_value.value = N.one; ox_expr = [%string {|%{ocaml_module}.one|}] }
+        [ { Sample_value.value = N.zero
+          ; ox_expr = [%string {|%{ocaml_module}.zero|}]
+          ; to_int_is_defined = true
+          }
+        ; { Sample_value.value = N.one
+          ; ox_expr = [%string {|%{ocaml_module}.one|}]
+          ; to_int_is_defined = true
+          }
         ]
         @ List.filter_map
             [ -1
@@ -88,20 +111,29 @@ open! Core
               Option.try_with (fun () ->
                 { Sample_value.value = N.of_int_exn n
                 ; ox_expr = [%string {|(%{ocaml_module}.of_int_exn (%{n#Int}))|}]
+                ; to_int_is_defined = true
                 }))
         @ [ { Sample_value.value = N.min_value
             ; ox_expr = [%string {|%{ocaml_module}.min_value|}]
+            ; to_int_is_defined = extreme_values_fit_in_ocaml_int
             }
           ; { Sample_value.value = N.max_value
             ; ox_expr = [%string {|%{ocaml_module}.max_value|}]
+            ; to_int_is_defined = extreme_values_fit_in_ocaml_int
             }
           ]
-        |> List.iter ~f:(fun { Sample_value.value; ox_expr } ->
+        |> List.iter ~f:(fun { Sample_value.value; ox_expr; to_int_is_defined } ->
           print_endline
             [%string
               {ocaml|
   print_s [%sexp ([%c.%{alloc} ({| %{return} (%{value#N}); |} : %{ocaml_type})] : %{ocaml_type})];
   [%expect {| %{value#N} |}];
+        |ocaml}];
+          if to_int_is_defined
+          then
+            print_endline
+              [%string
+                {ocaml|
   print_s [%sexp (to_int %{ox_expr} : int)];
   [%expect {| %{to_int value#Int} |}];
         |ocaml}]);
@@ -111,12 +143,6 @@ open! Core
         ()
       ;;
       |ocaml}]);
-    let is_signed =
-      match N.of_int_exn (-1) with
-      | _ -> true
-      | exception _ -> false
-    in
-    (* allows negative values *)
     let all_fs =
       match N.to_int_trunc N.num_bits with
       | 8 -> "0xff"
@@ -129,13 +155,13 @@ open! Core
       [%string
         {ocaml|
 let%expect_test "%{ocaml_type} check ocaml and C agree on signed-ness" =
-  let signed_from_ocaml_compare = 
+  let signed_from_ocaml_compare =
     %{ocaml_module}.compare %{ocaml_module}.zero [%c.no_alloc ({| return %{all_fs}; |} : %{ocaml_type})] > 0
   in
-  let signed_from_c_compare = 
+  let signed_from_c_compare =
      [%c.no_alloc ({| return (((%{c_name})0) > ((%{c_name})%{all_fs})); |} : int)] <> 0
   in
-  print_s [%message "" 
+  print_s [%message ""
           (signed_from_ocaml_compare : bool)
           (signed_from_c_compare : bool)];
   [%expect {| ((signed_from_ocaml_compare %{is_signed#Bool}) (signed_from_c_compare %{is_signed#Bool})) |}];
@@ -230,7 +256,7 @@ let%expect_test "%{ocaml_type} check ocaml and C agree on signed-ness" =
             include Ox.U64
 
             let ocaml_type = "Ox.u64"
-            let to_int_trunc n = n |> Ox.U64.to_i64_wrap |> Ox.I64.to_int_trunc
+            let to_int_trunc n = n |> Ox.U64.to_i64_wrapping |> Ox.I64.to_int_trunc
           end))
       ~i64:(fun _ ->
         (print_number_tests [@kind bits64])
@@ -605,13 +631,9 @@ let%expect_test "Int64.t (alloc)" =
   print_s
     [%sexp ([%c.alloc ({| CAMLreturn (-9223372036854775808); |} : Int64.t)] : Int64.t)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Int64.min_value : int)];
-  [%expect {| 0 |}];
   print_s
     [%sexp ([%c.alloc ({| CAMLreturn (9223372036854775807); |} : Int64.t)] : Int64.t)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Int64.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 
@@ -676,13 +698,9 @@ let%expect_test "Int64.t (no_alloc)" =
   print_s
     [%sexp ([%c.no_alloc ({| return (-9223372036854775808); |} : Int64.t)] : Int64.t)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Int64.min_value : int)];
-  [%expect {| 0 |}];
   print_s
     [%sexp ([%c.no_alloc ({| return (9223372036854775807); |} : Int64.t)] : Int64.t)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Int64.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 
@@ -1572,12 +1590,8 @@ let%expect_test "Ox.i64 (alloc)" =
   print_s
     [%sexp ([%c.alloc ({| CAMLreturn (-9223372036854775808); |} : Ox.i64)] : Ox.i64)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Ox.I64.min_value : int)];
-  [%expect {| 0 |}];
   print_s [%sexp ([%c.alloc ({| CAMLreturn (9223372036854775807); |} : Ox.i64)] : Ox.i64)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Ox.I64.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 
@@ -1641,12 +1655,8 @@ let%expect_test "Ox.i64 (no_alloc)" =
   [%expect {| -42 |}];
   print_s [%sexp ([%c.no_alloc ({| return (-9223372036854775808); |} : Ox.i64)] : Ox.i64)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Ox.I64.min_value : int)];
-  [%expect {| 0 |}];
   print_s [%sexp ([%c.no_alloc ({| return (9223372036854775807); |} : Ox.i64)] : Ox.i64)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Ox.I64.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 
@@ -1728,13 +1738,9 @@ let%expect_test "Ox.isize (alloc)" =
   print_s
     [%sexp ([%c.alloc ({| CAMLreturn (-9223372036854775808); |} : Ox.isize)] : Ox.isize)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Ox.Isize.min_value : int)];
-  [%expect {| 0 |}];
   print_s
     [%sexp ([%c.alloc ({| CAMLreturn (9223372036854775807); |} : Ox.isize)] : Ox.isize)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Ox.Isize.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 
@@ -1799,13 +1805,9 @@ let%expect_test "Ox.isize (no_alloc)" =
   print_s
     [%sexp ([%c.no_alloc ({| return (-9223372036854775808); |} : Ox.isize)] : Ox.isize)];
   [%expect {| -9223372036854775808 |}];
-  print_s [%sexp (to_int Ox.Isize.min_value : int)];
-  [%expect {| 0 |}];
   print_s
     [%sexp ([%c.no_alloc ({| return (9223372036854775807); |} : Ox.isize)] : Ox.isize)];
   [%expect {| 9223372036854775807 |}];
-  print_s [%sexp (to_int Ox.Isize.max_value : int)];
-  [%expect {| -1 |}];
   ()
 ;;
 

@@ -18,22 +18,27 @@
 (module
    (import "stdlib" "caml_global_data"
       (global $caml_global_data (mut (ref $block))))
+(@if $wasi
+(@then
+   (tag $javascript_exception (param externref))
+)
+(@else
    (import "bindings" "jstag" (tag $javascript_exception (param externref)))
-
+))
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
 
    (tag $ocaml_exception (export "ocaml_exception") (param (ref eq)))
    (export "javascript_exception" (tag $javascript_exception))
 
-   (func $caml_raise_constant (export "caml_raise_constant") (param (ref eq))
-      (throw $ocaml_exception (local.get 0)))
+   (func $caml_raise_constant (export "caml_raise_constant") (param $v (ref eq))
+      (throw $ocaml_exception (local.get $v)))
 
    (func $caml_raise_with_arg (export "caml_raise_with_arg")
-      (param $tag (ref eq)) (param $arg (ref eq))
+      (param $tg (ref eq)) (param $arg (ref eq))
       (throw $ocaml_exception
          (array.new_fixed $block 3
-            (ref.i31 (i32.const 0)) (local.get $tag) (local.get $arg))))
+            (ref.i31 (i32.const 0)) (local.get $tg) (local.get $arg))))
 
    ;; caml_global_data is a $block: index 0 is the tag, data starts at 1
    (global $OUT_OF_MEMORY_EXN i32 (i32.const 1))
@@ -57,11 +62,11 @@
        (array.get $block (global.get $caml_global_data)
           (global.get $FAILURE_EXN)))
 
-   (func (export "caml_failwith") (param $arg (ref eq))
+   (func $caml_failwith (export "caml_failwith") (param $arg (ref eq))
        (return_call $caml_raise_with_arg
            (array.get $block (global.get $caml_global_data)
               (global.get $FAILURE_EXN))
-           (local.get 0)))
+           (local.get $arg)))
 
    (global $INVALID_EXN i32 (i32.const 4))
 
@@ -70,7 +75,7 @@
        (return_call $caml_raise_with_arg
            (array.get $block (global.get $caml_global_data)
               (global.get $INVALID_EXN))
-           (local.get 0)))
+           (local.get $arg)))
 
    (@string $index_out_of_bounds "index out of bounds")
 
@@ -108,16 +113,16 @@
    (func (export "caml_no_bytecode_impl")
       (return_call $caml_failwith (global.get $no_bytecode_impl)))
 
-   (func (export "caml_is_special_exception") (param (ref eq)) (result i32)
+   (func (export "caml_is_special_exception") (param $v (ref eq)) (result i32)
       (i32.or
-         (ref.eq (local.get 0)
+         (ref.eq (local.get $v)
             (array.get $block (global.get $caml_global_data)
                (global.get $MATCH_FAILURE_EXN)))
          (i32.or
-            (ref.eq (local.get 0)
+            (ref.eq (local.get $v)
                (array.get $block (global.get $caml_global_data)
                   (global.get $ASSERT_FAILURE_EXN)))
-            (ref.eq (local.get 0)
+            (ref.eq (local.get $v)
                (array.get $block (global.get $caml_global_data)
                   (global.get $UNDEFINED_RECURSIVE_MODULE_EXN))))))
 )

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 module Atomic = struct
@@ -141,18 +141,16 @@ module Custom = struct
       ;;
 
       let of_string =
-        let all =
-          List.map all ~f:(fun t -> to_string t, t) |> Map.of_alist_exn (module String)
-        in
+        let all = List.map all ~f:(fun t -> to_string t, t) |> String.Map.of_alist_exn in
         fun s ~builder ->
           let open (val builder : Builder.S) in
-          match Map.find all s with
+          match String.Map.find all s with
           | None ->
             raise_error
               (Printf.sprintf
                  "Unknown how to diff: %s. Known values are: %s"
                  s
-                 (Map.keys all |> String.concat ~sep:", "))
+                 (String.Map.keys all |> String.concat ~sep:", "))
           | Some t -> t
       ;;
     end

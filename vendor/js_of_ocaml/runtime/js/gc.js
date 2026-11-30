@@ -22,7 +22,7 @@ function caml_gc_compaction(_unit) {
 }
 //Provides: caml_gc_counters
 function caml_gc_counters(_unit) {
-  return [254, 0, 0, 0];
+  return [0, 0, 0, 0];
 }
 //Provides: caml_gc_quick_stat
 //Version: < 5.5
@@ -58,12 +58,15 @@ function caml_final_register(_f, _x) {
 }
 
 //Provides: caml_final_register_called_without_value
+//Requires: caml_callback
 var all_finalizers = new globalThis.Set();
 function caml_final_register_called_without_value(cb, a) {
   if (globalThis.FinalizationRegistry && a instanceof Object) {
     var x = new globalThis.FinalizationRegistry(function (x) {
       all_finalizers.delete(x);
-      cb(0);
+      // Go through caml_callback so that the CPS calling convention
+      // is respected and exceptions are handled
+      caml_callback(cb, [0]);
       return;
     });
     x.register(a, x);
@@ -100,8 +103,8 @@ function caml_memprof_is_sampling(_unit) {
 }
 
 //Provides: caml_memprof_participate
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_memprof_participate(_config) {
   return 0;
 }
@@ -155,44 +158,41 @@ function caml_get_major_credit(_n) {
 
 //Provides: caml_gc_tweak_get
 //Requires: caml_invalid_argument
-//Version: >= 5.5
-//OxCaml
-function caml_gc_tweak_get(_name) {
-  caml_invalid_argument("Gc.Tweak: parameter not found");
-}
-
-//Provides: caml_gc_tweak_get
-//Requires: caml_invalid_argument
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_gc_tweak_get(_name) {
   caml_invalid_argument("Gc.Tweak: parameter not found");
 }
 
 //Provides: caml_gc_tweak_set
 //Requires: caml_invalid_argument
-//Version: >= 5.5
-function caml_gc_tweak_set(_name, _v) {
-  caml_invalid_argument("Gc.Tweak: parameter not found");
-}
-
-//Provides: caml_gc_tweak_set
-//Requires: caml_invalid_argument
-//Version: >= 5.2, < 5.3
-//OxCaml
+//Version: >= 5.2
+//If: oxcaml
 function caml_gc_tweak_set(_name, _value) {
   caml_invalid_argument("Gc.Tweak: parameter not found");
 }
 
-//Provides: caml_gc_tweak_list_active const
-//Version: >= 5.5
+//Provides: caml_gc_tweak_list_active
+//Version: >= 5.2
 function caml_gc_tweak_list_active(_unit) {
   return 0;
 }
 
-//Provides: caml_gc_tweak_list_active
-//Version: >= 5.2, < 5.3
-//OxCaml
-function caml_gc_tweak_list_active(_unit) {
+//Provides: caml_runtime_hashtbl_randomized
+//Version: >= 5.6
+var caml_runtime_hashtbl_randomized = 0;
+
+//Provides: caml_runtime_hashtbl_randomize
+//Requires: caml_runtime_hashtbl_randomized
+//Version: >= 5.6
+function caml_runtime_hashtbl_randomize(_unit) {
+  caml_runtime_hashtbl_randomized = 1;
   return 0;
+}
+
+//Provides: caml_runtime_hashtbl_is_randomized
+//Requires: caml_runtime_hashtbl_randomized
+//Version: >= 5.6
+function caml_runtime_hashtbl_is_randomized(_unit) {
+  return caml_runtime_hashtbl_randomized;
 }

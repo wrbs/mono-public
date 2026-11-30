@@ -50,6 +50,29 @@ module Event = Event
     effects. *)
 module Effect = Effect
 
+(** In a non-devtools-enabled bonsai_term app, [Debug] messages are written to stderr. In
+    a devtools-enabled bonsai_term app (i.e., started with
+    [Bonsai_term_devtools_kernel.start_with_exit]), messages go to the devtools Console
+    panel. *)
+module Debug : sig
+  (** [log message] is an effect that logs [message]. *)
+  val log : string -> unit Effect.t
+
+  (** Like [log], for a sexp. *)
+  val log_s : Sexp.t -> unit Effect.t
+
+  (** The first-class [Async_log] logger backing [log] and [log_s]. Log to it directly
+      with ppx_log for leveled or structured messages:
+
+      {[
+        [%log.t.error Bonsai_term.Debug.logger "message" (count : int)]
+      ]} *)
+  val logger : Async_log_kernel.Log.t
+end
+
+(** Default helpers for composing terminal event handlers. *)
+module Default_exit_handler = Default_exit_handler
+
 module Mouse_reporting : sig
   (** Controls how much terminal mouse reporting is enabled. *)
   type t =
@@ -68,7 +91,7 @@ module Mouse_reporting : sig
       button pressed. [All_mouse_events_except_hover] enables ordinary mouse events but
       disables hover events. [No_mouse_events] disables terminal mouse reporting, which is
       important for allowing terminal-native text selection. *)
-  val set_mouse_reporting : local_ Bonsai.graph -> (t -> unit Effect.t) Bonsai.t
+  val set_mouse_reporting : Bonsai.graph @ local -> (t -> unit Effect.t) Bonsai.t
 end
 
 (** [start] is will run your app. The [unit Deferred.t] is determined when the user hits
@@ -106,7 +129,10 @@ end
     that bonsai term uses.
 
     [for_mocking] allows you to "mock" the terminal environment of [bonsai_term]. Please
-    refer to [Notty_async.For_mocking.t] for the specifics of what can be mocked. *)
+    refer to [Notty_async.For_mocking.t] for the specifics of what can be mocked.
+
+    [~instrumentation] installs custom timing hooks around the Bonsai driver's internals.
+    Defaults to a no-op. *)
 val start
   :  ?dispose:bool
   -> ?nosig:bool
@@ -118,8 +144,9 @@ val start
   -> ?optimize:bool
   -> ?target_frames_per_second:float
   -> ?for_mocking:Notty_async.For_mocking.t
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> (dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t)
   -> unit Async.Deferred.Or_error.t
 
@@ -140,9 +167,10 @@ val start_with_exit
   -> ?optimize:bool
   -> ?target_frames_per_second:float
   -> ?for_mocking:Notty_async.For_mocking.t
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> (exit:('exit -> unit Effect.t)
       -> dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t)
   -> 'exit Async.Deferred.Or_error.t
 
@@ -161,9 +189,10 @@ val start_with_exit_result
   -> ?optimize:bool
   -> ?target_frames_per_second:float
   -> ?for_mocking:Notty_async.For_mocking.t
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> (exit:('exit -> unit Effect.t)
       -> dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t)
   -> ('exit, [ `Incoming_events_pipe_closed ]) Result.t Async.Deferred.Or_error.t
 
@@ -185,19 +214,19 @@ val start_with_driver
   -> ?optimize:bool
   -> ?target_frames_per_second:float
   -> ?for_mocking:Notty_async.For_mocking.t
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> get_view_and_handler:('result -> View.With_handler.t)
   -> handle_incoming:('result -> 'incoming -> unit Effect.t)
   -> (exit:('exit -> unit Effect.t)
       -> dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> 'result Bonsai.t)
   -> ('result, 'exit, 'incoming) Driver.t Async.Deferred.Or_error.t
 
-(** [Position] refers a specific point in the terminal.
+(** [Position] refers to a specific point in the terminal.
 
-    top-left terminal corner is [{ row = 0; column = 0}]
-
-    [row] increases downward and [column] increases to the right. *)
+    The top-left terminal corner is [{ x = 0; y = 0 }]. [x] increases to the right and [y]
+    increases downward. *)
 module Position = Position
 
 module Bonsai = Bonsai
@@ -224,7 +253,7 @@ module Private : sig
   module For_testing : sig
     type common_app_fn :=
       dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t
 
     val make_app_exit_on_ctrlc
@@ -242,11 +271,12 @@ module Private : sig
       -> for_mocking:Notty_async.For_mocking.t option
       -> optimize:bool option
       -> target_frames_per_second:float option
+      -> instrumentation:Bonsai_driver.Instrumentation.Packed.t option
       -> get_view_and_handler:('result -> View.With_handler.t)
       -> handle_incoming:('result -> 'incoming -> unit Effect.t)
       -> (exit:('exit -> unit Effect.t)
           -> dimensions:Dimensions.t Bonsai.t
-          -> local_ Bonsai.graph
+          -> Bonsai.graph @ local
           -> 'result Bonsai.t)
       -> (('result, 'exit, 'incoming) Driver.t -> 'a Deferred.Or_error.t)
       -> 'a Deferred.Or_error.t
@@ -263,4 +293,5 @@ module Captured_or_ignored = Captured_or_ignored
 module Expert : sig
   module Write_to_tty = Write_to_tty
   module For_other_bonsais = Loop.For_other_bonsais
+  module Console_debug = Console_debug.Private
 end

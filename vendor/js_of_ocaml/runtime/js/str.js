@@ -127,7 +127,10 @@ var re_match = (function () {
     while (!quit) {
       var op = prog[pc] & 0xff,
         sarg = prog[pc] >> 8,
-        uarg = sarg & 0xff,
+        // uarg is used as a constant-pool / group / register index and
+        // as a character code, all non-negative; it must not be masked
+        // to 8 bits or large pools index the wrong slot
+        uarg = sarg,
         c = s[pos],
         group;
 
@@ -247,10 +250,10 @@ var re_match = (function () {
           }
           break;
         case opcodes.SIMPLEOPT:
-          if (in_bitset(cpool[uarg], c)) pos++;
+          if (pos < s.length && in_bitset(cpool[uarg], c)) pos++;
           break;
         case opcodes.SIMPLESTAR:
-          while (in_bitset(cpool[uarg], c)) c = s[++pos];
+          while (pos < s.length && in_bitset(cpool[uarg], c)) c = s[++pos];
           break;
         case opcodes.SIMPLEPLUS:
           if (pos === s.length) {
@@ -260,7 +263,7 @@ var re_match = (function () {
           if (in_bitset(cpool[uarg], c)) {
             do {
               c = s[++pos];
-            } while (in_bitset(cpool[uarg], c));
+            } while (pos < s.length && in_bitset(cpool[uarg], c));
           } else backtrack();
           break;
         case opcodes.ACCEPT:

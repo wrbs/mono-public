@@ -37,7 +37,7 @@ let component
       phys_equal choice current || String.equal (to_string choice) current_value
     in
     let on_change =
-      Vdom.Attr.on_change (fun _ value ->
+      Vdom.Attr.on_change_js_of_ocaml (fun _ value ->
         Nonempty_list.find choices ~f:(fun choice ->
           String.equal (to_string choice) value)
         |> Option.value_map ~f:update ~default:Effect.Ignore)

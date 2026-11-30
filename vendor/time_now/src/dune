@@ -11,6 +11,7 @@
  (preprocessor_deps config.h)
  (js_of_ocaml
   (javascript_files runtime.js))
+ (ocamlopt_flags :standard -O3)
  (wasm_of_ocaml
   (javascript_files runtime.js)
   (wasm_files runtime.wat)))

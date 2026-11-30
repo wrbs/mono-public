@@ -110,6 +110,84 @@ let%expect_test "print works with nested keys even if they are only sometimes ne
     |}]
 ;;
 
+let%expect_test "pull_out_invariant_fields" =
+  let records =
+    [ [%sexp
+        { date = "2026-06-11"
+        ; venue = "XNAS"
+        ; order = { symbol = "MSFT"; side = "Buy"; qty = 100; px = 10.5 }
+        }]
+    ; [%sexp
+        { date = "2026-06-11"
+        ; venue = "XNAS"
+        ; order = { symbol = "MSFT"; side = "Buy"; qty = 200; px = 10.7 }
+        }]
+    ]
+  in
+  print records ~pull_out_invariant_fields:true;
+  [%expect
+    {|
+    ┌─────────────────┬────────────────┐
+    │ invariant_field │ constant_value │
+    ├─────────────────┼────────────────┤
+    │ date            │ 2026-06-11     │
+    │ venue           │ XNAS           │
+    │ order.symbol    │ MSFT           │
+    │ order.side      │ Buy            │
+    └─────────────────┴────────────────┘
+
+    ┌───────────┬──────────┐
+    │ order.qty │ order.px │
+    ├───────────┼──────────┤
+    │ 100       │ 10.5     │
+    │ 200       │ 10.7     │
+    └───────────┴──────────┘
+    |}];
+  print records ~pull_out_invariant_fields:true ~transpose:true;
+  [%expect
+    {|
+    ┌─────────────────┬────────────────┐
+    │ invariant_field │ constant_value │
+    ├─────────────────┼────────────────┤
+    │ date            │ 2026-06-11     │
+    │ venue           │ XNAS           │
+    │ order.symbol    │ MSFT           │
+    │ order.side      │ Buy            │
+    └─────────────────┴────────────────┘
+
+    ┌┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┬┐
+    ├┴┴┴┴┴┴┴┴┴┴┴┼┴┴┴┴┴┴┼┴┴┴┴┴┴┤
+    │ order.qty │ 100  │ 200  │
+    │ order.px  │ 10.5 │ 10.7 │
+    └───────────┴──────┴──────┘
+    |}];
+  print_alist
+    Fn.id
+    [ ( "same label"
+      , [%sexp { invariant = "same"; varying = 1; nested = { invariant = "nested" } }] )
+    ; ( "same label"
+      , [%sexp { invariant = "same"; varying = 2; nested = { invariant = "nested" } }] )
+    ]
+    ~nested_columns:`dotted
+    ~pull_out_invariant_fields:true;
+  [%expect
+    {|
+    ┌──────────────────┬────────────────┐
+    │ invariant_field  │ constant_value │
+    ├──────────────────┼────────────────┤
+    │ invariant        │ same           │
+    │ nested.invariant │ nested         │
+    └──────────────────┴────────────────┘
+
+    ┌────────────┬─────────┐
+    │            │ varying │
+    ├────────────┼─────────┤
+    │ same label │ 1       │
+    │ same label │ 2       │
+    └────────────┴─────────┘
+    |}]
+;;
+
 let%expect_test "nested_columns" =
   let custom_example = function
     | "some_long_column_name" :: rest -> String.concat rest ~sep:"-"

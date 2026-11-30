@@ -80,15 +80,18 @@ type config =
   ; js_of_ocaml : Ordered_set_lang.Unexpanded.t Js_of_ocaml.Env.t
   ; wasm_of_ocaml : Ordered_set_lang.Unexpanded.t Js_of_ocaml.Env.t
   ; coq : Coq_env.t
+  ; rocq : Rocq_env.t
   ; format_config : Format_config.t option
   ; error_on_use : User_message.t option
   ; warn_on_load : User_message.t option
   ; bin_annot : bool option
+  ; bin_annot_cms : bool option
   }
 
-let dyn_of_config { bin_annot; _ } =
+let dyn_of_config { bin_annot; bin_annot_cms; _ } =
   let open Dyn in
-  record [ "bin_annot", option bool bin_annot ]
+  record
+    [ "bin_annot", option bool bin_annot; "bin_annot_cms", option bool bin_annot_cms ]
 ;;
 
 let equal_config
@@ -103,10 +106,12 @@ let equal_config
       ; js_of_ocaml
       ; wasm_of_ocaml
       ; coq
+      ; rocq
       ; format_config
       ; error_on_use
       ; warn_on_load
       ; bin_annot
+      ; bin_annot_cms
       }
       t
   =
@@ -122,12 +127,14 @@ let equal_config
   && Menhir_env.equal menhir t.menhir
   && Odoc.equal odoc t.odoc
   && Coq_env.equal coq t.coq
+  && Rocq_env.equal rocq t.rocq
   && Option.equal Format_config.equal format_config t.format_config
   && Js_of_ocaml.Env.equal js_of_ocaml t.js_of_ocaml
   && Js_of_ocaml.Env.equal wasm_of_ocaml t.wasm_of_ocaml
   && Option.equal User_message.equal error_on_use t.error_on_use
   && Option.equal User_message.equal warn_on_load t.warn_on_load
   && Option.equal Bool.equal bin_annot t.bin_annot
+  && Option.equal Bool.equal bin_annot_cms t.bin_annot_cms
 ;;
 
 let hash_config = Poly.hash
@@ -144,10 +151,12 @@ let empty_config =
   ; js_of_ocaml = Js_of_ocaml.Env.empty
   ; wasm_of_ocaml = Js_of_ocaml.Env.empty
   ; coq = Coq_env.default
+  ; rocq = Rocq_env.default
   ; format_config = None
   ; error_on_use = None
   ; warn_on_load = None
   ; bin_annot = None
+  ; bin_annot_cms = None
   }
 ;;
 
@@ -227,6 +236,7 @@ let wasm_of_ocaml_field =
 ;;
 
 let bin_annot = field_o "bin_annot" (Syntax.since Stanza.syntax (3, 8) >>> bool)
+let bin_annot_cms = field_o "bin_annot_cms" (Syntax.since Oxcaml.syntax (0, 1) >>> bool)
 
 let config =
   let+ flags = Ocaml_flags.Spec.decode
@@ -245,8 +255,10 @@ let config =
   and+ js_of_ocaml = js_of_ocaml_field
   and+ wasm_of_ocaml = wasm_of_ocaml_field
   and+ coq = Coq_env.decode
+  and+ rocq = Rocq_env.decode
   and+ format_config = Format_config.field ~since:(2, 8)
-  and+ bin_annot = bin_annot in
+  and+ bin_annot = bin_annot
+  and+ bin_annot_cms = bin_annot_cms in
   let menhir =
     match menhir_flags, menhir with
     | Some flags, None -> { Menhir_env.empty with flags }
@@ -266,10 +278,12 @@ let config =
   ; js_of_ocaml
   ; wasm_of_ocaml
   ; coq
+  ; rocq
   ; format_config
   ; error_on_use = None
   ; warn_on_load = None
   ; bin_annot
+  ; bin_annot_cms
   }
 ;;
 

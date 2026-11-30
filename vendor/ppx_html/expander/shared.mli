@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ppxlib
 
 (** These functions handle the geration of the functions that ppx_html calls. *)
@@ -29,6 +29,22 @@ val attr_fn
   -> label
   -> expression
 
+module Text_node_kind : sig
+  type t = private
+    | Default
+    | Unescaped_kernel
+
+  val create : runtime_kind:Runtime_kind.t -> [ `Escaped | `Unescaped ] -> t
+  val default : t
+end
+
+val text_node_fn
+  :  loc:location
+  -> html_syntax_module:modul
+  -> Text_node_kind.t
+  -> expression
+
+val unescaped_html_fn : loc:location -> html_syntax_module:modul -> expression
 val attr_fn_with_create : loc:location -> html_syntax_module:modul -> label -> expression
 val attr_t_type : loc:location -> core_type
 val node_t_type : loc:location -> core_type

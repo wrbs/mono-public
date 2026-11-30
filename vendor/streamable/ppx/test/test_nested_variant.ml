@@ -17,10 +17,7 @@ let test ?(show_mapping = false) n =
 let%expect_test "nested-variant-create" =
   require_does_raise ~hide_positions:true (fun () -> test 0 ~show_mapping:true);
   [%expect
-    {|
-    (ppx/ppx_streamable/src/nested_variant.ml:LINE:COL
-     "Error: [nested_variant] of empty constructor list")
-    |}];
+    {| ("(ppx/ppx_streamable/src/nested_variant.ml:LINE:COL\n \"Error: [nested_variant] of empty constructor list\")") |}];
   test 1 ~show_mapping:true;
   [%expect
     {|

@@ -209,6 +209,20 @@ let%expect_test ("Strings" [@tags "64-bits-only"]) =
     in
     print_s ([%sexp_of: [ `Set | `Not_set ]] response);
     [%expect {| Not_set |}];
+    (* [persist] removes an existing timeout... *)
+    let%bind response = R.persist r "has expire" in
+    print_s ([%sexp_of: [ `Removed | `Not_removed ]] response);
+    [%expect {| Removed |}];
+    let%bind response = R.pttl r "has expire" in
+    print_timeout_opaque response;
+    [%expect {| No_timeout |}];
+    (* ... and is a no-op on keys with no timeout or that do not exist. *)
+    let%bind response = R.persist r "has expire" in
+    print_s ([%sexp_of: [ `Removed | `Not_removed ]] response);
+    [%expect {| Not_removed |}];
+    let%bind response = R.persist r "key that was never set" in
+    print_s ([%sexp_of: [ `Removed | `Not_removed ]] response);
+    [%expect {| Not_removed |}];
     return ())
 ;;
 
@@ -244,10 +258,10 @@ let%expect_test "Command: ping" =
 
 let%expect_test "config" =
   with_sandbox (fun r ->
-    let%bind () = R.config_set r [ "sanitize-dump-payload", "no" ] in
-    let%bind response = R.config_get r [ "sanitize-dump-payload"; "not valid" ] in
+    let%bind () = R.config_set r [ "availability-zone", "foo" ] in
+    let%bind response = R.config_get r [ "availability-zone"; "not valid" ] in
     print_s ([%sexp_of: string String.Map.t] response);
-    [%expect {| ((sanitize-dump-payload no)) |}];
+    [%expect {| ((availability-zone foo)) |}];
     let%bind response = R.info r [ "persistence"; "replication" ] in
     print_endline (Map.find_exn response "loading");
     [%expect {| 0 |}];
@@ -381,6 +395,10 @@ let%expect_test "sorted set commands" =
     let%bind response = R.raw_command r [ "echo"; "hello" ] in
     print_s ([%sexp_of: Redis.Resp3.t] response);
     [%expect {| (String hello) |}];
+    let%bind response = R.raw_command r [ "not-a-command" ] in
+    print_s ([%sexp_of: Redis.Resp3.t] response);
+    [%expect
+      {| (Error "ERR unknown command 'not-a-command', with args beginning with: ") |}];
     let%bind response = R.version r in
     print_endline response;
     [%expect {| 7.2.4 |}];
@@ -774,6 +792,162 @@ let%expect_test "subscribing to the duplicate channels in one invocation causes 
     return ())
 ;;
 
+let read_notification r reader =
+  let%bind (_ : string) = R.ping r "wait for round trip" in
+  let%map () =
+    (* Yield is necessary becuase [map_events_in_reader] inside redis.ml contains a
+       [Pipe.map'] which can further defer data delivery. *)
+    Scheduler.yield_until_no_jobs_remain () |> Deferred.ok
+  in
+  match Pipe.read_now reader with
+  | `Ok notification -> Some notification
+  | `Nothing_available | `Eof -> None
+;;
+
+(* Subscribes and prints which of the privileged configuration commands were issued, the
+   resulting server configuration, and the notification received for [key].
+
+   Valkey normalizes a redundant merge back to an identical [notify-keyspace-events], so
+   the setting alone cannot distinguish a [CONFIG SET] that ran from one that did not.
+   [INFO commandstats] can, once the counts are reset: the sandbox server is shared
+   between tests. *)
+let subscribe_and_print r ~key ~subscribe =
+  let%bind (_ : Redis.Resp3.t) = R.raw_command r [ "CONFIG"; "RESETSTAT" ] in
+  let%bind reader = subscribe () in
+  let%bind commandstats = R.info r [ "commandstats" ] in
+  let%bind configuration = R.config_get r [ "notify-keyspace-events" ] in
+  let config_commands =
+    (* [INFO commandstats] omits a command until it has been called. *)
+    List.filter [ "config|get"; "config|set" ] ~f:(fun command ->
+      Map.mem commandstats [%string "cmdstat_%{command}"])
+  in
+  let configuration = Map.find_exn configuration "notify-keyspace-events" in
+  let%bind () = R.set r key "value" in
+  let%bind notification = read_notification r reader in
+  print_s
+    [%message
+      (config_commands : string list)
+        (configuration : string)
+        (notification : (Redis.Key_event.t * string) option)];
+  return ()
+;;
+
+let%expect_test "keyspace notification setup configures the server by default" =
+  Sandbox.run (module R) (fun r ->
+    (* [l] is not requested below, so it survives only if the existing configuration is
+       merged rather than overwritten. *)
+    let%bind () = R.config_set r [ "notify-keyspace-events", "l" ] in
+    let%bind () =
+      subscribe_and_print r ~key:"keyevent" ~subscribe:(fun () ->
+        R.keyevent_notifications r [ `set ])
+    in
+    [%expect
+      {|
+      ((config_commands (config|get config|set)) (configuration $lE)
+       (notification ((set keyevent))))
+      |}];
+    let%bind () =
+      subscribe_and_print r ~key:"keyspace" ~subscribe:(fun () ->
+        R.keyspace_notifications r [ `set ] (`Keys [ "keyspace" ]))
+    in
+    [%expect
+      {|
+      ((config_commands (config|get config|set)) (configuration $lKE)
+       (notification ((set keyspace))))
+      |}];
+    return ())
+;;
+
+let%expect_test "keyspace notification setup issues no configuration command when the \
+                 server is assumed to be configured already"
+  =
+  Sandbox.run (module R) (fun r ->
+    let%bind () = R.config_set r [ "notify-keyspace-events", "KE$" ] in
+    let%bind () =
+      subscribe_and_print r ~key:"keyevent" ~subscribe:(fun () ->
+        R.keyevent_notifications
+          ~server_configuration:`Assume_already_configured
+          r
+          [ `set ])
+    in
+    [%expect
+      {| ((config_commands ()) (configuration $KE) (notification ((set keyevent)))) |}];
+    let%bind () =
+      subscribe_and_print r ~key:"keyspace" ~subscribe:(fun () ->
+        R.keyspace_notifications
+          ~server_configuration:`Assume_already_configured
+          r
+          [ `set ]
+          (`Keys [ "keyspace" ]))
+    in
+    [%expect
+      {| ((config_commands ()) (configuration $KE) (notification ((set keyspace)))) |}];
+    return ())
+;;
+
+(* The motivating case: the shape of the [default] user in a deployment that serves
+   unauthenticated reads. It may read and subscribe, but not configure the server. *)
+let%expect_test "a client whose ACL forbids CONFIG can subscribe to a configured server" =
+  let auth = { Redis.Auth.username = "reader"; password = "hunter2" } in
+  let%bind where_to_connect, (_ : Tcp.Where_to_connect.inet) =
+    Sandbox.where_to_connect ()
+  in
+  let%bind admin = R.create ~where_to_connect () in
+  Monitor.protect
+    ~finally:(fun () -> R.close admin)
+    (fun () ->
+      let%bind () = R.config_set admin [ "notify-keyspace-events", "KE$" ] in
+      let%bind () =
+        R.acl_setuser
+          admin
+          ~username:auth.username
+          ~rules:
+            [ "reset"
+            ; "on"
+            ; [%string ">%{auth.password}"]
+            ; "~*"
+            ; "&*"
+            ; "+@read"
+            ; "+subscribe"
+            ; "+ping"
+            ]
+      in
+      let%bind restricted = R.create ~auth ~where_to_connect () in
+      Monitor.protect
+        ~finally:(fun () -> R.close restricted)
+        (fun () ->
+          let%bind.Deferred error =
+            R.keyspace_notifications restricted [ `set ] (`Keys [ "restricted" ])
+          in
+          print_error error;
+          [%expect
+            {| "NOPERM User reader has no permissions to run the 'config|get' command" |}];
+          let%bind.Deferred error = R.version restricted in
+          print_error error;
+          [%expect
+            {| "NOPERM User reader has no permissions to run the 'info' command" |}];
+          let%bind.Deferred error = R.role restricted in
+          print_error error;
+          [%expect
+            {| "NOPERM User reader has no permissions to run the 'role' command" |}];
+          let%bind.Deferred error = R.acl_getuser restricted ~username:auth.username in
+          print_error error;
+          [%expect
+            {| "NOPERM User reader has no permissions to run the 'acl|getuser' command" |}];
+          let%bind reader =
+            R.keyspace_notifications
+              ~server_configuration:`Assume_already_configured
+              restricted
+              [ `set ]
+              (`Keys [ "restricted" ])
+          in
+          let%bind () = R.set admin "restricted" "value" in
+          let%bind notification = read_notification restricted reader in
+          print_s [%message (notification : (Redis.Key_event.t * string) option)];
+          [%expect {| (notification ((set restricted))) |}];
+          return ()))
+;;
+
 let%expect_test "keyspace notifications" =
   with_sandbox (fun r ->
     (* The two readers intentionally have different event configurations. This exercies
@@ -845,6 +1019,10 @@ let%expect_test "scripting" =
     let%bind response = R.evalsha r sha1 [ "foo" ] [ "bar" ] in
     print_s ([%sexp_of: Redis.Resp3.t] response);
     [%expect {| (Array ((String "Hello, world") (String foo) (String bar))) |}];
+    let%bind sha1 = R.script_load r {|return redis.error_reply("ERR deliberate")|} in
+    let%bind.Deferred error = R.evalsha r sha1 [] [] in
+    print_error error;
+    [%expect {| "ERR deliberate" |}];
     return ())
 ;;
 
@@ -896,6 +1074,17 @@ let%expect_test "authentication" =
 let%expect_test "Streams" =
   (* Test cases are taken from https://redis.io/docs/data-types/streams-tutorial/ *)
   with_sandbox (fun r ->
+    let%bind () = R.set r "not-a-stream" "value" in
+    let%bind.Deferred error = R.xrange r "not-a-stream" () in
+    print_error error;
+    [%expect {| "WRONGTYPE Operation against a key holding the wrong kind of value" |}];
+    let group = Redis.Group.of_string "missing-group" in
+    let%bind.Deferred error = R.xpending_extended r "not-a-stream" group ~count:1 () in
+    print_error error;
+    [%expect {| "WRONGTYPE Operation against a key holding the wrong kind of value" |}];
+    let%bind.Deferred error = R.xinfo_consumers r "not-a-stream" group in
+    print_error error;
+    [%expect {| "WRONGTYPE Operation against a key holding the wrong kind of value" |}];
     let%bind response =
       R.xadd r "mystream" [ "sensor-id", "1234"; "temperature", "19.8" ]
     in

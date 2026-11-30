@@ -3,4 +3,4 @@
  (public_name skyline.input_v1)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai))
- (libraries bonsai bonsai_web core))
+ (libraries bonsai_web core))

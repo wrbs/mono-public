@@ -1,3 +1,5 @@
+include Variant_intf.Definitions
+
 module Stable = struct
   open! Core.Core_stable
   open! Import_stable
@@ -56,18 +58,9 @@ module Stable = struct
 
   module Make_without_comparator = struct
     module%template.portable
-      [@modality p] V1
-        (T : sig
-           open! Core
-           open! Import
-
-           type t [@@deriving sexp]
-
-           module Variants : sig
-             val descriptions : (string * int) list
-             val other : (Other.V1.t -> t) Variantslib.Variant.t
-           end
-         end)
+      [@modality p]
+      V1
+        (T : Sexpable_with_variants with type other := Other.V1.t)
         () =
     struct
       module T_impl = struct
@@ -190,18 +183,9 @@ module Stable = struct
 
   module Make = struct
     module%template.portable
-      [@mode m = (global, local)] [@modality p] V1
-        (T : sig
-           open! Core
-           open! Import
-
-           type t [@@deriving (compare [@mode.explicit m]), sexp]
-
-           module Variants : sig
-             val descriptions : (string * int) list
-             val other : (Other.V1.t -> t) Variantslib.Variant.t
-           end
-         end)
+      [@modality p] [@mode m = (global, local)]
+      V1
+        (T : Sexpable_and_comparable_with_variants [@mode m] with type other := Other.V1.t)
         () =
     struct
       module T_impl' = struct

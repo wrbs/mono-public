@@ -8,9 +8,9 @@ open! Base
 
     It's part of the same family of libraries as `lib/float_u`, `lib/int32_u`, and
     `lib/int64_u`. They share similar project structures, conventions, and tests. *)
-type t = nativeint# [@@deriving globalize, quickcheck]
+type t = nativeint_u [@@deriving globalize, quickcheck]
 
-module Boxed = Core.Nativeint
+module Boxed = Base.Nativeint
 
 (** These definitions are available. They're included from [O] below.
     {[
@@ -273,8 +273,8 @@ val ctz : t -> t
 (** A sub-module designed to be opened to make working with ints more convenient. *)
 
 module O : sig
-  external box : nativeint# -> (nativeint[@local_opt]) = "%box_nativeint"
-  external unbox : (nativeint[@local_opt]) -> nativeint# = "%unbox_nativeint"
+  external box : nativeint_u -> (nativeint[@local_opt]) = "%box_nativeint"
+  external unbox : (nativeint[@local_opt]) -> nativeint_u = "%unbox_nativeint"
   val ( + ) : t -> t -> t
   val ( - ) : t -> t -> t
   val ( * ) : t -> t -> t
@@ -374,61 +374,6 @@ val bswap : t -> t
 
 (** Branchless, as [Bool.select]. *)
 val select : bool -> t -> t -> t
-
-(** {1 Indexing into an array} *)
-
-module Array_index : sig
-  external get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_safe_get_indexed_by_nativeint#"
-  [@@layout_poly]
-
-  external set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_safe_set_indexed_by_nativeint#"
-  [@@layout_poly]
-
-  external unsafe_get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_unsafe_get_indexed_by_nativeint#"
-  [@@layout_poly]
-
-  external unsafe_set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_unsafe_set_indexed_by_nativeint#"
-  [@@layout_poly]
-end
-
-(** {1 An array of [_ : word]} *)
-
-module Array : sig
-  type ('a : word) t = 'a array [@@deriving sexp_of]
-
-  external length : ('a t[@local_opt]) -> int = "%array_length"
-  external get : ('a t[@local_opt]) -> int -> 'a = "%array_safe_get"
-  external set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_safe_set"
-  external unsafe_get : ('a t[@local_opt]) -> int -> 'a = "%array_unsafe_get"
-  external unsafe_set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_unsafe_set"
-
-  (** The contents of the created array are unspecified. *)
-  external create_uninitialized
-    :  len:int
-    -> nativeint# t
-    = "caml_make_unboxed_nativeint_vect_bytecode" "caml_make_unboxed_nativeint_vect"
-
-  external unsafe_blit
-    :  src:('a t[@local_opt])
-    -> src_pos:int
-    -> dst:('a t[@local_opt])
-    -> dst_pos:int
-    -> len:int
-    -> unit
-    = "caml_array_blit" "caml_unboxed_nativeint_vect_blit"
-end
 
 module Stable : sig
   module V1 : sig

@@ -1,16 +1,15 @@
-open! Base
+open StdLabels
 open! Import
 
 let drop_last_line_if_empty lines =
-  match List.last lines with
-  | None -> []
-  | Some last_line ->
-    if String.is_empty last_line then List.take lines (List.length lines - 1) else lines
+  match List.rev lines with
+  | "" :: rest -> List.rev rest
+  | _ -> lines
 ;;
 
 let indentation lines =
-  List.fold lines ~init:None ~f:(fun min line ->
-    match String.findi line ~f:(fun _ c -> not (Char.is_whitespace c)) with
+  List.fold_left lines ~init:None ~f:(fun min line ->
+    match String.to_seqi line |> Seq.find (fun (_, c) -> not (Char.is_whitespace c)) with
     | None -> min
     | Some (i, _) ->
       Some
@@ -27,7 +26,7 @@ let drop_indentation lines =
 ;;
 
 let starts_with_line_prefix line =
-  String.equal line ">" || String.is_prefix ~prefix:"> " line
+  String.equal line ">" || String.starts_with ~prefix:"> " line
 ;;
 
 let drop_line_prefix line = String.drop_prefix line 2
@@ -39,7 +38,7 @@ let drop_line_prefix_if_present lines =
 ;;
 
 let lines string =
-  let lines = String.split string ~on:'\n' in
+  let lines = String.split_on_char string ~sep:'\n' in
   let lines = List.map lines ~f:String.rstrip in
   let lines = drop_last_line_if_empty lines in
   let lines =

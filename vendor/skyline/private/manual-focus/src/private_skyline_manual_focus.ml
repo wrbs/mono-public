@@ -32,7 +32,7 @@ module Hook = struct
 
   let destroy (_ : Input.t) () _ = ()
 
-  include functor Vdom.Attr.Hooks.Make
+  include functor Vdom.Attr.Hooks.Make_js_of_ocaml
 
   let create input = Vdom.Attr.create_hook "skyline-manual-focus" (create input)
 end

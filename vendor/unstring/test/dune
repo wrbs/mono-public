@@ -1,6 +1,7 @@
 (library
  (name unstring_test)
  (public_name unstring.test)
- (libraries core expect_test_helpers_core heterogeneous_list unstring)
+ (libraries char_set core expect_test_helpers_core re re_quickcheck unstring
+   unstring_from_re)
  (preprocess
   (pps ppx_jane ppx_quick_test)))

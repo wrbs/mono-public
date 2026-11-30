@@ -12,7 +12,7 @@ let default_context_flags (ctx : Build_context.t) ocaml_config ~project =
   let cflags = Ocaml_config.ocamlc_cflags ocaml_config in
   let c, cxx =
     let cxxflags =
-      List.filter cflags ~f:(fun s -> not (String.is_prefix s ~prefix:"-std="))
+      List.filter cflags ~f:(fun s -> not (String.starts_with ~prefix:"-std=" s))
     in
     match Dune_project.use_standard_c_and_cxx_flags project with
     | None | Some false -> Action_builder.(return cflags, return cxxflags)
@@ -143,16 +143,17 @@ let include_dir_flags ~expander ~dir ~include_dirs =
                User_error.raise
                  ~loc
                  [ Pp.textf "Unable to read the include directory."
-                 ; Pp.textf "Reason: %s." msg
+                 ; User_error.reason msg
                  ]
              in
              Action_builder.of_memo
              @@ Fs_memo.is_directory (Path.as_outside_build_dir_exn include_dir)
              >>| function
-             | Error msg -> error (Unix_error.Detailed.to_string_hum msg)
+             | Error msg -> error (Unix_error.Detailed.pp msg)
              | Ok true -> ()
              | Ok false ->
-               error (sprintf "%S is not a directory" (Path.to_string include_dir))
+               error
+                 (Pp.text (sprintf "%S is not a directory" (Path.to_string include_dir)))
            in
            let deps =
              File_selector.of_predicate_lang ~dir:include_dir Predicate_lang.true_
@@ -308,11 +309,16 @@ let build_c
          sctx
          (Ocaml_config.c_compiler ocaml.ocaml_config)
      in
+     let stdlib_dir = ocaml.lib_config.stdlib_dir in
+     let caml_headers =
+       File_selector.of_glob ~dir:(Path.relative stdlib_dir "caml") (Glob.of_string "*.h")
+     in
      Command.run_dyn_prog
        ~dir:(Path.build dir)
        c_compiler
        ([ Command.Args.dyn with_user_and_std_flags
-        ; S [ A "-I"; Path ocaml.lib_config.stdlib_dir ]
+        ; S [ A "-I"; Path stdlib_dir ]
+        ; Hidden_deps (Dep.Set.singleton (Dep.file_selector caml_headers))
         ; include_flags
         ]
         @ output_param
@@ -335,11 +341,12 @@ let build_o_files
   =
   let includes =
     let h_files =
+      let header_ext = Filename.Extension.to_string Foreign_language.header_extension in
       Dir_contents.dirs dir_contents
       |> List.fold_left ~init:[] ~f:(fun acc dc ->
         Dir_contents.text_files dc
         |> Filename.Set.fold ~init:acc ~f:(fun fn acc ->
-          if String.is_suffix fn ~suffix:Foreign_language.header_extension
+          if String.ends_with ~suffix:header_ext fn
           then Path.relative (Path.build (Dir_contents.dir dc)) fn :: acc
           else acc))
     in
@@ -369,7 +376,11 @@ let build_o_files
           let extra_deps =
             let extra_deps, sandbox =
               match Foreign.Source.kind src with
-              | Stubs stubs -> Dep_conf_eval.unnamed stubs.extra_deps ~expander
+              | Stubs stubs ->
+                Dep_conf_eval.unnamed
+                  Sandbox_config.no_special_requirements
+                  stubs.extra_deps
+                  ~expander
               | Ctypes _ -> Action_builder.return (), Sandbox_config.default
             in
             (* We don't sandbox the C compiler, see comment in [build_file] about
@@ -388,7 +399,7 @@ let build_o_files
           in
           Command.Args.S [ includes; extra_flags; Dyn extra_deps ]
         in
-        let dst = Path.Build.relative dir (obj ^ ext_obj) in
+        let dst = Path.Build.relative dir (obj ^ Filename.Extension.to_string ext_obj) in
         let+ () =
           build_c
             ~kind:(Foreign.Source.language src)

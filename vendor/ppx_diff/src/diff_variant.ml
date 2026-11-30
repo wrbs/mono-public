@@ -19,7 +19,7 @@
         | Diff_c of c_diff
    }]
 *)
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 open Build_helper
 
@@ -83,9 +83,11 @@ module Module_name_generator : sig
 
   val record_module_name : t -> Variant_row_name.t -> Module_name.t
 end = struct
+  module Variant_row_name_table = Hashtbl.Make (Variant_row_name)
+
   type t =
-    { collisions : (Module_name.t, Module_name.comparator_witness) Set.t
-    ; record_module_names : (Variant_row_name.t, Module_name.t) Hashtbl.t
+    { collisions : Module_name.Set.t
+    ; record_module_names : Module_name.t Variant_row_name_table.t
     }
 
   let create
@@ -109,14 +111,14 @@ end = struct
         match module_ with
         | None -> []
         | Some module_ -> hds module_)
-      |> Set.of_list (module Module_name)
+      |> Module_name.Set.of_list
     in
-    { collisions; record_module_names = Hashtbl.create (module Variant_row_name) }
+    { collisions; record_module_names = Variant_row_name_table.create () }
   ;;
 
   let generate_record_module_name t row_name =
     let rec loop candidate =
-      if not (Set.mem t.collisions candidate)
+      if not (Module_name.Set.mem t.collisions candidate)
       then candidate
       else loop (Module_name.of_string (Module_name.to_string candidate ^ "_"))
     in
@@ -124,7 +126,7 @@ end = struct
   ;;
 
   let record_module_name t row_name =
-    Hashtbl.find_or_add t.record_module_names row_name ~default:(fun () ->
+    Variant_row_name_table.find_or_add t.record_module_names row_name ~default:(fun () ->
       generate_record_module_name t row_name)
   ;;
 end
@@ -224,7 +226,7 @@ end = struct
           (match row_type with
            | Single core -> create_core core, Items.empty
            | Inlined_tuple tuple ->
-             Diff_tuple.create tuple ~builder ~create_core ~inlined:true, Items.empty
+             Diff_tuple.create_inlined tuple ~builder ~create_core, Items.empty
            | Inlined_record record_fields ->
              (* Create an additional module, which is effectively
 
@@ -248,12 +250,10 @@ end = struct
                Type_kind.Record { fields = record_fields; local; equal_to = None }
                |> Type_kind.map ~f:(fun _ -> ())
              in
-             let type_to_diff_vars =
-               kind_to_diff |> Type_kind.vars |> Set.of_list (module Var)
-             in
+             let type_to_diff_vars = kind_to_diff |> Type_kind.vars |> Var.Set.of_list in
              let type_to_diff_params =
                List.filter all_params ~f:(fun param ->
-                 Set.mem type_to_diff_vars (Type_param.var param))
+                 Var.Set.mem type_to_diff_vars (Type_param.var param))
              in
              let type_to_diff_declaration =
                { Type_declaration.kind = kind_to_diff
@@ -346,7 +346,10 @@ end = struct
                        ]
                    }
              in
-             let tuple = Tuple (List.mapi tuple ~f:(fun i _ -> tuple_entry i)) in
+             let tuple =
+               Tuple
+                 (List.mapi tuple ~f:(fun i _ -> { label = None; value = tuple_entry i }))
+             in
              if for_diff && not skip_local then Local_expr tuple else tuple))
     ;;
 
@@ -755,7 +758,7 @@ let of_list ~rows ~maybe_polymorphic:mp ~builder =
 
        If there is only one row, there are no error cases.
     *)
-    pexp_function
+    pexp_function_cases
       ([ Option.some_if
            (Option.is_some (Row.diff row))
            (case ~lhs:[%pat? [%p r row Diff Prefix.diff |> p]] ~rhs:[%expr diff])
@@ -833,7 +836,7 @@ let of_list ~rows ~maybe_polymorphic:mp ~builder =
                        let case row which return =
                          case ~lhs:[%pat? [%p r row which any |> p]] ~rhs:return
                        in
-                       pexp_function
+                       pexp_function_cases
                          (List.map diff_rows ~f:(fun (row, _) ->
                             case row Diff [%expr true])
                           @ List.map set_rows ~f:(fun row -> case row Set [%expr false]))]

@@ -75,7 +75,7 @@ end = struct
       (* write header *)
       write_string t "fmt ";
       write_le_32 t 16 (* fmt length *);
-      write_le_16 t 0x0001 (* PCM*);
+      write_le_16 t 0x0001 (* PCM *);
       write_le_16 t num_channels;
       write_le_32 t sample_rate_hz;
       let avg_bytes_per_second = sample_rate_hz * sample_bytes * num_channels in
@@ -198,8 +198,8 @@ let render_to_wav_file ?(sample_rate_hz = 44_100) ~filename computation =
       Bonsai_driver.flush driver;
       match Bonsai_driver.result driver with
       | Stop -> return (`Finished ())
-      | Startup effect ->
-        Bonsai_driver.schedule_event driver effect;
+      | Startup startup ->
+        Bonsai_driver.schedule_event driver startup;
         return (`Repeat 0)
       | Tick f ->
         f ();

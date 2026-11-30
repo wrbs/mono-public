@@ -9,7 +9,7 @@ let make ~attrs ~per_tab_attrs ~on_change ~equal ~active tabs =
       if is_active then [ Style.tab_button; Style.selected ] else [ Style.tab_button ]
     in
     let on_click =
-      Vdom.Attr.on_click (fun _ ->
+      Vdom.Attr.on_click_js_of_ocaml (fun _ ->
         if equal i active then Effect.Ignore else on_change ~from:active ~to_:i)
     in
     Vdom.Node.div

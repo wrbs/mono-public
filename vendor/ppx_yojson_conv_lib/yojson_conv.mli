@@ -1,3 +1,5 @@
+@@ portable
+
 (** Utility Module for Yojson Conversions *)
 
 (** {6 Conversion of OCaml-values to Yojsons} *)
@@ -95,7 +97,7 @@ val yojson_of_fun : ('a -> 'b) -> Yojson.Safe.t
 exception Of_yojson_error of exn * Yojson.Safe.t
 
 (** [record_check_extra_fields] checks for extra (= unknown) fields in record Yojsons. *)
-val record_check_extra_fields : bool ref
+val record_check_extra_fields : bool Basement.Dynamic.t
 
 (** [of_yojson_error reason yojson]
     @raise Of_yojson_error (Failure reason, yojson). *)

@@ -67,7 +67,7 @@ end
 (** [view] creates a card component. The card is just a single <div>, with some optional
     elevation and standard padding.
 
-    - [?size] - controls border radius and body padding
+    - [?size] - controls border radius and body padding (default [`Sm])
     - [?elevation] - elevation level (default [One])
     - [?surface_color] - background color shade (default [One]) *)
 val view

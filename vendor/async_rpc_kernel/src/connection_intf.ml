@@ -73,10 +73,11 @@ module type S = sig
       your Rpc connections might close unexpectedly.
 
       [max_metadata_size_per_key] will limit how many bytes of metadata this peer can send
-      along with each query per metadata key. It defaults to 1k. User-provided metadata
-      exceeding that size will be truncated. WARNING: setting this value too high allows
-      this connection to send large amounts of data to the callee, unnoticed, which can
-      severely degrade performance.
+      per metadata key, both along with each query and in the connection-level
+      [connection_metadata]. It defaults to 1k. User-provided metadata exceeding that size
+      will be truncated. WARNING: setting this value too high allows this connection to
+      send large amounts of data to the callee, unnoticed, which can severely degrade
+      performance.
 
       [description] can be used to give some extra information about the connection, which
       will then show up in error messages and the connection's sexp. If you have lots of
@@ -89,6 +90,13 @@ module type S = sig
       intended to be used for identifying the identity of the /process/ as opposed to the
       identity of the user. We use a bigstring to leave the option for clients to
       interpret as structured data of their choosing.
+
+      [connection_metadata] can be used to send generic connection-level metadata to the
+      peer during the handshake. Like query metadata, it is opaque to the Async RPC
+      protocol, should generally be small, middleware-provided data that does not affect
+      the peer's behavior by default, and its payloads are truncated to
+      [max_metadata_size_per_key]. It is only sent if the negotiated protocol version
+      supports it, and can be read on the other side with {!peer_connection_metadata}.
 
       [reader_drain_timeout] determines how long the connection will try to drain the
       reader before closing a connection after noticing that its writer is closed. If the
@@ -118,9 +126,10 @@ module type S = sig
     -> ?description:Info.Portable.t
     -> ?time_source:Synchronous_time_source.t
     -> ?identification:Bigstring.t
+    -> ?connection_metadata:Rpc_metadata.V2.t
     -> ?reader_drain_timeout:Time_ns.Span.t
     -> ?provide_rpc_shapes:bool
-    -> ?custom_menu:(unit -> Menu.t)
+    -> ?custom_menu:(unit -> Menu.With_kinds.t)
     -> ?validate_connection:
          (identification_from_peer:Bigstring.t option
           -> unit Or_not_authorized.t Deferred.t)
@@ -255,6 +264,11 @@ module type S = sig
 
   val peer_identification_or_null : t -> Bigstring.t or_null
 
+  (** The peer's connection-level metadata is sent automatically on creation of a
+      connection during the handshake, if supported. If the peer is using an older
+      protocol version or did not provide any metadata, the value is [Null]. *)
+  val peer_connection_metadata_or_null : t -> Rpc_metadata.V2.t or_null
+
   (** [with_close] tries to create a [t] using the given transport. If a handshake error
       is the result, it calls [on_handshake_error], for which the default behavior is to
       raise an exception. If no error results, [dispatch_queries] is called on [t].
@@ -281,8 +295,9 @@ module type S = sig
     -> ?description:Info.Portable.t
     -> ?time_source:Synchronous_time_source.t
     -> ?identification:Bigstring.t
+    -> ?connection_metadata:Rpc_metadata.V2.t
     -> ?provide_rpc_shapes:bool
-    -> ?custom_menu:(unit -> Menu.t)
+    -> ?custom_menu:(unit -> Menu.With_kinds.t)
     -> ?heartbeat_timeout_style:Heartbeat_timeout_style.t
     -> ?validate_connection:
          (identification_from_peer:Bigstring.t option
@@ -302,8 +317,9 @@ module type S = sig
     -> ?description:Info.Portable.t
     -> ?time_source:Synchronous_time_source.t
     -> ?identification:Bigstring.t
+    -> ?connection_metadata:Rpc_metadata.V2.t
     -> ?provide_rpc_shapes:bool
-    -> ?custom_menu:(unit -> Menu.t)
+    -> ?custom_menu:(unit -> Menu.With_kinds.t)
     -> ?heartbeat_timeout_style:Heartbeat_timeout_style.t
     -> ?validate_connection:
          (identification_from_peer:Bigstring.t option
@@ -313,6 +329,30 @@ module type S = sig
     -> connection_state:(t -> 's)
     -> on_handshake_error:[ `Raise | `Ignore | `Call of Exn.t -> unit Deferred.t ]
     -> unit Deferred.t
+
+  (** Manual control over the connection's count of the queries it is currently serving,
+      which is what [close ~wait_for_open_queries_timeout] (a "graceful close") waits on.
+
+      This is particularly useful if you need to gracefully handle queries served by an
+      [Implementations.on_unknown_rpc `Expert] handler, as those are not counted at all.
+      Note that if you increment without correspondingly decrementing, then your graceful
+      close will wait until the timeout, and if you decrement without a corresponding
+      increment, then your connection may close earlier than expected or raise. *)
+  module Expert : sig
+    (** [increment_open_queries t] adds one to [t]'s count of the queries it is currently
+        serving, so that a graceful close waits for a matching
+        [decrement_open_queries_exn] (typically called once the response has been
+        written). *)
+    val increment_open_queries : t -> unit
+
+    (** [decrement_open_queries_exn t] removes one query from [t]'s count of the queries
+        it is currently serving, so that a graceful close waiting on it can finish. If the
+        count reaches zero as a result of this decrement, then a connection currently
+        undergoing graceful close will close.
+
+        Raises if this would cause the count to go below zero. *)
+    val decrement_open_queries_exn : t -> unit
+  end
 end
 
 module type S_private = sig
@@ -455,6 +495,8 @@ module type S_private = sig
       val v9 : t
       val v10 : t
       val v11 : t
+      val v12 : t
+      val v13 : t
       val latest : t
     end
 

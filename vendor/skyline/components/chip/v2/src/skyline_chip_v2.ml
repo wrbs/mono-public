@@ -250,14 +250,14 @@ module Style = struct
       | Filled | Soft | Outlined -> "solid"
     in
     {%css|
-      background-color: %{background#Css_gen.Color};
-      color: %{text#Css_gen.Color};
+      background-color: #{background#Css_gen.Color};
+      color: #{text#Css_gen.Color};
       /* We want this 1px to render as a true 1px hairline on high DPI screens (aka
          0.66px), so we avoid `box-shadow` here.
          We use `outline` instead of `border` because we want to be able to specify
          `padding` in whole px values. (If we used `border` we would have to specify a
          1.33px border.) */
-      outline: 1px %{border_style} %{border#Css_gen.Color};
+      outline: 1px #{border_style} #{border#Css_gen.Color};
       outline-offset: -1px;
     |}
   ;;
@@ -270,7 +270,7 @@ end
 let view
   ?test_selector
   ?(attrs = [])
-  ?(size = `Md)
+  ?(size = `Sm)
   ?(variant = Variant.Filled)
   ?(pill = false)
   ?(color : Color.t = `Secondary)

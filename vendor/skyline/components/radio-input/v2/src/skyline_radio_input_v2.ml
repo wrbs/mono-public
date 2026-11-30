@@ -22,7 +22,7 @@ module Style = struct
 
   let border_color ~base ~hover ~active =
     {%css|
-      border-color: %{base#Css_gen.Color};
+      border-color: %{base};
       @media not (prefers-reduced-motion: reduce) {
         transition: border-color 150ms ease-in-out;
         transition: box-shadow 150ms ease-in-out;
@@ -30,12 +30,12 @@ module Style = struct
 
       &:hover,
       &.for-testing--force-hover {
-        border-color: %{hover#Css_gen.Color};
+        border-color: %{hover};
       }
 
       &:active,
       &.for-testing--force-active {
-        border-color: %{active#Css_gen.Color};
+        border-color: %{active};
       }
     |}
   ;;
@@ -47,7 +47,7 @@ module Style = struct
       }
       &:focus,
       &.for-testing--force-focus-visible {
-        box-shadow: 0 0 0 3px %{color#Css_gen.Color};
+        box-shadow: 0 0 0 3px %{color};
         outline: none;
       }
     |}
@@ -71,7 +71,7 @@ module Style = struct
         else Attr.empty
       in
       let border =
-        let open Colors.Border in
+        let open Colors.Css_values.Border in
         match checked with
         | true ->
           let base =
@@ -93,7 +93,7 @@ module Style = struct
           border_color ~base:default ~hover:default_alt ~active
       in
       let shadow =
-        let open Colors.Shadow in
+        let open Colors.Css_values.Shadow in
         match intent with
         | `Primary -> focus_shadow primary
         | `Danger -> focus_shadow danger
@@ -106,10 +106,12 @@ module Style = struct
   (* Styling the inner circle when checked *)
   let checked_indicator ~disabled =
     let color =
-      if disabled then Colors.Text.disabled else (Palette.white :> Css_gen.Color.t)
+      if disabled
+      then Colors.Css_values.Text.disabled
+      else Palette.white |> Palette.to_css_data_type
     in
     {%css|
-      color: %{color#Css_gen.Color};
+      color: %{color};
       position: relative;
       &::after {
         content: "";
@@ -174,11 +176,17 @@ let content ?test_selector ?(attrs = []) ~item () =
        - the element needs a text baseline so that it lines up well next to text labels *)
     {%html|
       <Skyline_text_v2.view *{attrs} ~size:%{text_size} ?test_selector>
-        <div style="display: flex; height: 1lh; align-items: center">
+        <div
+          css="
+            display: flex;
+            height: 1lh;
+            align-items: center;
+          "
+        >
           <input
             type="radio"
             name=%{group}
-            on_change=%{fun _ _ -> on_change}
+            on_change_js_of_ocaml=%{fun _ _ -> on_change}
             %{Style.base}
             %{Style.color ~disabled ~checked intent}
             %{Style.checked_indicator ~disabled}

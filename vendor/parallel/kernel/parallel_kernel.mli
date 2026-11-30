@@ -22,7 +22,7 @@ end
 (** [fork_join t fs] runs the functions in the heterogenous list [f] as parallel subtasks
     and returns their results. If any subtask raises, this operation will reraise the
     leftmost exception after all subtasks have completed or raised. *)
-val fork_join : t @ local -> 'l Hlist.Gen(Thunk).t @ once shareable -> 'l Hlist.t
+val fork_join : t @ local -> 'l Hlist.Make(Thunk).t @ once shareable -> 'l Hlist.t
 
 (* $MDX part-begin=fork_join2 *)
 
@@ -202,7 +202,7 @@ module For_testing : sig
 
     val with_jobs
       :  t @ local
-      -> ('l * 'll) Hlist.Gen(Thunk).t @ once portable
+      -> ('l -> 'll) Hlist.Make(Thunk).t @ once portable
       -> f:(t @ local -> unit) @ local
       -> unit
 

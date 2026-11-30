@@ -81,7 +81,7 @@
 *)
 
 open Asttypes
-open Types
+open Data_types
 open Mode
 open Typedtree
 module Uniqueness = Mode.Uniqueness
@@ -2126,14 +2126,14 @@ and pattern_match_single pat paths : Ienv.Extension.t * UF.t =
         let paths = Paths.variant_field lbl paths in
         pattern_match_single arg paths
       | None -> Ienv.Extension.empty, UF.unused)
-    | Tpat_record (pats, _, _, _) ->
+    | Tpat_record (pats, _, _) ->
       List.map
         (fun (_, l, pat) ->
           let paths = Paths.record_field l.lbl_modalities l.lbl_name paths in
           pattern_match_single pat paths)
         pats
       |> conjuncts_pattern_match
-    | Tpat_record_unboxed_product (pats, _, _, _) ->
+    | Tpat_record_unboxed_product (pats, _, _) ->
       List.map
         (fun (_, l, pat) ->
           let paths =
@@ -2405,7 +2405,7 @@ let rec check_uniqueness_exp_desc ~borrows ~overwrite (ienv : Ienv.t) ~loc :
     (* we are constructing a closure here, and therefore any implicit
        borrowing of free variables in the closure is in fact using aliased. *)
     lift_implicit_borrowing uf
-  | Texp_apply (fn, args, _, _, _) ->
+  | Texp_apply (fn, args, _, _, _, _) ->
     let uf_fn = check_uniqueness_exp ~overwrite:None ienv fn in
     let uf_args =
       List.map
@@ -2416,16 +2416,28 @@ let rec check_uniqueness_exp_desc ~borrows ~overwrite (ienv : Ienv.t) ~loc :
         args
     in
     UF.pars (uf_fn :: uf_args)
-  | Texp_match (arg, _, cases, _) ->
+  | Texp_match (arg, _, cases, eff_cases, _) ->
     let value, uf_arg = check_uniqueness_exp_for_match ienv arg in
     let uf_cases = check_uniqueness_comp_cases ienv value cases in
-    UF.seq uf_arg uf_cases
-  | Texp_try (body, cases) ->
+    let effect_value = Match_single Paths.untracked in
+    let uf_eff_cases = check_uniqueness_cases ienv effect_value eff_cases in
+    (* CR rtjoa for zqian: uncertain whether this is sound *)
+    (* Effects can be run multiple times - for uniqueness, this is equivalent to
+       twice - and can also be run when the non-effect case is run. *)
+    let uf_all_cases = UF.seqs [uf_eff_cases; uf_eff_cases; uf_cases] in
+    UF.seq uf_arg uf_all_cases
+  | Texp_try (body, cases, eff_cases) ->
     let uf_body = check_uniqueness_exp ~overwrite:None ienv body in
     let value = Match_single (Paths.fresh ()) in
     let uf_cases = check_uniqueness_cases ienv value cases in
+    let effect_value = Match_single Paths.untracked in
+    let uf_eff_cases = check_uniqueness_cases ienv effect_value eff_cases in
+    (* CR rtjoa for zqian: uncertain whether this is sound *)
+    (* Effects can be run multiple times - for uniqueness, this is equivalent to
+       twice - and can also be run when the non-effect case is run. *)
+    let uf_all_cases = UF.seqs [uf_eff_cases; uf_eff_cases; uf_cases] in
     (* we don't know how much of e will be run; safe to assume all of them *)
-    UF.seq uf_body uf_cases
+    UF.seq uf_body uf_all_cases
   | Texp_unboxed_unit -> UF.unused
   | Texp_unboxed_bool _ -> UF.unused
   | Texp_tuple (es, _) ->
@@ -2535,7 +2547,7 @@ let rec check_uniqueness_exp_desc ~borrows ~overwrite (ienv : Ienv.t) ~loc :
     let uf_write = Value.mark_implicit_borrow_memory_address Write value in
     let uf_tag = Value.invalidate_tag value in
     UF.pars [uf_rcd; uf_arg; uf_write; uf_tag]
-  | Texp_atomic_loc (rcd, _, _, _, _) ->
+  | Texp_atomic_loc { record = rcd; _ } ->
     let value, uf_rcd = check_uniqueness_exp_as_value ienv rcd in
     let uf = Value.mark_consumed_memory_address value in
     UF.seq uf_rcd uf
@@ -2663,12 +2675,12 @@ let rec check_uniqueness_exp_desc ~borrows ~overwrite (ienv : Ienv.t) ~loc :
       Paths.mark
         (Usage.maybe_unique use occ)
         Learned_tags.empty Overwrites.empty p)
-  (* CR metaprogramming aivaskovic:
-     it might be reasonable to treat `Texp_quotation e` as `e` *)
-  | Texp_quotation e ->
+  (* CR-someday quoted-modes jbachurski: The uniqueness analysis should be
+     stage-aware for <[once]>/<[unique]> to work when they are added. *)
+  | Texp_quote e ->
     let uf = check_uniqueness_exp ~overwrite:None ienv e in
     UF.quote uf
-  | Texp_antiquotation e ->
+  | Texp_splice e ->
     let uf = check_uniqueness_exp ~overwrite:None ienv e in
     UF.antiquote uf
 

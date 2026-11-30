@@ -1,9 +1,12 @@
 open Import
 open Fiber.O
 module Printtyp = Merlin_analysis.Type_utils.Printtyp
+module Format_doc = Ocaml_utils.Format_doc
+
+let priority = Priorities.code_action
 
 let get_typer ~log_info doc =
-  Document.Merlin.with_pipeline_exn ~log_info doc (fun pipeline ->
+  Document.Merlin.with_pipeline_exn ~log_info ~priority doc (fun pipeline ->
     Mpipeline.typer_result pipeline)
 ;;
 
@@ -19,28 +22,25 @@ let infer_missing_intf_for_impl ~log_info impl_doc intf_doc =
   match Document.kind impl_doc, Document.kind intf_doc with
   | `Merlin impl, `Merlin intf
     when Document.Merlin.kind impl = Impl && Document.Merlin.kind intf = Intf ->
-    let drop_existing_ids full_sig cur_sig =
-      let existing_ids = List.map cur_sig ~f:Types.signature_item_id in
-      List.filter
-        ~f:(fun si ->
-          let id = Types.signature_item_id si in
-          not (List.mem existing_ids id ~equal:Ident.equal))
-        full_sig
+    let* existing_ids =
+      Document.Merlin.with_pipeline_exn ~log_info ~priority intf (fun pipeline ->
+        Mpipeline.typer_result pipeline
+        |> get_doc_signature
+        |> List.map ~f:Types.signature_item_id)
     in
-    let* typers = Fiber.parallel_map ~f:(get_typer ~log_info) [ impl; intf ] in
-    (match typers with
-     | [ impl_typer; intf_typer ] ->
-       let full_sig = get_doc_signature impl_typer in
-       let cur_sig = get_doc_signature intf_typer in
-       let sig_update = drop_existing_ids full_sig cur_sig in
-       let env = Mtyper.initial_env impl_typer in
-       let* intf_cfg = Document.Merlin.mconfig intf in
-       let verbosity = intf_cfg.query.verbosity in
-       Printtyp.wrap_printing_env ~verbosity env (fun () ->
-         Format.asprintf "%a@." (Ocaml_utils.Format_doc.compat Printtyp.signature) sig_update)
-       |> Fiber.return
-     | _ -> Code_error.raise "promblem encountered with Merlin typer_result" [])
-  | _ -> Code_error.raise "expected implementation and interface documents" []
+    let* intf_cfg = Document.Merlin.mconfig intf in
+    let verbosity = intf_cfg.query.verbosity in
+    (* Printing can load .cmi files, so it needs the impl pipeline's state and load path. *)
+    Document.Merlin.with_pipeline_exn ~log_info ~priority impl (fun pipeline ->
+      let impl_typer = Mpipeline.typer_result pipeline in
+      let sig_update =
+        List.filter (get_doc_signature impl_typer) ~f:(fun si ->
+          not (List.mem existing_ids (Types.signature_item_id si) ~equal:Ident.equal))
+      in
+      let env = Mtyper.initial_env impl_typer in
+      Printtyp.wrap_printing_env ~verbosity env (fun () ->
+        Format.asprintf "%a@." Printtyp.signature sig_update))
+  | _ -> Code_error.raise_s [%message "expected implementation and interface documents"]
 ;;
 
 (* No longer involved in the insert-interface code action, but still used by the
@@ -48,11 +48,13 @@ let infer_missing_intf_for_impl ~log_info impl_doc intf_doc =
 let infer_intf_for_impl ~log_info doc =
   match Document.kind doc with
   | `Other ->
-    Code_error.raise "expected an implementation document, got a non merlin document" []
+    Code_error.raise_s
+      [%message "expected an implementation document, got a non merlin document"]
   | `Merlin m when Document.Merlin.kind m = Intf ->
-    Code_error.raise "expected an implementation document, got an interface instead" []
+    Code_error.raise_s
+      [%message "expected an implementation document, got an interface instead"]
   | `Merlin doc ->
-    Document.Merlin.with_pipeline_exn ~log_info doc (fun pipeline ->
+    Document.Merlin.with_pipeline_exn ~log_info ~priority doc (fun pipeline ->
       let typer = Mpipeline.typer_result pipeline in
       let sig_ : Types.signature =
         let typedtree = Mtyper.get_typedtree typer in
@@ -63,14 +65,15 @@ let infer_intf_for_impl ~log_info doc =
       let env = Mtyper.initial_env typer in
       let verbosity = (Mpipeline.final_config pipeline).query.verbosity in
       Printtyp.wrap_printing_env ~verbosity env (fun () ->
-        Format.asprintf "%a@." (Ocaml_utils.Format_doc.compat Printtyp.signature) sig_))
+        Format.asprintf "%a@." Printtyp.signature sig_))
 ;;
 
 let infer_intf ~log_info (state : State.t) intf_doc =
   match Document.kind intf_doc with
-  | `Other -> Code_error.raise "the provided document is not a merlin source." []
+  | `Other ->
+    Code_error.raise_s [%message "the provided document is not a merlin source."]
   | `Merlin m when Document.Merlin.kind m = Impl ->
-    Code_error.raise "the provided document is not an interface." []
+    Code_error.raise_s [%message "the provided document is not an interface."]
   | `Merlin m ->
     Fiber.of_thunk (fun () ->
       let intf_uri = Document.uri intf_doc in
@@ -99,6 +102,7 @@ let top_level_id (item : Typedtree.signature_item) =
   | Typedtree.Tsig_modsubst { ms_id; _ } -> Some ms_id
   | Typedtree.Tsig_modtype { mtd_id; _ } -> Some mtd_id
   | Typedtree.Tsig_modtypesubst { mtd_id; _ } -> Some mtd_id
+  | Typedtree.Tsig_jkind { jkind_id; _ } -> Some jkind_id
   | Typedtree.Tsig_type _
   | Typedtree.Tsig_typesubst _
   | Typedtree.Tsig_typext _
@@ -108,8 +112,7 @@ let top_level_id (item : Typedtree.signature_item) =
   | Typedtree.Tsig_include _
   | Typedtree.Tsig_class _
   | Typedtree.Tsig_class_type _
-  | Typedtree.Tsig_attribute _
-  | Typedtree.Tsig_jkind _ -> None
+  | Typedtree.Tsig_attribute _ -> None
 ;;
 
 (** Represents an item that's present in the existing interface and has a (possibly
@@ -157,17 +160,11 @@ let select_matching_range ~first ~last sig_type_list =
 (** Formats both the old and new signatures as they would appear in the interface. If they
     differ, create a text edit that updates to the new signature. *)
 let text_edit_opt shared_signature ~formatter =
-  (* NOTE: We're relying on string equivalence of how the two signatures are printed to
-     decide if there's been an update. It'd be nice to check some sort of logical
-     equivalence on the actual types and then only format the ones that differ, but that's
-     not practical with the type information we have easy access to. *)
-  let+ sig_strings =
-    Fiber.parallel_map ~f:formatter [ shared_signature.old_sig; shared_signature.new_sig ]
-  in
-  match sig_strings with
-  | [ oldText; newText ] when not (String.equal oldText newText) ->
-    Some ({ range = shared_signature.range; newText } : TextEdit.t)
-  | _ -> None
+  let oldText = formatter shared_signature.old_sig in
+  let newText = formatter shared_signature.new_sig in
+  match String.equal oldText newText with
+  | true -> None
+  | false -> Some ({ range = shared_signature.range; newText } : TextEdit.t)
 ;;
 
 (** Produces text edits for every signature where the [formatter] produces a different
@@ -175,11 +172,12 @@ let text_edit_opt shared_signature ~formatter =
 let build_signature_edits
   ~(old_intf : Typedtree.signature)
   ~((* Extracted by Merlin from the interface. *)
-   range : Range.t)
+      range : Range.t)
   ~((* Selected range in the interface. *)
-   new_sigs : Types.signature)
+      new_sigs : Types.signature)
   ~((* Inferred by Merlin from the implementation. *)
-   formatter : Types.signature_item -> string Fiber.t)
+      formatter :
+      Types.signature_item -> string)
   =
   (* These are [Typedtree.signature_item]s, and we need them for the location. *)
   let in_range_tree_items =
@@ -203,8 +201,7 @@ let build_signature_edits
       in_range_tree_items
       ~f:(find_shared_signature ~old_sigs:in_range_old_sigs ~new_sigs:in_range_new_sigs)
   in
-  let+ updates = Fiber.parallel_map shared_signatures ~f:(text_edit_opt ~formatter) in
-  List.filter_opt updates
+  List.filter_map shared_signatures ~f:(text_edit_opt ~formatter)
 ;;
 
 (** Called by the code action for update-signatures. *)
@@ -229,29 +226,20 @@ let update_signatures
     | None -> Fiber.return []
     | Some impl_doc ->
       let impl_merlin = Document.merlin_exn impl_doc in
-      (* NOTE: These calls to Merlin to get the type information (and the subsequent
-         processing we do with it) are expensive on large documents. This can cause
-         problems if someone is trying to invoke some other code action, because the LSP
-         currently determines which CAs are possible by trying them all. We've decided for
-         now to allow slow code actions (especially since users are less likely to be
-         doing lots of little CAs in the mli file) and think more about the broader CA
-         protocol in the future. *)
-      let* typers =
-        Fiber.parallel_map [ intf_merlin; impl_merlin ] ~f:(get_typer ~log_info)
-      in
-      let intf_typer = List.hd_exn typers in
-      let impl_typer = List.nth_exn typers 1 in
-      (match Mtyper.get_typedtree intf_typer with
-       | `Interface old_intf ->
-         let formatter sig_item =
-           let* config = Document.Merlin.mconfig intf_merlin in
-           let verbosity = config.query.verbosity in
-           let env = Mtyper.initial_env intf_typer in
-           Fiber.return
-             (Printtyp.wrap_printing_env ~verbosity env (fun () ->
-                Format.asprintf "%a@." (Ocaml_utils.Format_doc.compat Printtyp.signature) [ sig_item ]))
-         in
-         let new_sigs = get_doc_signature impl_typer in
-         build_signature_edits ~old_intf ~new_sigs ~range ~formatter
-       | _ -> Code_error.raise "expected an interface" []))
+      let* impl_typer = get_typer ~log_info impl_merlin in
+      let new_sigs = get_doc_signature impl_typer in
+      (* Print both signatures in the interface's env, as they'd appear there. Printing
+         can load .cmi files, so it needs the intf pipeline's state and load path. *)
+      Document.Merlin.with_pipeline_exn ~log_info ~priority intf_merlin (fun pipeline ->
+        let intf_typer = Mpipeline.typer_result pipeline in
+        match Mtyper.get_typedtree intf_typer with
+        | `Interface old_intf ->
+          let verbosity = (Mpipeline.final_config pipeline).query.verbosity in
+          let env = Mtyper.initial_env intf_typer in
+          let formatter sig_item =
+            Printtyp.wrap_printing_env ~verbosity env (fun () ->
+              Format.asprintf "%a@." Printtyp.signature [ sig_item ])
+          in
+          build_signature_edits ~old_intf ~new_sigs ~range ~formatter
+        | `Implementation _ -> Code_error.raise_s [%message "expected an interface"]))
 ;;

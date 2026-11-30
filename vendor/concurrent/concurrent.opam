@@ -12,15 +12,15 @@ build: [
 ]
 depends: [
   "ocaml" {>= "5.2.0"}
-  "async"
+  "async_kernel"
   "await"
+  "await_in_async"
   "base"
+  "concurrent_kernel"
   "core"
-  "portable"
-  "ppx_debug_assert"
+  "io"
   "ppx_jane"
-  "base-threads"
-  "dune"             {>= "3.17.0"}
+  "dune"              {>= "3.17.0"}
 ]
 available: arch != "x86_32"
 conflicts: [

@@ -19,7 +19,7 @@ outdated with changes to Bonsai's internals.
 
 One of Bonsai's invariants is that the computation graph is a static
 DAG. This offers [a lot of
-benefits](https://github.com/janestreet/bonsai_web/blob/master/docs/thinking_in_bonsai.md#why-does-bonsai.t-not-have-a-bind-function).
+benefits](https://github.com/janestreet/bonsai_web/blob/master/docs/guide/thinking_in_bonsai.md#why-does-bonsait-not-have-a-bind-function).
 
 Bonsai's internal representation of this graph is based around 2 types.
 
@@ -196,7 +196,7 @@ into the environment, then calls the inner computation's `run` with this
 new environment.
 
 For the rest, read the implementation in
-[bonsai/src/eval](https://github.com/janestreet/bonsai/blob/master/src/private_eval/eval.ml).
+[bonsai/src/eval](https://github.com/janestreet/bonsai/blob/oxcaml/src/private_gather/gather.ml).
 
 ### So where do models + actions live?
 

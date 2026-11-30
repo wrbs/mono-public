@@ -176,14 +176,14 @@ let component
              ; track_width
              ; Vdom.Attr.placeholder placeholder
              ; Vdom.Attr.value state
-             ; Vdom.Attr.on_input (fun _ input ->
+             ; Vdom.Attr.on_input_js_of_ocaml (fun _ input ->
                  let%bind.Effect () = set_state input in
                  inject Activate)
-             ; Vdom.Attr.on_focus (fun _ -> inject Activate)
-             ; Vdom.Attr.on_blur (fun _ ->
+             ; Vdom.Attr.on_focus_js_of_ocaml (fun _ -> inject Activate)
+             ; Vdom.Attr.on_blur_js_of_ocaml (fun _ ->
                  let%bind.Effect () = inject Deactivate in
                  on_blur)
-             ; Vdom.Attr.on_keydown on_key
+             ; Vdom.Attr.on_keydown_js_of_ocaml on_key
              ; Test_selector.attr_of_opt test_selector
              ]
              @ attrs)

@@ -1,5 +1,4 @@
-Font-Awesome Icons
-==================
+# Font-Awesome Icons
 
 This is a library containing a set of font awesome icons for use in Bonsai apps. The iconset is fetched
 from jane/external/font-awesome-icons which itself is pulled from <https://github.com/FortAwesome/Font-Awesome>

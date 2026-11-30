@@ -1,5 +1,11 @@
 (** Types exposed to end-user consumers of [dune_rpc.mli]. *)
 
+module Pp : sig
+  include module type of Stdune.Pp
+
+  val sexp : 'a Conv.value -> 'a t Conv.value
+end
+
 module Loc : sig
   type t = Stdune.Lexbuf.Loc.t =
     { start : Lexing.position
@@ -80,6 +86,8 @@ module User_message : sig
       | Debug
       | Success
       | Ansi_styles of Ansi_color.Style.t list
+
+    val sexp : t Conv.value
   end
 
   type t = Stdune.User_message.t
@@ -91,7 +99,7 @@ module User_message : sig
 end
 
 module Diagnostic : sig
-  type severity =
+  type severity = Stdune.User_message.Severity.t =
     | Error
     | Warning
 
@@ -220,19 +228,28 @@ module Job : sig
   end
 end
 
-(** A compound user error defineds an alternative format for error messages that
+(** A compound user error defines an alternative format for error messages that
     retains more structure. This can be used to display the errors in richer
     form by RPC clients. *)
 module Compound_user_error : sig
-  type t = private
+  type t = Stdune.User_message.Compound.t =
     { main : User_message.t
     ; related : User_message.t list
+    ; severity : Diagnostic.severity
     }
 
   val sexp : t Conv.value
   val to_dyn : t -> Dyn.t
-  val annot : t list Stdune.User_message.Annots.Key.t
+
+  (** Make a [t] with severity as [Error]. *)
   val make : main:User_message.t -> related:User_message.t list -> t
+
+  val make_with_severity
+    :  main:User_message.t
+    -> related:User_message.t list
+    -> severity:Diagnostic.severity
+    -> t
+
   val parse_output : dir:Stdune.Path.t -> string -> t list
 end
 
@@ -246,12 +263,11 @@ module Build_outcome_with_diagnostics : sig
   val sexp : t Conv.value
 end
 
-(** Describe what files should be promoted. The second argument of [These] is a
-    function that is called on files that cannot be promoted. *)
+(** Describe what files should be promoted. *)
 module Files_to_promote : sig
   type t =
     | All
-    | These of Stdune.Path.Source.t list * (Stdune.Path.Source.t -> unit)
+    | These of Stdune.Path.Source.t list
 
   val sexp : t Conv.value
 end

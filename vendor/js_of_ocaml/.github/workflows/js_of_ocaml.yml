@@ -9,6 +9,10 @@ on:
     # Prime the caches every Monday
     - cron: 0 1 * * MON
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     env:
@@ -17,94 +21,48 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 4.14 and 5.5 are tested on all three OSes; build-only compiler
+        # coverage lives in the build workflow.
         os:
           - ubuntu-latest
-        os-name:
-          - Ubuntu
+          - macos-latest
+          - windows-latest
+        ocaml-compiler:
+          - "4.14"
+          - "5.5"
         ocaml-name:
           - ""
-        ocaml-compiler:
-          - "4.13"
-          - "5.0"
-          - "5.1"
-          - "5.2"
-          - "5.3"
-        skip-test:
-          - true
-        skip-doc:
-          - true
-        skip-effects:
-          - true
         include:
+          # Display names for the OSes
           - os: ubuntu-latest
             os-name: Ubuntu
-            ocaml-compiler: "4.14"
-            skip-effects: true
-            skip-test: false
-            skip-doc: true
+          - os: macos-latest
+            os-name: MacOS
+          - os: windows-latest
+            os-name: Windows
+          # Extra configurations, Ubuntu-only
           - os: ubuntu-latest
             os-name: Ubuntu
             ocaml-name: "4.14.2+32bit"
             ocaml-compiler: "ocaml-variants.4.14.2+options,ocaml-option-32bit"
-            skip-effects: true
-            skip-test: false
-            skip-doc: true
-          - os: macos-latest
-            os-name: Macos
-            ocaml-compiler: "4.14"
-            skip-effects: true
-            skip-test: false
-            skip-doc: true
-          - os: windows-latest
-            os-name: Windows
-            ocaml-compiler: "4.14"
-            skip-effects: true
-            skip-test: false
-            skip-doc: true
           - os: ubuntu-latest
             os-name: Ubuntu
-            ocaml-compiler: "5.4.0"
-            skip-effects: false
-            skip-test: false
-            skip-doc: false
+            ocaml-name: "5.6+trunk"
+            ocaml-compiler: "ocaml-variants.5.6.0+trunk"
+          # Note this OCaml compiler is bytecode only
           - os: ubuntu-latest
             os-name: Ubuntu
+            ocaml-name: ""
             ocaml-compiler: "5.1"
-            skip-effects: false
-            skip-test: false
-            skip-doc: true
-            # Note this OCaml compiler is bytecode only
-          - os: ubuntu-latest
-            os-name: Ubuntu
-            ocaml-name: "5.4.0+32bit"
-            ocaml-compiler: "ocaml-variants.5.4.0+options,ocaml-option-32bit"
-            skip-effects: true # disabled for the same reason than `skip-test`
-            skip-test: true # the `time_now.0.17` package is pulled and doesn't work in 32 bits :(
-            skip-doc: true
-          - os: macos-latest
-            os-name: MacOS
-            ocaml-compiler: "5.4.0"
-            skip-effects: true
-            skip-test: false
-            skip-doc: true
-          - os: windows-latest
-            os-name: Windows
-            ocaml-compiler: "5.4.0"
-            skip-effects: false
-            skip-test: false
-            skip-doc: true
           - os: ubuntu-latest
             os-name: Ubuntu
             ocaml-name: "OxCaml"
             ocaml-compiler: "ocaml-variants.5.2.0+ox"
-            skip-effects: false
-            skip-test: false
-            skip-doc: true
 
     runs-on: ${{ matrix.os }}
 
     name:
-       ${{ matrix.ocaml-name != '' && matrix.ocaml-name || matrix.ocaml-compiler}} / ${{ matrix.os-name }}${{ ! matrix.skip-test && ' / Tests' || ''}}${{ ! matrix.skip-effects && ' / Effects' || ''}}${{ ! matrix.skip-doc && ' / Docs' || ''}}
+       ${{ matrix.ocaml-name != '' && matrix.ocaml-name || matrix.ocaml-compiler}} / ${{ matrix.os-name }} / Tests${{ (startsWith(matrix.ocaml-compiler, '5.') || startsWith(matrix.ocaml-compiler, 'ocaml-variants.5.')) && ' / Effects' || ''}}${{ (matrix.os == 'ubuntu-latest' && matrix.ocaml-compiler == '5.5') && ' / Docs' || ''}}
 
 
     steps:
@@ -113,7 +71,7 @@ jobs:
         run: sudo apt-get update
 
       - name: Checkout tree
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
         # EJGA: Note that I tried to fix this upstream as depext is
         # getting much better, but no luck yet, c.f:
@@ -129,7 +87,7 @@ jobs:
           sudo aptitude -o Acquire::Retries=30 install gcc-multilib g++-multilib pkg-config libgmp-dev libgmp-dev:i386 libx11-dev libx11-dev:i386 libxft-dev libxft-dev:i386 -y
 
       - name: Set-up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: latest
 
@@ -148,6 +106,10 @@ jobs:
             ox: https://github.com/oxcaml/opam-repository.git#${{ env.OXCAML_OPAM_REPO_REF }}
         if: ${{ endsWith(matrix.ocaml-compiler, '+ox') }}
 
+      - name: Pin ppxlib
+        if: matrix.ocaml-name == '5.6+trunk'
+        run: opam pin add -n ppxlib https://github.com/hhugo/ppxlib.git#support-5.6
+
       # Work-around a race between reinstalling mingw-w64-shims
       # (because of conf-pkg-config optional dep) and installing other
       # packages that implicitly depend on mingw-w64-shims.
@@ -159,31 +121,8 @@ jobs:
         with:
           token: ${{ github.token }}
 
-      - run: opam install . --best-effort --solver builtin-mccs+glpk
-        if: ${{ matrix.skip-test }}
-
-      - name: Pin specific packages for OxCaml
-        # With OxCaml fixes
-        run: |
-          opam pin add opam-core -n 2.5.1+ox
-        if: ${{ endsWith(matrix.ocaml-compiler, '+ox') }}
-
-      # oxcaml-dune-patches pins dune <= 3.21, but the project requires
-      # dune >= 3.23. Re-pin the package with the dune version constraint
-      # stripped — opam re-checks dependency constraints on every install,
-      # so a one-shot --ignore-constraints-on flag isn't enough.
-      - name: Drop dune version constraint from oxcaml-dune-patches (OxCaml)
-        if: ${{ endsWith(matrix.ocaml-compiler, '+ox') }}
-        run: |
-          DIR=$(mktemp -d)
-          opam show --raw oxcaml-dune-patches \
-            | perl -0777 -pe 's/"dune"\s+\{build & \([^)]+\)\}/"dune" {build}/' \
-            > "$DIR/oxcaml-dune-patches.opam"
-          opam pin add oxcaml-dune-patches "$DIR" -k path -n -y
-
       - run: opam install . --deps-only --with-test
         # Install the test dependencies
-        if: ${{ !matrix.skip-test }}
 
       - name: Pin js_of_ocaml
         # OxCaml wants a precise version of Js_of_ocaml
@@ -191,40 +130,36 @@ jobs:
 
       - run: opam install .
         # Install the packages (without running the tests)
-        if: ${{ !matrix.skip-test }}
 
       - run: opam exec -- make all
-        if: ${{ !matrix.skip-test }}
 
       - run: opam exec -- make tests
-        if: ${{ !matrix.skip-test }}
 
       - name: Run Babel downleveling test
-        if: ${{ !matrix.skip-test && runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' }}
         run: |
           npm install
           opam exec -- make test-babel-downlevel
 
+      # Effect handlers require OCaml 5
       - run: opam exec -- dune build @all @runtest @runtest-js --profile with-effects
-        if: ${{ !matrix.skip-effects }}
+        if: ${{ startsWith(matrix.ocaml-compiler, '5.') || startsWith(matrix.ocaml-compiler, 'ocaml-variants.5.') }}
 
       - run: opam exec -- dune build @all @runtest @runtest-js --profile with-effects-double-translation
-        if: ${{ !matrix.skip-effects }}
+        if: ${{ startsWith(matrix.ocaml-compiler, '5.') || startsWith(matrix.ocaml-compiler, 'ocaml-variants.5.') }}
 
       - run: opam exec -- git diff --exit-code
-        if: ${{ !matrix.skip-test }}
 
-      - name: build doc
-        if: ${{ !matrix.skip-doc && github.event_name == 'push' && github.ref_name == 'master'}}
+      # Documentation is built and deployed by a dedicated workflow (doc.yml):
+      # odoc (manual + API) + the interactive examples, themed with the Ocsigen
+      # chrome and published to gh-pages (ocsigen.org/js_of_ocaml/). Here we only
+      # check that it compiles. The old `make doc` -> wikidoc -> html_of_wiki
+      # pipeline has been retired.
+      # Documentation is checked once, on the latest release (odoc is not
+      # installable against trunk)
+      - name: build doc (compile check)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.ocaml-compiler == '5.5' }}
         run: |
-          opam install odoc lwt_log yojson ocp-indent graphics higlo
+          opam install odoc yojson ocp-indent graphics higlo
           opam exec -- make doc
 
-      - name: synchronize doc
-        if: ${{ !matrix.skip-doc && github.event_name == 'push' && github.ref_name == 'master' }}
-        uses: JamesIves/github-pages-deploy-action@v4
-        with:
-          branch: wikidoc
-          folder: doc-dev
-          clean: true
-          target-folder: doc/dev/

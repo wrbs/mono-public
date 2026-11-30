@@ -131,7 +131,7 @@ val parse_next : t -> (Record.t, Parse_error.t) Result.t
     updating its internal state (ex. interned strings) *)
 val parse_next_with_buffer
   :  t
-  -> local_ (read, Iobuf.seek, Iobuf.global) Iobuf.t
+  -> (read, Iobuf.seek, Iobuf.global) Iobuf.t @ local
   -> (Record.t, Parse_error.t) Result.t
 
 val warnings : t -> Warnings.t

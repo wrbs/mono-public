@@ -20,6 +20,24 @@ module Hardcaml = struct
     ;;
   end
 
+  module Property = struct
+    module Directive = struct
+      type t =
+        | Assert
+        | Assume
+        | Cover
+      [@@deriving sexp_of]
+    end
+  end
+
+  module Property_manager = struct
+    module Group = struct
+      type t = string [@@deriving sexp_of]
+
+      let create name = name
+    end
+  end
+
   module Scope = struct
     type t = Dummy_scope [@@deriving sexp]
 
@@ -42,6 +60,34 @@ module Hardcaml = struct
       ;;
     end
   end
+end
+
+module Hardcaml_persuade = struct
+  type directive = Hardcaml.Property.Directive.t =
+    | Assert
+    | Assume
+    | Cover
+  [@@deriving sexp_of]
+
+  type property = string [@@deriving sexp_of]
+  type 'kind t = property [@@deriving sexp_of]
+
+  let p (signal : Hardcaml.Signal.t) =
+    let Dummy_signal = signal in
+    "p"
+  ;;
+
+  let g property = "g " ^ property
+
+  let add_to_scope ?group (_ : Hardcaml.Scope.t) name directive property =
+    Core.print_s
+      [%message
+        "Hardcaml_persuade.add_to_scope called"
+          (group : Hardcaml.Property_manager.Group.t option)
+          (name : string)
+          (directive : directive)
+          (property : property)]
+  ;;
 end
 
 (* By default we expect [Hardcaml] to be opened when using the naming ppx. *)
@@ -329,5 +375,45 @@ let%expect_test "naming with type annotation" =
     ("Hardcaml.Scope.name called" (scope Dummy_scope) (name_for_signal b))
     ("Test_type.__ppx_auto_name called" (prefix b)
      (thing_to_name ((test_signal Dummy_signal))))
+    |}]
+;;
+
+let%expect_test "adding persuade properties on raw signals" =
+  let scope = Hardcaml.Scope.Dummy_scope in
+  let foo = Hardcaml.Signal.Dummy_signal in
+  let%hw_persuade is_always_good = Assert, g (p foo) in
+  let%hw_persuade local_let_property =
+    let property = g (p foo) in
+    Assume, property
+  in
+  let add_with_directive prop_directive =
+    let%hw_persuade dynamic_directive = prop_directive, p foo in
+    ()
+  in
+  add_with_directive Cover;
+  let group_name = Hardcaml.Property_manager.Group.create "my-group" in
+  let%hw_persuade grouped_property =
+    let%hw bar = foo in
+    let property = p bar in
+    group_name, Assert, property
+  in
+  let%hw_persuade and_property_a = Assert, p foo
+  and and_property_b = group_name, Cover, g (p foo) in
+  [%expect
+    {|
+    ("Hardcaml_persuade.add_to_scope called" (group ()) (name is_always_good)
+     (directive Assert) (property "g p"))
+    ("Hardcaml_persuade.add_to_scope called" (group ()) (name local_let_property)
+     (directive Assume) (property "g p"))
+    ("Hardcaml_persuade.add_to_scope called" (group ()) (name dynamic_directive)
+     (directive Cover) (property p))
+    ("Hardcaml.Scope.name called" (scope Dummy_scope) (name_for_signal bar))
+    ("Signal.__ppx_auto_name called" (prefix bar) (thing_to_name Dummy_signal))
+    ("Hardcaml_persuade.add_to_scope called" (group (my-group))
+     (name grouped_property) (directive Assert) (property p))
+    ("Hardcaml_persuade.add_to_scope called" (group ()) (name and_property_a)
+     (directive Assert) (property p))
+    ("Hardcaml_persuade.add_to_scope called" (group (my-group))
+     (name and_property_b) (directive Cover) (property "g p"))
     |}]
 ;;

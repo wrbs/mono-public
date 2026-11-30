@@ -13,7 +13,7 @@ open! Base
     instead. *)
 
 (** Represents the capability to block for a {i bounded} amount of time. *)
-type t : value mod contended non_float portable
+type t : value non_float mod aliased contended portable
 
 (** [with_ ~yield ~sync ctx ~f] calls [f] with an implementation of synchronization such
     that [sync ctx t trigger] is its implementation of [sync], and [yield ctx t] is its

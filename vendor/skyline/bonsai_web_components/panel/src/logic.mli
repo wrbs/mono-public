@@ -46,7 +46,7 @@ val create
   -> equal:('a -> 'a -> bool)
   -> sexp_of:('a -> Sexp.t)
   -> config:'a Bonsai_web_panel_config.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'a t Bonsai.t
 
 module Child_sizes : sig
@@ -80,6 +80,11 @@ module Direction : sig
 
   val of_config_exn : 'a Bonsai_web_panel_config.config -> t
 end
+
+(** A stack with at most one visible child never collapses that child. Instead,
+    [Toggle_expanded] and [Expand] bubble up to the stack's own layout in its parent, so
+    the child is effectively as collapsible as the stack is. *)
+val expansion_bubbles_to_parent : 'a Bonsai_web_panel_config.t -> bool
 
 (** Checks if a divider should be shown at the end (right / bottom) for a specific child *)
 val child_has_divider

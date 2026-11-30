@@ -42,8 +42,8 @@ val none : _ t
 val%template some : 'a @ c p -> 'a t @ c p
 [@@zero_alloc] [@@mode p = (portable, nonportable), c = (contended, uncontended)]
 
-val is_none : local_ _ t -> bool [@@zero_alloc]
-val is_some : local_ _ t -> bool [@@zero_alloc]
+val is_none : _ t @ local -> bool [@@zero_alloc]
+val is_some : _ t @ local -> bool [@@zero_alloc]
 val value_exn : 'a t -> 'a [@@zero_alloc]
 val value : 'a t -> default:'a -> 'a [@@zero_alloc]
 val some_if : bool -> 'a -> 'a t [@@zero_alloc]
@@ -57,27 +57,27 @@ val of_option : 'a option -> 'a t [@@zero_alloc]
 
 module Optional_syntax : sig
   module Optional_syntax : sig
-    val is_none : local_ _ t -> bool [@@zero_alloc]
+    val is_none : _ t @ local -> bool [@@zero_alloc]
     val unsafe_value : 'a t -> 'a [@@zero_alloc]
   end
 end
 
 (** Same as their global equivalents. *)
 module Local : sig
-  val%template some : local_ 'a @ c p -> local_ 'a t @ c p
+  val%template some : 'a @ c local p -> 'a t @ c local p
   [@@zero_alloc] [@@mode p = (portable, nonportable), c = (contended, uncontended)]
 
-  val value : local_ 'a t -> default:local_ 'a -> local_ 'a [@@zero_alloc]
-  val value_exn : local_ 'a t -> local_ 'a [@@zero_alloc]
-  val some_if : bool -> local_ 'a -> local_ 'a t [@@zero_alloc]
-  val unsafe_value : local_ 'a t -> local_ 'a [@@zero_alloc]
-  val to_option : local_ 'a t -> local_ 'a option [@@zero_alloc]
-  val of_option : local_ 'a option -> local_ 'a t [@@zero_alloc]
+  val value : 'a t @ local -> default:'a @ local -> 'a @ local [@@zero_alloc]
+  val value_exn : 'a t @ local -> 'a @ local [@@zero_alloc]
+  val some_if : bool -> 'a @ local -> 'a t @ local [@@zero_alloc]
+  val unsafe_value : 'a t @ local -> 'a @ local [@@zero_alloc]
+  val to_option : 'a t @ local -> 'a option @ local [@@zero_alloc]
+  val of_option : 'a option @ local -> 'a t @ local [@@zero_alloc]
 
   module Optional_syntax : sig
     module Optional_syntax : sig
-      val is_none : local_ _ t -> bool [@@zero_alloc]
-      val unsafe_value : local_ 'a t -> local_ 'a [@@zero_alloc]
+      val is_none : _ t @ local -> bool [@@zero_alloc]
+      val unsafe_value : 'a t @ local -> 'a @ local [@@zero_alloc]
     end
   end
 end

@@ -1,0 +1,29 @@
+opam-version: "2.0"
+maintainer: "Jane Street developers"
+authors: ["Jane Street Group, LLC"]
+homepage: "https://github.com/janestreet/directed_acyclic_graph"
+bug-reports: "https://github.com/janestreet/directed_acyclic_graph/issues"
+dev-repo: "git+https://github.com/janestreet/directed_acyclic_graph.git"
+doc: "https://ocaml.janestreet.com/ocaml-core/latest/doc/directed_acyclic_graph/index.html"
+license: "MIT"
+x-maintenance-intent: ["(latest)"]
+build: [
+  ["dune" "build" "-p" name "-j" jobs]
+]
+depends: [
+  "ocaml" {>= "5.1.0"}
+  "async_kernel"
+  "core"
+  "ppx_jane"
+  "dune"         {>= "3.17.0"}
+]
+available: arch != "x86_32"
+conflicts: [
+  "oxcaml-compiler" {< "5.2.0minus39"}
+]
+synopsis: "A library for directed acyclic graphs"
+description: "
+Directed_acyclic_graph represents well-formed directed acyclic graphs. It supports
+construction with cycle detection, topological traversal, ancestor and descendant queries,
+pruning, mapping, and clustering adjacent nodes.
+"

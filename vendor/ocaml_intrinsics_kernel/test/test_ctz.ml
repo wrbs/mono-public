@@ -95,7 +95,7 @@ module%test [@tags "64-bits-only"] Arch64 = struct
   ;;
 end
 
-module%test [@tags "32-bits-only", "js-only"] Arch32 = struct
+module%test [@tags "32-bits-only", "wasm-only"] Arch31 = struct
   let%expect_test "ctz int" =
     let open Int in
     let f =
@@ -107,6 +107,55 @@ module%test [@tags "32-bits-only", "js-only"] Arch32 = struct
       ctz 0x3fff_ffff = 0
       ctz -0x4000_0000 = 30
       ctz 0x0 = 31
+      ctz 0x1 = 0
+      ctz 0x7 = 0
+      ctz 0x2 = 1
+      ctz 0x4 = 2
+      ctz 0xc = 2
+      ctz 0x12 = 1
+      ctz -0x1 = 0
+      |}]
+  ;;
+
+  let%expect_test "ctz nativeint" =
+    let open Nativeint in
+    let numbers = List.map numbers ~f:of_int in
+    let f =
+      test
+        (module Nativeint.Hex)
+        (module Nativeint)
+        ~op:I.Nativeint.count_trailing_zeros
+        ~name:"ctz"
+    in
+    List.iter ~f (max_value :: min_value :: numbers);
+    [%expect
+      {|
+      ctz 0x7fff_ffff = 0
+      ctz -0x8000_0000 = 31
+      ctz 0x0 = 32
+      ctz 0x1 = 0
+      ctz 0x7 = 0
+      ctz 0x2 = 1
+      ctz 0x4 = 2
+      ctz 0xc = 2
+      ctz 0x12 = 1
+      ctz -0x1 = 0
+      |}]
+  ;;
+end
+
+module%test [@tags "js-only", "no-wasm"] Arch32 = struct
+  let%expect_test "ctz int" =
+    let open Int in
+    let f =
+      test (module Int.Hex) (module Int) ~op:I.Int.count_trailing_zeros ~name:"ctz"
+    in
+    List.iter ~f (max_value :: min_value :: numbers);
+    [%expect
+      {|
+      ctz 0x7fff_ffff = 0
+      ctz -0x8000_0000 = 31
+      ctz 0x0 = 32
       ctz 0x1 = 0
       ctz 0x7 = 0
       ctz 0x2 = 1

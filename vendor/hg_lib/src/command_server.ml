@@ -88,9 +88,17 @@ end = struct
       Writer.write child_stdin "runcommand\n";
       Writer.write_bytes child_stdin buf;
       Writer.write child_stdin command;
-      Writer.flushed child_stdin)
+      (* Not [Writer.flushed], which never becomes determined when a write fails, as it
+         does, silently, when the server has exited: [Process.create] gives its stdin
+         [raise_when_consumer_leaves:false]. *)
+      Writer.flushed_or_failed_with_result child_stdin)
     >>| function
-    | Ok _ as ok -> ok
+    | Ok (Flushed (_ : Time_ns.t)) -> Ok ()
+    | Ok ((Error | Consumer_left | Force_closed) as result) ->
+      Or_error.error
+        "unable to write command; process is probably dead!"
+        (args, result)
+        [%sexp_of: string list * Writer.Flush_result.t]
     | Error exn ->
       Or_error.error
         "unable to write command; process is probably dead!"
@@ -208,7 +216,7 @@ module Ssh = struct
     }
 end
 
-let create ?env ?(hg_binary = "hg") ?config ~accepted_encodings ssh =
+let create ?env ?(hg_binary = "hg") ?config ?working_dir ~accepted_encodings ssh =
   let config =
     Option.value_map config ~default:[] ~f:(fun config ->
       List.concat_map config ~f:(fun (key, data) -> [ "--config"; key ^ "=" ^ data ]))
@@ -226,12 +234,13 @@ let create ?env ?(hg_binary = "hg") ?config ~accepted_encodings ssh =
   in
   let env = Hg_private.Command_helpers.prepend_to_env [ "HGPLAIN", "1" ] env in
   let args = extra_args @ [ "serve"; "--cmdserver"; "pipe" ] @ config in
-  (match ssh with
-   | None ->
+  (match ssh, working_dir with
+   | Some _, _ -> return (Ok None)
+   | None, Some working_dir -> return (Ok (Some working_dir))
+   | None, None ->
      (* When running a local server, start it in the user's home directory. This makes it
         consistent with running a remote server. *)
-     Monitor.try_with_or_error ~here:[%here] Sys.home_directory >>|? Option.return
-   | Some _ -> return (Ok None))
+     Monitor.try_with_or_error ~here:[%here] Sys.home_directory >>|? Option.return)
   >>=? fun working_dir ->
   Process.create ~env ?working_dir ~prog ~args ()
   >>=? fun process ->
@@ -264,7 +273,13 @@ let run_command t ~cwd args =
     Channel_IO.run_command process ("--cwd" :: cwd :: args))
 ;;
 
+let pid t = Throttle.enqueue t (fun process -> return (Process.pid process))
+
 let destroy t =
   Throttle.enqueue t (fun process ->
     Deferred.ignore_m (Process.collect_output_and_wait process))
 ;;
+
+module For_tests = struct
+  let process t = Throttle.enqueue t (fun process -> return process)
+end

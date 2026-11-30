@@ -7,7 +7,7 @@ open Base
 
     This is essentially a ['a Core.Atomic.t array], except it avoids the extra indirection
     of an atomic ref at each index. *)
-type (!'a : value_or_null) t : value mod contended portable
+type (!'a : value_or_null) t : value mod contended portable unyielding
 
 [%%rederive:
   type nonrec (!'a : value_or_null mod contended) t = 'a t

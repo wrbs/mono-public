@@ -4,7 +4,7 @@ let log_section = "stack-or-heap-enclosing"
 let { Logger.log = _ } = Logger.for_section log_section
 
 type stack_or_heap =
-  | Alloc_mode of Mode.Alloc.r
+  | Alloc_mode of Typedtree.alloc_mode_r
   | No_alloc of { reason : string }
   | Unexpected_no_alloc
 
@@ -101,7 +101,7 @@ let from_nodes ~lsp_compat ~pos ~path =
               ret ?loc Unexpected_no_alloc)))
       | Texp_record { representation; alloc_mode = maybe_alloc_mode; _ } -> (
         match (maybe_alloc_mode, representation) with
-        | _, (Record_inlined _ | Record_dummy _) -> None
+        | _, Record_inlined _ -> None
         | Some alloc_mode, _ -> ret_alloc alloc_mode
         | None, Record_unboxed -> ret_no_alloc "unboxed record"
         | ( None,
@@ -109,14 +109,16 @@ let from_nodes ~lsp_compat ~pos ~path =
             | Record_float
             | Record_ufloat
             | Record_mixed _
-            | Record_variable ) ) -> ret Unexpected_no_alloc)
+            | Record_undetermined
+            | Record_variable _
+            | Record_dummy _ ) ) -> ret Unexpected_no_alloc)
       | Texp_field { boxing; _ } -> (
         match boxing with
         | Boxing (alloc_mode, _) -> ret_alloc alloc_mode
         | Non_boxing _ -> None)
       | Texp_variant (_, maybe_exp_and_alloc_mode) ->
         maybe_exp_and_alloc_mode
-        |> Option.map ~f:(fun (_, (alloc_mode : Typedtree.alloc_mode)) ->
+        |> Option.map ~f:(fun (_, (alloc_mode : Typedtree.alloc_mode_r)) ->
             alloc_mode)
         |> ret_maybe_alloc "variant without argument"
       | _ -> None)

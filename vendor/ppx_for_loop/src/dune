@@ -2,7 +2,7 @@
  (name ppx_for_loop)
  (public_name ppx_for_loop)
  (kind ppx_rewriter)
- (libraries base ppxlib ppxlib_jane)
+ (libraries ppx_helpers ppxlib)
  (preprocess
   (pps ppxlib.metaquot))
  (ppx_runtime_libraries unboxed.int32_u unboxed.int64_u unboxed.nativeint_u))

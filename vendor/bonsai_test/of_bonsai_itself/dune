@@ -8,3 +8,8 @@
    bonsai_concrete.ui_incr bonsai_concrete.ui_time_source)
  (preprocess
   (pps ppx_jane ppx_pattern_bind bonsai.ppx_bonsai ppx_quick_test)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

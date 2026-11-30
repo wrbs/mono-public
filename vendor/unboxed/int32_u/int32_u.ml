@@ -1,7 +1,7 @@
 module I = Base.Int32
-module Boxed = Core.Int32
+module Boxed = Base.Int32
 
-type t = int32#
+type t = int32_u
 
 let[@inline] globalize (local_ (t : t)) = t
 
@@ -50,14 +50,15 @@ module Shared_derived = struct
 
   let[@inline always] bin_write_t buf ~pos t =
     (Bin_prot_unboxed_numbers.Int32_u.bin_write_t [@mode m] [@inlined]) buf ~pos t
-  ;;]
+  ;;
+
+  let bin_writer_t = (Bin_prot_unboxed_numbers.Int32_u.bin_writer_t [@mode m])]
 
   let[@inline always] bin_read_t buf ~pos_ref =
     (Bin_prot_unboxed_numbers.Int32_u.bin_read_t [@inlined]) buf ~pos_ref
   ;;
 
   let __bin_read_t__ = Bin_prot_unboxed_numbers.Int32_u.__bin_read_t__
-  let bin_writer_t = Bin_prot_unboxed_numbers.Int32_u.bin_writer_t
   let bin_reader_t = Bin_prot_unboxed_numbers.Int32_u.bin_reader_t
   let bin_t = Bin_prot_unboxed_numbers.Int32_u.bin_t
   let[@inline] hash_fold_t state t = (I.hash_fold_t [@inlined hint]) state (to_int32 t)
@@ -179,8 +180,8 @@ let[@inline] to_nativeint_exn t = (I.to_nativeint_exn [@inlined hint]) (to_int32
 let[@inline] of_float_unchecked f = of_int32 ((I.of_float_unchecked [@inlined hint]) f)
 
 module O = struct
-  external box : int32# -> (int32[@local_opt]) @@ portable = "%box_int32"
-  external unbox : (int32[@local_opt]) -> int32# @@ portable = "%unbox_int32"
+  external box : int32_u -> (int32[@local_opt]) @@ portable = "%box_int32"
+  external unbox : (int32[@local_opt]) -> int32_u @@ portable = "%unbox_int32"
 
   let[@inline] ( + ) t1 t2 =
     of_int32 ((I.O.( + ) [@inlined hint]) (to_int32 t1) (to_int32 t2))
@@ -287,78 +288,6 @@ include struct
   ;;
 
   let quickcheck_shrinker = Shrinker.atomic
-end
-
-module Array_index = struct
-  external get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    @@ portable
-    = "%array_safe_get_indexed_by_int32#"
-  [@@layout_poly]
-
-  external set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    @@ portable
-    = "%array_safe_set_indexed_by_int32#"
-  [@@layout_poly]
-
-  external unsafe_get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    @@ portable
-    = "%array_unsafe_get_indexed_by_int32#"
-  [@@layout_poly]
-
-  external unsafe_set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    @@ portable
-    = "%array_unsafe_set_indexed_by_int32#"
-  [@@layout_poly]
-end
-
-module Array = struct
-  type ('a : bits32) t = 'a array
-
-  external length : ('a t[@local_opt]) -> int @@ portable = "%array_length"
-  external get : ('a t[@local_opt]) -> int -> 'a @@ portable = "%array_safe_get"
-  external set : ('a t[@local_opt]) -> int -> 'a -> unit @@ portable = "%array_safe_set"
-  external unsafe_get : ('a t[@local_opt]) -> int -> 'a @@ portable = "%array_unsafe_get"
-
-  external unsafe_set
-    :  ('a t[@local_opt])
-    -> int
-    -> 'a
-    -> unit
-    @@ portable
-    = "%array_unsafe_set"
-
-  external create_uninitialized
-    :  len:int
-    -> int32# t
-    @@ portable
-    = "caml_make_unboxed_int32_vect_bytecode" "caml_make_unboxed_int32_vect"
-
-  external unsafe_blit
-    :  src:('a t[@local_opt])
-    -> src_pos:int
-    -> dst:('a t[@local_opt])
-    -> dst_pos:int
-    -> len:int
-    -> unit
-    @@ portable
-    = "caml_array_blit" "caml_unboxed_int32_vect_blit"
-
-  let sexp_of_t sexp_of__a ar =
-    let open Base in
-    let lst_ref = ref [] in
-    for i = length ar - 1 downto 0 do
-      lst_ref := sexp_of__a (get ar i) :: !lst_ref
-    done;
-    Sexp.List !lst_ref
-  ;;
 end
 
 module Stable = struct

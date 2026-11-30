@@ -85,6 +85,11 @@ module Option = struct
 
   let[@zero_alloc opt] bin_write_t__local buf ~pos t = bin_write_t buf ~pos t
   let bin_writer_t = { Bin_prot.Type_class.size = bin_size_t; write = bin_write_t }
+
+  let bin_writer_t__local : t Bin_prot.Type_class.writer__local =
+    { size = bin_size_t__local; write = bin_write_t__local }
+  ;;
+
   let bin_reader_t = { Bin_prot.Type_class.read = bin_read_t; vtag_read = __bin_read_t__ }
   let bin_shape_t = Bin_format.bin_shape_t
 

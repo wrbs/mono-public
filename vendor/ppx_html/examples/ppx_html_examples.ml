@@ -2,7 +2,7 @@ open! Bonsai_web
 
 (* $MDX part-begin=simple-syntax-preamble *)
 module Custom_typography = struct
-  let text children = {%html|<span style="color: #a1a1a1"> *{children} </span>|}
+  let text children = {%html|<span css="color: #a1a1a1"> *{children} </span>|}
 end
 (* $MDX part-end *)
 
@@ -10,10 +10,12 @@ let () =
   ignore
     ((* $MDX part-begin=simple-syntax-manual *)
      {%html|
-       <div>
-         <%{Custom_typography.text}
-           ><strong>#{"Capybara"}</strong>#{" UI "}</>
-       </div>
+      <div>
+        <%{Custom_typography.text}>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+      </div>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)
@@ -23,10 +25,12 @@ let () =
   ignore
     ((* $MDX part-begin=simple-syntax-sugar *)
      {%html|
-       <div>
-         <Custom_typography.text
-           ><strong>#{"Capybara"}</strong>#{" UI "}</>
-       </div>
+      <div>
+        <Custom_typography.text>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+      </div>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)
@@ -65,7 +69,7 @@ module Button = struct
         *{attrs}
         %{Variant.to_attr variant}
         %{size}
-        %{Vdom.Attr.on_click (fun _ -> on_click)}
+        %{Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)}
       >
         *{children}
       </button>
@@ -85,18 +89,24 @@ let () =
   ignore
     ((* $MDX part-begin=many-syntaxes-sugar *)
      {%html|
-       <div>
-         <Custom_typography.text
-           ><strong>#{"Capybara"}</strong>#{" UI "}</><!-- Function with children and attributes. Named args use ~, optional args use ?. --><Button.view
-           ~on_click
-           ~variant:%{Variant.Filled}
-           ~size:%{`Xs}
-           %{tomato : Vdom.Attr.t}
-           disabled
-           >#{" Hello! "}</><!-- Self-closing function with optional arg punning --><Loading_indicator.spinner
-           ?icon
-         />
-       </div>
+      <div>
+        <Custom_typography.text>
+          <strong>#{"Capybara"}</strong>
+          #{" UI "}
+        </>
+        <!-- Function with children and attributes. Named args use ~, optional args use ?. -->
+        <Button.view
+          ~on_click
+          ~variant:%{Variant.Filled}
+          ~size:%{`Xs}
+          %{tomato : Vdom.Attr.t}
+          disabled
+        >
+          #{" Hello! "}
+        </>
+        <!-- Self-closing function with optional arg punning -->
+        <Loading_indicator.spinner ?icon />
+      </div>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)
@@ -124,14 +134,14 @@ let () =
 module Components = struct
   let button ?(attrs : Vdom.Attr.t list = []) (children : Vdom.Node.t list) =
     {%html|
-      <button style="background-color: tomato" *{attrs}>
+      <button css="background-color: tomato" *{attrs}>
         *{children}
       </button>
     |}
   ;;
 
   let image ?(attrs : Vdom.Attr.t list = []) () =
-    {%html|<img style="width: 50%" *{attrs} />|}
+    {%html|<img css="width: 50%" *{attrs} />|}
   ;;
 end
 (* $MDX part-end *)
@@ -142,10 +152,12 @@ let () =
   ignore
     ((* $MDX part-begin=how-to-write-apis-usage *)
      {%html|
-       <div>
-         <Components.button on_click=%{fun _ -> order_tomato}
-           >#{" Order Tomato "}</><Components.image src="./images/order-confirmation.png" />
-       </div>
+      <div>
+        <Components.button on_click_js_of_ocaml=%{fun _ -> order_tomato}>
+          #{" Order Tomato "}
+        </>
+        <Components.image src="./images/order-confirmation.png" />
+      </div>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)
@@ -167,7 +179,7 @@ module Foo = struct
     let button ?(icon : Icon.t option) ?(attrs = []) children =
       let icon = icon |> Option.map Icon.view in
       {%html|
-        <button style="background-color: tomato" *{attrs}>
+        <button css="background-color: tomato" *{attrs}>
           ?{icon} *{children}
         </button>
       |}
@@ -179,8 +191,12 @@ module Foo = struct
     ignore
       ((* $MDX part-begin=how-to-write-apis-usage-2 *)
        {%html|
-         <Components.button ~icon:%{Heart} on_click=%{fun _ -> order_tomato}
-           >#{" Order Tomato "}</>
+        <Components.button
+          ~icon:%{Heart}
+          on_click_js_of_ocaml=%{fun _ -> order_tomato}
+        >
+          #{" Order Tomato "}
+        </>
        |}
        (* $MDX part-end *)
        : Vdom.Node.t)
@@ -191,7 +207,7 @@ module Foo = struct
       ((* $MDX part-begin=how-to-write-apis-usage-2-expanded *)
        Components.button
          ~icon:Heart
-         ~attrs:[ Vdom.Attr.on_click (fun _ -> order_tomato) ]
+         ~attrs:[ Vdom.Attr.on_click_js_of_ocaml (fun _ -> order_tomato) ]
          [ Vdom.Node.text "Order Tomato" ]
        (* $MDX part-end *)
        : Vdom.Node.t)
@@ -215,9 +231,9 @@ module Foo = struct
     ignore
       ((* $MDX part-begin=how-to-write-apis-usage-3 *)
        {%html|
-         <Container.view ~header:(<h1>Capybara!</h1>) ~footer:(<p>Capyright 2026</p>)>
-           <p>Capybaras are the world's largest living rodent.</p>
-         </>
+        <Container.view ~header:(<h1>Capybara!</h1>) ~footer:(<p>Capyright 2026</p>)>
+          <p>Capybaras are the world's largest living rodent.</p>
+        </>
        |}
        (* $MDX part-end *)
        : Vdom.Node.t)
@@ -242,11 +258,20 @@ let () =
   ignore
     ((* $MDX part-begin=quick-ref-children *)
      {%html|
-       <>
-         <div>%{child : Vdom.Node.t}<!-- single --></div>
-         <div>*{children : Vdom.Node.t list}<!-- many --></div>
-         <div>?{maybe_child : Vdom.Node.t option}<!-- optional --></div>
-       </>
+      <>
+        <div>
+          %{child : Vdom.Node.t}
+          <!-- single -->
+        </div>
+        <div>
+          *{children : Vdom.Node.t list}
+          <!-- many -->
+        </div>
+        <div>
+          ?{maybe_child : Vdom.Node.t option}
+          <!-- optional -->
+        </div>
+      </>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)
@@ -259,11 +284,11 @@ let () =
   ignore
     ((* $MDX part-begin=quick-ref-attrs *)
      {%html|
-       <>
-         <div %{attr : Vdom.Attr.t}><!-- single --></div>
-         <div *{attrs : Vdom.Attr.t list}><!-- many --></div>
-         <div ?{maybe_attr : Vdom.Attr.t option}><!-- optional --></div>
-       </>
+      <>
+        <div %{attr : Vdom.Attr.t}><!-- single --></div>
+        <div *{attrs : Vdom.Attr.t list}><!-- many --></div>
+        <div ?{maybe_attr : Vdom.Attr.t option}><!-- optional --></div>
+      </>
      |}
      (* $MDX part-end *)
      : Vdom.Node.t)

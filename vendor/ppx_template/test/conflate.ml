@@ -22,6 +22,8 @@ module type Y = sig
   val f : unit -> unit
 end
 
+[@@@ocaml.warning "-redundant-modality"]
+
 module P__portable (Y : sig
   @@ portable
     include Y
@@ -37,6 +39,9 @@ module P (Y : sig
 struct
   let g @ nonportable = Y.f
 end
+
+[@@@ocaml.warning "+redundant-modality"]
+[@@@ocaml.warning "-redundant-modality"]
 
 module S__stateless (Y : sig
   @@ stateless
@@ -62,6 +67,7 @@ struct
   let g @ stateful = Y.f
 end
 
+[@@@ocaml.warning "+redundant-modality"]
 [@@@end]
 
 module _ = struct
@@ -75,6 +81,8 @@ module _ = struct
 
     type t : k]]
 
+  [@@@ocaml.warning "-redundant-modality"]
+
   type u = { field : unit -> unit @@ nonportable }
   type t__'value_mod_nonportable' : value mod nonportable
   type t__'bits64_mod_nonportable' : bits64 mod nonportable
@@ -82,6 +90,7 @@ module _ = struct
   type t__'value_mod_portable' : value mod portable
   type t__'bits64_mod_portable' : bits64 mod portable
 
+  [@@@ocaml.warning "+redundant-modality"]
   [@@@end]
 end
 

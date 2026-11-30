@@ -554,6 +554,18 @@ let%expect_test "simple [to_string__stack] test" =
   [%expect {| (atom-at-0 (atom-at-1-a atom-at-1-b)) |}]
 ;;
 
+let%expect_test "simple [to_buffer_gen__stack] test" =
+  let sexp : Sexp.t = List [ Atom "hello"; Atom "world with spaces" ] in
+  let buf = Buffer.create 32 in
+  (Sexp.to_buffer_gen [@alloc stack])
+    ~buf
+    ~add_char:Buffer.add_char
+    ~add_string:(fun buf string -> Buffer.add_string buf (String.globalize string))
+    sexp;
+  print_endline (Buffer.contents buf);
+  [%expect {| (hello"world with spaces") |}]
+;;
+
 let%expect_test "round-trip [__stack] versions of [to_string]" =
   Base_quickcheck.Test.run_exn
     (module struct
@@ -691,122 +703,138 @@ module%test Illegal_chars = struct
   ;;
 end
 
-module%test Unboxed_primitives = struct
-  [%%template
-  include struct
-    [@@@kind.default k = (bits8, bits32, bits64, word, void, float64)]
+[%%test
+  module Unboxed_primitives = struct
+    open Basement.Primitives
 
-    module type S = sig
-      type t [@@deriving equal ~localize, quickcheck, sexp]
-      type unboxed : k [@@deriving sexp]
+    [%%template
+    include struct
+      [@@@kind.default k = (bits8, bits32, bits64, word, void, float64)]
 
-      val box : unboxed -> t
-      val unbox : t -> unboxed
+      module type S = sig
+        type t [@@deriving equal ~localize, quickcheck, sexp]
+        type unboxed : k [@@deriving sexp]
+
+        val box : unboxed -> t
+        val unbox : t -> unboxed
+      end
+
+      let test ((module M) : ((module S)[@kind k])) =
+        Base_quickcheck.Test.run_exn (module M) ~f:(fun t ->
+          let unboxed = M.unbox t in
+          require_equal (module Sexp) [%sexp (t : M.t)] [%sexp (unboxed : M.unboxed)];
+          let sexp = [%sexp (t : M.t)] in
+          require_equal
+            (module M)
+            ([%of_sexp: M.t] sexp)
+            ([%of_sexp: M.unboxed] sexp |> M.box))
+      ;;
     end
 
-    let test (module M : S[@kind k]) =
-      Base_quickcheck.Test.run_exn (module M) ~f:(fun t ->
-        let unboxed = M.unbox t in
-        require_equal (module Sexp) [%sexp (t : M.t)] [%sexp (unboxed : M.unboxed)];
-        let sexp = [%sexp (t : M.t)] in
-        require_equal
-          (module M)
-          ([%of_sexp: M.t] sexp)
-          ([%of_sexp: M.unboxed] sexp |> M.box))
-    ;;
-  end
+    open Base_quickcheck.Export
 
-  open Base_quickcheck.Export
+    [%%expect_test
+      let "bool#" =
+        (test [@kind bits8])
+          (module struct
+            include Bool
 
-  let%expect_test "bool#" =
-    (test [@kind bits8])
-      (module struct
-        include Bool
+            type t = bool [@@deriving quickcheck]
+            type unboxed = bool# [@@deriving sexp]
 
-        type t = bool [@@deriving quickcheck]
-        type unboxed = bool# [@@deriving sexp]
+            let box = box_bool
+            let unbox = unbox_bool
+          end)
+      ;;]
 
-        let box = Basement.Primitives.box_bool
-        let unbox = Basement.Primitives.unbox_bool
-      end)
-  ;;
+    [%%expect_test
+      let "char#" =
+        (test [@kind bits8])
+          (module struct
+            include Char
 
-  let%expect_test "char#" =
-    (test [@kind bits8])
-      (module struct
-        include Char
+            type t = char [@@deriving quickcheck]
+            type unboxed = char# [@@deriving sexp]
 
-        type t = char [@@deriving quickcheck]
-        type unboxed = char# [@@deriving sexp]
+            let box = box_char
+            let unbox = unbox_char
+          end)
+      ;;]
 
-        let box = Basement.Primitives.box_char
-        let unbox = Basement.Primitives.unbox_char
-      end)
-  ;;
+    [%%expect_test
+      let "int32#" =
+        (test [@kind bits32])
+          (module struct
+            include Int32
 
-  let%expect_test "int32#" =
-    (test [@kind bits32])
-      (module struct
-        include Int32
+            type t = int32 [@@deriving quickcheck]
+            type unboxed = Int32_u.t
 
-        type t = int32 [@@deriving quickcheck]
-        type unboxed = int32# [@@deriving sexp]
+            let sexp_of_unboxed = Sexp_conv.sexp_of_int32_u
+            let unboxed_of_sexp = Sexp_conv.int32_u_of_sexp
+            let box = Int32_u.box
+            let unbox = Int32_u.unbox
+          end)
+      ;;]
 
-        let box = Basement.Primitives.box_int32
-        let unbox = Basement.Primitives.unbox_int32
-      end)
-  ;;
+    [%%expect_test
+      let "int64#" =
+        (test [@kind bits64])
+          (module struct
+            include Int64
 
-  let%expect_test "int64#" =
-    (test [@kind bits64])
-      (module struct
-        include Int64
+            type t = int64 [@@deriving quickcheck]
+            type unboxed = Int64_u.t
 
-        type t = int64 [@@deriving quickcheck]
-        type unboxed = int64# [@@deriving sexp]
+            let sexp_of_unboxed = Sexp_conv.sexp_of_int64_u
+            let unboxed_of_sexp = Sexp_conv.int64_u_of_sexp
+            let box = Int64_u.box
+            let unbox = Int64_u.unbox
+          end)
+      ;;]
 
-        let box = Basement.Primitives.box_int64
-        let unbox = Basement.Primitives.unbox_int64
-      end)
-  ;;
+    [%%expect_test
+      let "nativeint#" =
+        (test [@kind word])
+          (module struct
+            include Nativeint
 
-  let%expect_test "nativeint#" =
-    (test [@kind word])
-      (module struct
-        include Nativeint
+            type t = nativeint [@@deriving quickcheck]
+            type unboxed = Nativeint_u.t
 
-        type t = nativeint [@@deriving quickcheck]
-        type unboxed = nativeint# [@@deriving sexp]
+            let sexp_of_unboxed = Sexp_conv.sexp_of_nativeint_u
+            let unboxed_of_sexp = Sexp_conv.nativeint_u_of_sexp
+            let box = Nativeint_u.box
+            let unbox = Nativeint_u.unbox
+          end)
+      ;;]
 
-        let box = Basement.Primitives.box_nativeint
-        let unbox = Basement.Primitives.unbox_nativeint
-      end)
-  ;;
+    [%%expect_test
+      let "unit#" =
+        (test [@kind void])
+          (module struct
+            include Unit
 
-  let%expect_test "unit#" =
-    (test [@kind void])
-      (module struct
-        include Unit
+            type t = unit [@@deriving quickcheck]
+            type unboxed = unit# [@@deriving sexp]
 
-        type t = unit [@@deriving quickcheck]
-        type unboxed = unit# [@@deriving sexp]
+            let box #() = ()
+            let unbox () = #()
+          end)
+      ;;]
 
-        let box #() = ()
-        let unbox () = #()
-      end)
-  ;;
+    [%%expect_test
+      let "float#" =
+        (test [@kind float64])
+          (module struct
+            include Float
 
-  let%expect_test "float#" =
-    (test [@kind float64])
-      (module struct
-        include Float
+            type t = float [@@deriving quickcheck]
+            type unboxed = float# [@@deriving sexp]
 
-        type t = float [@@deriving quickcheck]
-        type unboxed = float# [@@deriving sexp]
-
-        let box = Basement.Primitives.box_float
-        let unbox = Basement.Primitives.unbox_float
-        let equal t1 t2 = (Float.is_nan t1 && Float.is_nan t2) || Float.equal t1 t2
-      end)
-  ;;]
-end
+            let box = box_float
+            let unbox = unbox_float
+            let equal t1 t2 = (Float.is_nan t1 && Float.is_nan t2) || Float.equal t1 t2
+          end)
+      ;;]]
+  end]

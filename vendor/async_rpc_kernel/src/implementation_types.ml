@@ -37,6 +37,7 @@ module rec Direct_stream_writer : sig
     ; closed : unit Ivar.t
     ; query_id : Query_id.t
     ; rpc : Description.t
+    ; callsite_label_that_created_this_for_use_in_error_messages : string
     ; stream_writer : 'a Cached_streaming_response_writer.t
     ; groups : 'a group_entry Bag.t
     ; mutable instance_stopped : bool

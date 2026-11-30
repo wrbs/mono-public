@@ -3,7 +3,7 @@
  (name ppx_string_conv)
  (kind ppx_rewriter)
  (ppx_runtime_libraries ppx_string_conv.runtime)
- (libraries base capitalization capitalization.ppx_configuration
-   compiler-libs.common ppxlib ppxlib_jane)
+ (libraries capitalization capitalization.ppx_configuration
+   compiler-libs.common ppx_helpers ppxlib ppxlib_jane)
  (preprocess
-  (pps ppx_string ppx_let ppxlib.metaquot)))
+  (pps ppx_let ppxlib.metaquot)))

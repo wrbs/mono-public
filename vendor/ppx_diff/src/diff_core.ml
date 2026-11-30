@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 let rec create core ~context =
   let { Context.builder; sig_or_struct; _ } = context in

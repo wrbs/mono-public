@@ -1,6 +1,5 @@
 Exercises end to end locking and building a simple project.
 
-  $ . ./helpers.sh
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -72,7 +71,7 @@ Make a project that uses the library:
 
 Lock, build, and run the executable in the project:
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - foo.0.0.1
   $ dune exec bar

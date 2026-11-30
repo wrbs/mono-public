@@ -4,7 +4,7 @@ open! Core
 
 type 'a t =
   { map : Curl.t -> Bigstring.t -> 'a
-  ; map_ephemeral : Curl.t -> local_ Bigstring.t -> 'a
+  ; map_ephemeral : Curl.t -> Bigstring.t @ local -> 'a
   }
 
 val bigstring_body : Bigstring.t t

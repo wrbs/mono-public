@@ -4,7 +4,7 @@ type t =
   { namespace : string option [@sexp.option]
   ; name : string
   }
-[@@deriving sexp_of, compare]
+[@@deriving sexp_of, compare ~localize]
 
 let create ~namespace ~name =
   { namespace = (if String.is_empty namespace then None else Some namespace); name }
@@ -21,5 +21,5 @@ let of_qualified_name_exn { Qualified_name.prefix; name } ~prefixes =
 ;;
 
 include Comparable.Make_plain (struct
-    type nonrec t = t [@@deriving sexp_of, compare]
+    type nonrec t = t [@@deriving sexp_of, compare ~localize]
   end)

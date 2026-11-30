@@ -25,7 +25,10 @@ struct
 
     let create () = Iarray.init (Domain.self_index () + 1) ~f:(fun _ -> T.create ())
 
-    let rec grow (t : t Portable_atomic.Loc.t) new_len =
+    (* We grow this to [idx + 1] rather than [old_len * 2^n] for [n] large enough to
+       contain [idx], since the number of growths is bounded by the number of domains, and
+       this version attempts to not waste memory on unused slots *)
+    let[@inline never] [@loop] rec grow (t : t Portable_atomic.Loc.t) new_len =
       let storage = Portable_atomic.Loc.get t in
       let old_len = Iarray.length storage in
       if new_len <= old_len
@@ -43,17 +46,15 @@ struct
         with
         | Set_here -> expanded
         | Compare_failed -> grow t new_len)
-    [@@inline never] [@@loop]
     ;;
 
-    let get (t : t Portable_atomic.Loc.t) =
+    let[@inline] get (t : t Portable_atomic.Loc.t) =
       let idx = Domain.self_index () in
       let storage =
         let storage = Portable_atomic.Loc.get t in
         if idx < Iarray.length storage then storage else grow t (idx + 1)
       in
       Iarray.unsafe_get storage idx
-    [@@inline]
     ;;
 
     let reset t = Portable_atomic.Loc.set t (create ())

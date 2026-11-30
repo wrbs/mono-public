@@ -37,10 +37,10 @@ module type S = sig
         # score (Query.create "ghi pqr") ~item:"abc def ghi jkl";;
         - : int = 0
       ]} *)
-  val score : Query.t -> item:string -> int
+  val score : Query.t -> item:string @ local -> int
 
   (** Same as [score] but returns an option when the pattern doesn't match instead of 0. *)
-  val score_opt : Query.t -> item:string -> int option
+  val score_opt : Query.t -> item:string @ local -> int option
 
   (** Highest possible score for a given query *)
   val score_upper_bound : query_length:int -> int

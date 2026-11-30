@@ -10,30 +10,30 @@ type 'a t
 
 val none : _ t
 val get_none : unit -> _ t
-val return : 'a -> local_ 'a t
-val map : local_ 'a t -> f:local_ ('a -> 'b) -> local_ 'b t
-val bind : local_ 'a t -> f:local_ ('a -> local_ 'b t) -> local_ 'b t
+val return : 'a -> 'a t @ local
+val map : 'a t @ local -> f:('a -> 'b) @ local -> 'b t @ local
+val bind : 'a t @ local -> f:('a -> 'b t @ local) @ local -> 'b t @ local
 val both : [ `both_would_allocate__use_bind_instead ]
-val ( >>| ) : local_ 'a t -> local_ ('a -> 'b) -> local_ 'b t
-val ( >>= ) : local_ 'a t -> local_ ('a -> local_ 'b t) -> local_ 'b t
-val is_none : local_ 'a t -> bool
-val unsafe_value : local_ 'a t -> 'a
-val to_option : local_ 'a t -> 'a option
+val ( >>| ) : 'a t @ local -> ('a -> 'b) @ local -> 'b t @ local
+val ( >>= ) : 'a t @ local -> ('a -> 'b t @ local) @ local -> 'b t @ local
+val is_none : 'a t @ local -> bool
+val unsafe_value : 'a t @ local -> 'a
+val to_option : 'a t @ local -> 'a option
 
 module Optional_syntax : sig
   module Optional_syntax : sig
-    val is_none : local_ 'a t -> bool
-    val unsafe_value : local_ 'a t -> 'a
+    val is_none : 'a t @ local -> bool
+    val unsafe_value : 'a t @ local -> 'a
   end
 end
 
 module Let_syntax : sig
-  val return : 'a -> local_ 'a t
+  val return : 'a -> 'a t @ local
 
   module Let_syntax : sig
-    val return : 'a -> local_ 'a t
-    val map : local_ 'a t -> f:local_ ('a -> 'b) -> local_ 'b t
-    val bind : local_ 'a t -> f:local_ ('a -> local_ 'b t) -> local_ 'b t
+    val return : 'a -> 'a t @ local
+    val map : 'a t @ local -> f:('a -> 'b) @ local -> 'b t @ local
+    val bind : 'a t @ local -> f:('a -> 'b t @ local) @ local -> 'b t @ local
     val both : [ `both_would_allocate__use_bind_instead ]
 
     module Open_on_rhs : sig end

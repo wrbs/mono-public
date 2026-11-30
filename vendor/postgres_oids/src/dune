@@ -1,0 +1,6 @@
+(library
+ (name postgres_oids)
+ (public_name postgres_oids)
+ (libraries)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

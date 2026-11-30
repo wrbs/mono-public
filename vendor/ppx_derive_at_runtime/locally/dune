@@ -2,5 +2,5 @@
  (name ppx_derive_at_runtime_locally)
  (public_name ppx_derive_at_runtime.locally)
  (kind ppx_rewriter)
- (libraries base ppx_derive_at_runtime ppxlib)
+ (libraries ppx_derive_at_runtime ppx_helpers ppxlib)
  (preprocess no_preprocessing))

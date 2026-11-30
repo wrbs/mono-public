@@ -382,6 +382,8 @@ let write_handshake ?don't_read_yet t handshake =
     | `v7 -> Test_helpers.Header.v7
     | `v8 -> Test_helpers.Header.v8
     | `v9 -> Test_helpers.Header.v9
+    | `v10 -> Test_helpers.Header.v10
+    | `v11 -> Test_helpers.Header.v11
     | `latest -> Test_helpers.Header.latest
   in
   write ?don't_read_yet t [%bin_writer: Test_helpers.Header.t] header;
@@ -404,6 +406,8 @@ let write_message ?don't_read_yet t writer (message : _ Protocol.Message.t) =
     | ( Heartbeat
       | Metadata _
       | Metadata_v2 _
+      | Metadata_v3 _
+      | Metadata_v4 _
       | Close_reason _
       | Close_reason_duplicated _
       | Close_reason_v2 _

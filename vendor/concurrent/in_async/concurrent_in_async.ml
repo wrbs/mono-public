@@ -1,6 +1,7 @@
-open! Base
-open Async
-open Await
+open! Core
+open Async_kernel
+open Await_kernel
+module Concurrent = Concurrent_kernel
 
 let send_exn = Capsule.Initial.Data.wrap Monitor.send_exn
 
@@ -22,12 +23,12 @@ let scheduler ?monitor ?priority () =
     let token = Concurrent.Scope.add scope in
     schedule ?monitor ?priority (fun () ->
       try
-        Await_in_async.Expert.with_await Terminator.unkillable ~f:(fun await ->
+        Await_in_async.Expert.with_sync ~f:(fun sync ->
           Concurrent.Scope.Token.use token ~f:(fun terminator task_handle ->
             let spawn = (Capsule.Initial.Data.wrap [@mode local]) { spawn } in
             Capsule.Prim.Password.with_current Capsule.Initial.access (fun password ->
               let scheduler =
-                (Concurrent.Scheduler.create [@alloc stack] [@mode portable])
+                (Concurrent.Scheduler.create [@mode local portable])
                   ~spawn:
                     (fun
                       (type (s : value_or_null) b)
@@ -35,14 +36,14 @@ let scheduler ?monitor ?priority () =
                       task
                       (r : s)
                     ->
-                    Capsule.Prim.access ~password ~f:(fun access ->
+                    (Capsule.Prim.access [@mode once unique]) ~password ~f:(fun access ->
                       let { spawn } = Capsule.Prim.Data.Local.unwrap ~access spawn in
                       spawn scope task r [@nontail])
                     [@nontail])
               in
               let concurrent =
                 (Concurrent.create [@mode portable])
-                  (Await.with_terminator await terminator)
+                  ((Await.Expert.create [@alloc stack]) ~sync ~terminator)
                   ~scheduler
               in
               fn
@@ -60,16 +61,22 @@ let scheduler ?monitor ?priority () =
   Concurrent.Scheduler.create ~spawn
 ;;
 
+let[@inline] run_with_concurrent ?monitor ?priority terminator ~f =
+  Await_in_async.run_with_await (Terminator.Expert.globalize terminator) ~f:(fun await ->
+    let concurrent =
+      Concurrent.create await ~scheduler:(scheduler ?monitor ?priority ())
+    in
+    f concurrent [@nontail])
+;;
+
 let[@inline] schedule_with_concurrent ?monitor ?priority terminator ~f =
-  Await_in_async.schedule_with_await
-    ?monitor
-    ?priority
-    (Terminator.Expert.globalize terminator)
-    ~f:(fun await ->
-      let concurrent =
-        Concurrent.create await ~scheduler:(scheduler ?monitor ?priority ())
-      in
-      f concurrent [@nontail])
+  let terminator = Terminator.Expert.globalize terminator in
+  Await_in_async.schedule_with_sync ?monitor ?priority (fun sync ->
+    let await = (Await.Expert.create [@alloc stack]) ~sync ~terminator in
+    let concurrent =
+      Concurrent.create await ~scheduler:(scheduler ?monitor ?priority ())
+    in
+    f concurrent [@nontail])
 ;;
 
 let[@inline] spawn_deferred s ~f =
@@ -86,7 +93,7 @@ let spawn_join ?(monitor = Monitor.current ()) sched ~f =
       Async_kernel_scheduler.current_execution_context () |> Capsule.Initial.Data.wrap
     in
     let monitor = { aliased = monitor } |> Capsule.Initial.Data.wrap in
-    Concurrent.Scope.Global.create () ~on_exit:(fun _scope maybe_exn ->
+    Concurrent.Scope.Expert.create_global () ~on_exit:(fun _scope maybe_exn ->
       Or_null.iter maybe_exn ~f:(fun (exn, bt) ->
         Async_kernel_scheduler.portable_enqueue_job
           execution_context
@@ -108,14 +115,11 @@ let spawn_join ?(monitor = Monitor.current ()) sched ~f =
 ;;
 
 module Portable = struct
-  let with_await = Capsule.Initial.Data.wrap Await_in_async.Expert.with_await
+  let with_sync = Capsule.Initial.Data.wrap Await_in_async.Expert.with_sync
   let monitor_send_exn = Capsule.Initial.Data.wrap Monitor.send_exn
   let monitor_current = Capsule.Initial.Data.wrap Monitor.current
 
-  let scheduler () =
-    let execution_context =
-      Async_kernel_scheduler.current_execution_context () |> Capsule.Initial.Data.wrap
-    in
+  let scheduler_with_context execution_context =
     let rec spawn
       : type (r : value_or_null) a.
         (r, a, Capsule.Initial.k Capsule.Access.boxed) Concurrent.Scheduler.spawn_fn
@@ -124,15 +128,15 @@ module Portable = struct
       let token = Concurrent.Scope.add scope in
       Async_kernel_scheduler.portable_enqueue_job
         execution_context
-        (Capsule.Prim.Data.create_once (fun () : _ ->
+        ((Capsule.Prim.Data.create [@mode once]) (fun () : _ ->
            fun #(access, token) ->
-           let with_await = Capsule.Data.unwrap ~access with_await in
+           let with_sync = Capsule.Data.unwrap ~access with_sync in
            try
-             with_await Terminator.unkillable ~f:(fun await ->
+             with_sync ~f:(fun sync ->
                Concurrent.Scope.Token.use token ~f:(fun terminator task_handle ->
                  let concurrent =
                    (Concurrent.create [@mode portable])
-                     (Await.with_terminator await terminator)
+                     ((Await.Expert.create [@alloc stack]) ~sync ~terminator)
                      ~scheduler:((Concurrent.Scheduler.create [@mode portable]) ~spawn)
                  in
                  fn task_handle (Capsule.Access.box access) concurrent r [@nontail])
@@ -143,9 +147,15 @@ module Portable = struct
              (Capsule.Data.unwrap ~access monitor_send_exn)
                ((Capsule.Data.unwrap ~access monitor_current) ())
                exn))
-        (Capsule.Prim.Data.create_unique (fun () -> token));
+        ((Capsule.Prim.Data.create [@mode unique]) (fun () -> token));
       Spawned
     in
     (Concurrent.Scheduler.create [@mode portable]) ~spawn
+  ;;
+
+  let scheduler () =
+    Async_kernel_scheduler.current_execution_context ()
+    |> Capsule.Initial.Data.wrap
+    |> scheduler_with_context
   ;;
 end

@@ -1,7 +1,7 @@
 (library
  (name bonsai_web_proc)
  (public_name bonsai_web.proc)
- (libraries am_running_how_js bonsai.proc bonsai_web bonsai_web_legacy_view
-   core js_of_ocaml bonsai_concrete.ui_incr virtual_dom)
+ (libraries am_running_how_js bonsai.proc bonsai_web core js_of_ocaml
+   bonsai_concrete.ui_incr virtual_dom)
  (preprocess
   (pps ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai)))

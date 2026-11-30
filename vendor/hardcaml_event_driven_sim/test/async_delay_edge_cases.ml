@@ -69,7 +69,7 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
           ])
       in
       run simulator ~time_limit:10;
-      Hardcaml_waveterm.Waveform.expect waves ~wave_width:1 ~display_width:50
+      Hardcaml_waveterm.Waveform.expect waves ~wave_scale:3 ~display_width:50
     ;;
 
     (* For both of these tests, the order of operations when the clocks ticks is:
@@ -94,7 +94,7 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
         │delay     ││        ┌───────┐       ┌───────┐   │
         │          ││────────┘       └───────┘       └───│
         └──────────┘└────────────────────────────────────┘
-        5ed1b4a162ce4df19577b7e0c4624597
+        c409f0064094870d2b08f670bd0e123f
         |}]
     ;;
 
@@ -112,13 +112,15 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
         │delay     ││            ┌───────┐       ┌───────│
         │          ││────────────┘       └───────┘       │
         └──────────┘└────────────────────────────────────┘
-        b645fd92360ddffb082cd8b45e3ce572
+        6f1b98f5cc57f73fe0f0f8c6edf2074b
         |}]
     ;;
   end
 
   (* If a clock is read on an [Async.delay] at the same timestep as the clock tick, then
-     the old value of the clock is read except for on the first clock tick *)
+     the old value of the clock is read. ([create_clock] used to schedule its first
+     transition at simulation start rather than from within the tick timestep, which made
+     the first tick an exception; it now behaves like every other tick.) *)
   module%test [@name "Reading on [Async.delay]"] _ = struct
     module I = struct
       type 'a t =
@@ -152,7 +154,7 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
           ])
       in
       run simulator ~time_limit:10;
-      Hardcaml_waveterm.Waveform.expect waves ~wave_width:1 ~display_width:50
+      Hardcaml_waveterm.Waveform.expect waves ~wave_scale:3 ~display_width:50
     ;;
 
     (* When [initial_delay=0], both [direct] and [delay] are set with [clock]s old value
@@ -181,42 +183,33 @@ module Test (Simulator : Hardcaml_event_driven_sim.S) = struct
         │clock_dela││────┐   ┌───┐   ┌───┐   ┌───┐   ┌───│
         │          ││    └───┘   └───┘   └───┘   └───┘   │
         └──────────┘└────────────────────────────────────┘
-        2243aaff971ccfd553460357fb9bbe42
+        8f4d8d1df512531b95eb72d92ef02e28
         |}]
     ;;
 
     let%expect_test "with initial delay" =
-      (* The order of operations from the start is:
+      (* At every tick, including the first: the clock process wakes at [T], schedules the
+         transition (which lands a delta later), and process [P] - woken in the same delta
+         as the clock process - reads the clock's pre-tick value. So [direct] and [delay]
+         hold gnd throughout, exactly as in the [initial_delay:0] test above.
 
-         1. Clock is scheduled to go from 0 -> 1 at [T=1]
-         2. Process [P] is scheduled to run at [T=1] T = 1
-         3. Clock value is set to 1
-         4. Clock_delay is scheduled to go from 0 -> 1
-         5. Process [P] runs, schedules Direct <- Clock (1), Delay <- Clock_delay (0),
-            schedules [P] to run at [T=3]
-         6. Direct is set to 1, Delay is set to 0
-         7. Clock is scheduled to go from 1 -> 0 at [T=2]
-         8. Clock_delay is set to 1
-         9. Clock is set to 0
-         10. Clock is scheduled to go from 0 -> 1 at [T=3] This is scheduled behind
-             process [P]'s run at [T=3]
-
-         Step 10. is why the initial behavior is different from subsequent behavior.
-      *)
+         [create_clock] used to schedule the first transition at simulation start instead,
+         which let it land before [P]'s first read: [direct] showed a one-off pulse at the
+         first tick that no subsequent tick could reproduce. *)
       run ~initial_delay:1;
       [%expect
         {|
         ┌Signals───┐┌Waves───────────────────────────────┐
         │clock     ││    ┌───┐   ┌───┐   ┌───┐   ┌───┐   │
         │          ││────┘   └───┘   └───┘   └───┘   └───│
-        │direct    ││    ┌───────┐                       │
-        │          ││────┘       └───────────────────────│
+        │direct    ││                                    │
+        │          ││────────────────────────────────────│
         │delay     ││                                    │
         │          ││────────────────────────────────────│
         │clock_dela││    ┌───┐   ┌───┐   ┌───┐   ┌───┐   │
         │          ││────┘   └───┘   └───┘   └───┘   └───│
         └──────────┘└────────────────────────────────────┘
-        96cdafe649df8106dd293761ce85b83c
+        0098f0ceb28dd5f7d1c13c8b137a38be
         |}]
     ;;
   end

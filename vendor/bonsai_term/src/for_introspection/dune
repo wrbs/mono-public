@@ -1,0 +1,13 @@
+(library
+ (name bonsai_term_for_introspection)
+ (public_name bonsai_term.for_introspection)
+ (libraries async_rpc_kernel bonsai bonsai.driver
+   bonsai.introspection_protocol core_kernel.bus core
+   bonsai_web.rpc_effect_kernel virtual_dom.ui_effect bonsai_concrete.ui_incr)
+ (preprocess
+  (pps ppx_jane)))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

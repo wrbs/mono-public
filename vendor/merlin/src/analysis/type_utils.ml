@@ -86,7 +86,8 @@ module Printtyp = struct
         if mark ty0 then
           let open Types in
           let ty' = Ctype.full_expand ~may_forget_scope:true env ty0 in
-          if get_desc ty' == get_desc ty0 then Btype.iter_type_expr (iter d) ty0
+          if get_desc ty' == get_desc ty0 then
+            Btype.iter_type_expr (iter d) (Fun.const ()) ty0
           else begin
             let desc =
               match get_desc ty' with
@@ -95,7 +96,8 @@ module Printtyp = struct
               | desc -> desc
             in
             Types.Transient_expr.(set_desc (repr ty0) desc);
-            if d > 0 then Btype.iter_type_expr (iter (pred d)) ty0
+            if d > 0 then
+              Btype.iter_type_expr (iter (pred d)) (Fun.const ()) ty0
           end
       in
       iter
@@ -113,11 +115,11 @@ module Printtyp = struct
   let expand_sig env mty = Env.with_cmis @@ fun () -> Mtype.scrape_alias env mty
 
   let verbose_type_scheme env ppf t =
-    Compat.type_scheme_for_merlin ppf (expand_type env t)
+    Out_type.Compat.type_scheme_for_merlin ppf (expand_type env t)
       ~print_non_value_jkind_on_type_variables:true
 
   let verbose_type_declaration ~print_non_value_inferred_jkind env id ppf t =
-    Compat.type_declaration_for_merlin id ppf (expand_type_decl env t)
+    Out_type.Compat.type_declaration_for_merlin id ppf (expand_type_decl env t)
       ~print_non_value_inferred_jkind
 
   let modtype = Compat.modtype
@@ -133,7 +135,7 @@ module Printtyp = struct
   let type_scheme env ppf ty =
     (select_by_verbosity
        ~default:
-         (Compat.type_scheme_for_merlin
+         (Out_type.Compat.type_scheme_for_merlin
             ~print_non_value_jkind_on_type_variables:false)
        ~verbose:(verbose_type_scheme env))
       ppf ty
@@ -141,7 +143,7 @@ module Printtyp = struct
   let type_declaration env id ppf =
     (select_by_verbosity
        ~default:
-         (Compat.type_declaration_for_merlin
+         (Out_type.Compat.type_declaration_for_merlin
             ~print_non_value_inferred_jkind:false)
        ~verbose:
          (verbose_type_declaration ~print_non_value_inferred_jkind:true env))

@@ -1,5 +1,3 @@
-open! Base
-
 type ('field_names, 'tuple_representation) t =
   | Ppx_anonymous_record_internal__don't_match_on_this_manually of 'tuple_representation
 [@@unboxed]

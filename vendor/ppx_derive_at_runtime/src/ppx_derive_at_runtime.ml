@@ -1,20 +1,14 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 open Ast_builder.Default
 
 (** Copies source syntax to be used in generated code. Strips attributes and ensures all
     locations are marked as "ghost". *)
-let copy =
-  object
-    inherit Ast_traverse.map
-    method! location loc = { loc with loc_ghost = true }
-    method! attributes _ = []
-  end
-;;
+let copy = Ppx_helpers.ghost_and_strip_attributes
 
 module Config = struct
   type t =
-    { module_id : Longident.t (** runtime module name *)
+    { module_id : Ppxlib_jane.Longident.t (** runtime module name *)
     ; name : string (** name used in [@@deriving] and derived value names *)
     ; attribute_custom : (core_type, expression) Attribute.t
     (** [@foo.custom] attribute *)
@@ -35,7 +29,7 @@ module Config = struct
 
   (** Parses a module path, with a useful error message. *)
   let parse_identifier string ~loc =
-    match Ocaml_common.Parse.simple_module_path (Lexing.from_string string) with
+    match Ppxlib_jane.Longident.parse string with
     | id -> id
     | exception _ ->
       Location.raise_errorf
@@ -46,13 +40,14 @@ module Config = struct
 
   (** Extracts the [@@deriving] name from a module id: the part after all [.]s *)
   let name_of_module_id id ~loc =
-    match (id : Longident.t) with
-    | Lident name | Ldot (_, name) -> name
+    match (id : Ppxlib_jane.Longident.t) with
+    | Lident name -> name
+    | Ldot (_, name) -> name.txt
     | Lapply (_, _) ->
       Location.raise_errorf
         ~loc
         "ppx_derive_at_runtime: runtime module must not be a functor application, got: %s"
-        (Longident.name id)
+        (String.concat ~sep:"." (Ppxlib_jane.Longident.flatten id))
   ;;
 
   (** constructor *)
@@ -119,12 +114,19 @@ module Config = struct
 
   (** type of a derived value for some type *)
   let type_of_value t ~loc core_type =
-    ptyp_constr ~loc { loc; txt = Ldot (t.module_id, "t") } [ copy#core_type core_type ]
+    ptyp_constr
+      ~loc
+      { loc; txt = Ldot (Ppxlib_jane.Longident.to_parsetree t.module_id, "t") }
+      [ copy#core_type core_type ]
   ;;
 
   (** reference to a value from the runtime module *)
   let runtime_value t ~loc name =
-    pexp_ident ~loc { loc; txt = Ldot (Ldot (t.module_id, "Derive"), name) }
+    pexp_ident
+      ~loc
+      { loc
+      ; txt = Ldot (Ldot (Ppxlib_jane.Longident.to_parsetree t.module_id, "Derive"), name)
+      }
   ;;
 end
 
@@ -140,7 +142,7 @@ module Binary_tree = struct
     | [] -> None
     | [ one ] -> Some (Leaf one)
     | _ :: _ :: _ ->
-      let #(left, right) = List.split_n list (List.length list / 2) in
+      let left, right = List.split_n list (List.length list / 2) in
       (* the below is always [Some] *)
       Option.map2 (create left) (create right) ~f:(fun l r -> Node (l, r))
   ;;
@@ -259,7 +261,7 @@ module Structure = struct
       mutually recursive derivers. *)
   let expand_reference id params ~loc ~config ~murec =
     match id.txt with
-    | Lident name when Set.mem murec name ->
+    | Lident name when String.Set.mem murec name ->
       [ estring ~loc name
       ; type_constr_conv ~loc id params ~f:(Config.name_of_lazy_value config)
       ]
@@ -411,7 +413,7 @@ module Structure = struct
               ; List.map rights ~f:(fun (pat, expr) -> pat, [%expr Second [%e expr]])
               ])
         |> List.map ~f:(fun (lhs, rhs) -> case ~lhs ~guard:None ~rhs)
-        |> pexp_function ~loc
+        |> pexp_function_cases ~loc
       in
       Some (erecord ~loc [ "tree", tree_expr; "convert", convert_expr ])
       |> pexp_construct ~loc { loc; txt = Lident "T" }
@@ -621,7 +623,7 @@ module Structure = struct
             ~guard:None
             ~rhs:(pexp_unreachable ~loc)
         ]
-        |> pexp_function ~loc
+        |> pexp_function_cases ~loc
       ]
       |> eapply ~loc (Config.runtime_value config ~loc "empty")
     | Some tree ->
@@ -642,7 +644,7 @@ module Structure = struct
             ; List.map rights ~f:(fun (pat, expr) -> pat, [%expr Second [%e expr]])
             ])
         |> List.map ~f:(fun (lhs, rhs) -> case ~lhs ~guard:None ~rhs)
-        |> pexp_function ~loc
+        |> pexp_function_cases ~loc
       in
       Some (erecord ~loc [ "tree", tree_expr; "convert", convert_expr ])
       |> pexp_construct ~loc { loc; txt = Lident "T" }
@@ -679,7 +681,7 @@ module Structure = struct
     in
     let body = wrap_runtime_error ~loc body in
     let body =
-      match Set.is_empty murec, portable, td.ptype_params with
+      match String.Set.is_empty murec, portable, td.ptype_params with
       | true, _, _ -> body
       | false, false, _ -> pexp_lazy ~loc body
       | false, true, [] ->
@@ -703,7 +705,7 @@ module Structure = struct
 
   (** Expand straightforward nonrecursive definitions. *)
   let expand_nonrecursive ~loc ~config ~portable tds =
-    let murec = Set.empty (module String) in
+    let murec = String.Set.empty in
     List.map tds ~f:(fun td ->
       let pat = pvar ~loc (Config.name_of_value config td.ptype_name.txt) in
       let expr = expand_type_declaration ~config ~portable ~murec td in
@@ -713,9 +715,7 @@ module Structure = struct
 
   (** Expand mutually recursive definitions via [lazy] indirection. *)
   let expand_recursive ~loc ~config ~portable tds =
-    let murec =
-      List.map tds ~f:(fun td -> td.ptype_name.txt) |> Set.of_list (module String)
-    in
+    let murec = List.map tds ~f:(fun td -> td.ptype_name.txt) |> String.Set.of_list in
     let pat =
       List.map tds ~f:(fun td ->
         pvar ~loc (Config.name_of_value config td.ptype_name.txt))
@@ -784,7 +784,9 @@ module Structure = struct
       let expr =
         pmod_constraint
           ~loc
-          (pmod_ident ~loc { loc; txt = Config.module_id config })
+          (pmod_ident
+             ~loc
+             { loc; txt = Ppxlib_jane.Longident.to_parsetree (Config.module_id config) })
           (wrap_mode_module_type
              ~loc
              ~portable
@@ -807,10 +809,7 @@ module Structure = struct
     let loc = { loc with loc_ghost = true } in
     pexp_constraint
       ~loc
-      (expand_core_type
-         ~config
-         ~murec:(Set.empty (module String))
-         (copy#core_type core_type))
+      (expand_core_type ~config ~murec:String.Set.empty (copy#core_type core_type))
       (Config.type_of_value config ~loc core_type)
     |> wrap_runtime_error ~loc
   ;;

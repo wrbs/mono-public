@@ -11,7 +11,10 @@ module Spec = struct
     ; enabled_if : (Expander.t * Blang.t) list
     ; locks : Path.Set.t Action_builder.t
     ; packages : Package.Name.Set.t
-    ; timeout : (Loc.t * float) option
+    ; timeout : (Loc.t * Time.Span.t) option
+    ; conflict_markers : Cram_stanza.Conflict_markers.t
+    ; setup_scripts : Path.t list
+    ; shell : Cram_stanza.Shell.t
     }
 
   let make_empty ~test_name_alias =
@@ -24,6 +27,9 @@ module Spec = struct
     ; sandbox = Sandbox_config.needs_sandboxing
     ; packages = Package.Name.Set.empty
     ; timeout = None
+    ; conflict_markers = Ignore
+    ; setup_scripts = []
+    ; shell = Sh
     }
   ;;
 end
@@ -31,23 +37,19 @@ end
 type error = Missing_run_t of Cram_test.t
 
 let missing_run_t (error : Cram_test.t) =
-  Action_builder.fail
-    { fail =
-        (fun () ->
-          let dir =
-            match error with
-            | File _ ->
-              (* This error is impossible for file tests *)
-              assert false
-            | Dir { dir; file = _ } -> dir
-          in
-          User_error.raise
-            ~loc:(Loc.in_dir (Path.source dir))
-            [ Pp.textf
-                "Cram test directory %s does not contain a run.t file."
-                (Path.Source.to_string dir)
-            ])
-    }
+  let dir =
+    match error with
+    | File _ ->
+      (* This error is impossible for file tests *)
+      assert false
+    | Dir { dir; file = _ } -> dir
+  in
+  User_error.raise
+    ~loc:(Loc.in_dir (Path.source dir))
+    [ Pp.textf
+        "Cram test directory %s does not contain a run.t file."
+        (Path.Source.to_string dir)
+    ]
 ;;
 
 let test_rule
@@ -62,6 +64,9 @@ let test_rule
        ; sandbox
        ; packages = _
        ; timeout
+       ; conflict_markers
+       ; setup_scripts
+       ; shell
        } :
         Spec.t)
       (test : (Cram_test.t, error) result)
@@ -72,94 +77,96 @@ let test_rule
     |> Alias.Name.Set.to_list_map ~f:(Alias.make ~dir)
   in
   let alias = Alias.make ~dir test_name_alias in
-  (* Here we get all other aliases to depend on the main alias which is the same as the
-     name of the cram test. *)
-  let* () =
+  let add_extra_aliases_deps () =
     Memo.parallel_iter extra_aliases ~f:(fun extra_alias ->
       Rules.Produce.Alias.add_deps ~loc extra_alias (Action_builder.dep (Dep.alias alias)))
   in
   match test with
   | Error (Missing_run_t test) ->
     (* We error out on invalid tests even if they are disabled. *)
-    Alias_rules.add sctx ~alias ~loc (missing_run_t test)
+    let* () = add_extra_aliases_deps () in
+    Action_builder.fail { fail = (fun () -> missing_run_t test) }
+    |> Alias_rules.add sctx ~alias ~loc
   | Ok test ->
-    (* Morally, this is equivalent to evaluating them all concurrently and
-       taking the conjunction, but we do it this way to avoid evaluating things
-       unnecessarily *)
-    Memo.List.for_all enabled_if ~f:(fun (expander, blang) ->
-      Expander.eval_blang expander blang)
-    >>= (function
-     | false -> Alias_rules.add_empty sctx ~alias ~loc
-     | true ->
-       let prefix_with, _ = Path.Build.extract_build_context_dir_exn dir in
-       let script = Path.Build.append_source prefix_with (Cram_test.script test) in
-       let base_path =
-         Path.Build.append_source
-           prefix_with
-           (let path =
-              match test with
-              | File f -> f
-              | Dir d -> d.dir
-            in
-            let dir = Path.Source.parent_exn path in
-            let basename = Path.Source.basename path in
-            Path.Source.relative dir (".cram." ^ basename))
-       in
-       let script_sh = Path.Build.relative base_path "cram.sh" in
-       let output = Path.Build.relative base_path "cram.out" in
-       let* () =
-         (let open Action_builder.O in
-          let+ () = Action_builder.path (Path.build script) in
-          Cram_exec.make_script ~src:(Path.build script) ~script:script_sh
-          |> Action.Full.make)
-         |> Action_builder.with_file_targets ~file_targets:[ script_sh ]
-         |> Super_context.add_rule sctx ~dir ~loc
-       in
-       let* () =
-         (let open Action_builder.O in
-          let+ () = Action_builder.all_unit deps
-          and+ () = Action_builder.path (Path.build script_sh)
-          and+ () =
-            match test with
-            | File _ -> Action_builder.return ()
-            | Dir { dir; file } ->
-              let file = Path.Build.append_source prefix_with file |> Path.build in
-              let deps =
-                Path.Build.append_source prefix_with dir
-                |> Path.build
-                |> Source_deps.files_with_filter ~filter:(fun file' ->
-                  not (Path.equal file file'))
-              in
-              let+ (_ : Path.Set.t) = Action_builder.dyn_memo_deps deps in
-              ()
-          and+ locks = locks >>| Path.Set.to_list in
-          Cram_exec.run
-            ~src:(Path.build script)
-            ~dir:
-              (Path.build
-                 (match test with
-                  | File _ -> Path.Build.parent_exn script
-                  | Dir d -> Path.Build.append_source prefix_with d.dir))
-            ~script:(Path.build script_sh)
-            ~output
-            ~timeout
-          |> Action.Full.make ~locks ~sandbox)
-         |> Action_builder.with_file_targets ~file_targets:[ output ]
-         |> Super_context.add_rule sctx ~dir ~loc
-       in
-       Alias_rules.add sctx ~alias ~loc
-       @@
-       let open Action_builder.O in
-       let+ () = List.map ~f:Path.build [ script; output ] |> Action_builder.paths in
-       Action.progn
-         [ Cram_exec.diff ~src:(Path.build script) ~output:(Path.build output)
-         ; Promote.Diff_action.diff
-             ~optional:true
-             ~mode:Text
-             (Path.build script)
-             (Path.Build.extend_basename script ~suffix:".corrected")
-         ]
+    (* enabled_if controls whether this test is included in @runtest (and other aliases),
+       but the test can always be run explicitly via its own alias. *)
+    let* enabled =
+      Memo.List.for_all enabled_if ~f:(fun (expander, blang) ->
+        Expander.eval_blang expander blang)
+    in
+    let* () = if enabled then add_extra_aliases_deps () else Memo.return () in
+    let prefix_with, _ = Path.Build.extract_build_context_dir_exn dir in
+    let script = Path.Build.append_source prefix_with (Cram_test.script test) in
+    let base_path =
+      Path.Build.append_source
+        prefix_with
+        (let path =
+           match test with
+           | File f -> f
+           | Dir d -> d.dir
+         in
+         let dir = Path.Source.parent_exn path in
+         let basename = Path.Source.basename path in
+         Path.Source.relative dir (".cram." ^ basename))
+    in
+    let script_sh = Path.Build.relative base_path "cram.sh" in
+    let output = Path.Build.relative base_path "cram.out" in
+    let* () =
+      (let open Action_builder.O in
+       let+ () = Action_builder.path (Path.build script) in
+       Cram_exec.make_script ~src:(Path.build script) ~script:script_sh ~conflict_markers
        |> Action.Full.make)
+      |> Action_builder.with_file_targets ~file_targets:[ script_sh ]
+      |> Super_context.add_rule sctx ~dir ~loc
+    in
+    let* () =
+      (let open Action_builder.O in
+       let+ () = Action_builder.all_unit deps
+       and+ () = Action_builder.path (Path.build script_sh)
+       and+ () =
+         match test with
+         | File _ -> Action_builder.return ()
+         | Dir { dir; file } ->
+           let file = Path.Build.append_source prefix_with file |> Path.build in
+           let deps =
+             Path.Build.append_source prefix_with dir
+             |> Path.build
+             |> Source_deps.files_with_filter ~filter:(fun file' ->
+               not (Path.equal file file'))
+           in
+           let+ (_ : Path.Set.t) = Action_builder.dyn_memo_deps deps in
+           ()
+       and+ () = Action_builder.paths setup_scripts
+       and+ locks = locks >>| Path.Set.to_list in
+       Cram_exec.run
+         ~src:(Path.build script)
+         ~dir:
+           (Path.build
+              (match test with
+               | File _ -> Path.Build.parent_exn script
+               | Dir d -> Path.Build.append_source prefix_with d.dir))
+         ~script:(Path.build script_sh)
+         ~output
+         ~timeout
+         ~setup_scripts
+         shell
+       |> Action.Full.make ~locks ~sandbox)
+      |> Action_builder.with_file_targets ~file_targets:[ output ]
+      |> Super_context.add_rule sctx ~dir ~loc
+    in
+    Alias_rules.add sctx ~alias ~loc
+    @@
+    let open Action_builder.O in
+    let+ () = List.map ~f:Path.build [ script; output ] |> Action_builder.paths in
+    Action.progn
+      [ Cram_exec.diff ~src:(Path.build script) ~output:(Path.build output)
+      ; Action.diff
+          ~optional:true
+          ~mode:Text
+          (Path.build script)
+          (Path.Build.extend_basename script ~suffix:".corrected")
+      ]
+    |> Action.Full.make
 ;;
 
 let collect_stanzas =
@@ -189,19 +196,41 @@ let collect_stanzas =
     | Some dir -> collect_whole_subtree [ acc ] dir
 ;;
 
-let rules ~sctx ~dir tests =
+let rules ~sctx ~dir tests project =
   let* stanzas = collect_stanzas ~dir
   and* with_package_mask =
-    Dune_load.mask ()
-    >>| function
-    | None -> fun _packages f -> f ()
-    | Some only ->
-      let only = Package.Name.Set.of_keys only in
-      fun packages f ->
-        Memo.when_
-          (Package.Name.Set.is_empty packages
-           || Package.Name.Set.(not (is_empty (inter only packages))))
-          f
+    let+ mask = Dune_load.mask () >>| Only_packages.enumerate in
+    match
+      Dune_project.exclusive_package project ~dir:(Path.Build.drop_build_context_exn dir)
+      |> Option.map ~f:Package.Id.name
+    with
+    | None ->
+      (match mask with
+       | `All -> fun _packages f -> f ()
+       | `Set only ->
+         fun packages f ->
+           Memo.when_
+             (Package.Name.Set.is_empty packages
+              || Package.Name.Set.(not (is_empty (inter only packages))))
+             f)
+    | Some p ->
+      let singleton = Package.Name.Set.singleton p in
+      let with_validate_packages packages ~f =
+        if Package.Name.Set.is_empty packages || Package.Name.Set.equal packages singleton
+        then f ()
+        else
+          Code_error.raise
+            "All cram tests in this directory belong to a particular package by virtue \
+             of the dir stanza in the packge declaration itself. It's not possible to \
+             re-assign it to another package using the cram stanza"
+            [ "package", Package.Name.to_dyn p ]
+      in
+      (match mask with
+       | `All -> fun packages f -> with_validate_packages packages ~f
+       | `Set only ->
+         if Package.Name.Set.mem only p
+         then fun packages f -> with_validate_packages packages ~f
+         else fun packages _f -> with_validate_packages packages ~f:Memo.return)
   in
   Memo.parallel_iter tests ~f:(fun test ->
     let* spec =
@@ -231,7 +260,10 @@ let rules ~sctx ~dir tests =
                 | None -> acc.deps, acc.sandbox
                 | Some deps ->
                   let (deps : unit Action_builder.t), _, sandbox =
-                    Dep_conf_eval.named ~expander deps
+                    Dep_conf_eval.named
+                      ~expander
+                      Sandbox_config.no_special_requirements
+                      deps
                   in
                   deps :: acc.deps, Sandbox_config.inter acc.sandbox sandbox
               in
@@ -256,17 +288,15 @@ let rules ~sctx ~dir tests =
                        ; Pp.textf "It's already set for the test %S" name
                        ]
                      in
-                     let annots =
+                     let compound =
                        let main = User_message.make ~loc:loc' main_message in
                        let related =
                          [ User_message.make ~loc [ Pp.text "Already set here" ] ]
                        in
-                       User_message.Annots.singleton
-                         Compound_user_error.annot
-                         [ Compound_user_error.make ~main ~related ]
+                       [ Compound_user_error.make ~main ~related ]
                      in
                      User_error.raise
-                       ~annots
+                       ~compound
                        ~loc
                        (main_message
                         @ [ Pp.text "The first definition is at:"
@@ -289,7 +319,25 @@ let rules ~sctx ~dir tests =
                 Option.merge
                   acc.timeout
                   stanza.timeout
-                  ~f:(Ordering.min (fun x y -> Float.compare (snd x) (snd y)))
+                  ~f:(Ordering.min (fun x y -> Time.Span.compare (snd x) (snd y)))
+              in
+              let conflict_markers =
+                Option.value ~default:acc.conflict_markers stanza.conflict_markers
+              in
+              let shell = Option.value ~default:acc.shell stanza.shell in
+              let setup_scripts =
+                let more_current_scripts =
+                  List.map stanza.setup_scripts ~f:(fun (_loc, script) ->
+                    (* Handle both relative and absolute paths *)
+                    if Filename.is_relative script
+                    then Path.build (Path.Build.relative dir script)
+                    else Path.external_ (Path.External.of_string script))
+                in
+                (* This is a silly way to dedupe, but we aim to preserve the
+                   order as much as possible. *)
+                more_current_scripts
+                @ List.filter acc.setup_scripts ~f:(fun x ->
+                  not (List.mem more_current_scripts x ~equal:Path.equal))
               in
               ( runtest_alias
               , { acc with
@@ -301,6 +349,9 @@ let rules ~sctx ~dir tests =
                 ; packages
                 ; sandbox
                 ; timeout
+                ; conflict_markers
+                ; setup_scripts
+                ; shell
                 } ))
       in
       let extra_aliases =
@@ -360,5 +411,5 @@ let rules ~sctx ~dir source_dir =
   cram_tests source_dir
   >>= function
   | [] -> Memo.return ()
-  | tests -> rules ~sctx ~dir tests
+  | tests -> rules ~sctx ~dir tests (Source_tree.Dir.project source_dir)
 ;;

@@ -85,9 +85,20 @@ var path_is_absolute = make_path_is_absolute();
 
 //Provides: caml_make_path
 //Requires: caml_current_dir
-//Requires: caml_jsstring_of_string, path_is_absolute
-function caml_make_path(name) {
+//Requires: caml_jsstring_of_string, path_is_absolute, caml_raise_system_error
+function caml_make_path(name, raise_unix) {
   name = caml_jsstring_of_string(name);
+  // An empty path is invalid: like native (and the wasm runtime), it must not
+  // resolve to the current directory but fail with ENOENT. [raise_unix]
+  // selects Unix_error (Unix callers) vs Sys_error (Sys callers).
+  if (name === "")
+    caml_raise_system_error(
+      raise_unix,
+      "ENOENT",
+      "",
+      "No such file or directory",
+      "",
+    );
   if (!path_is_absolute(name)) name = caml_current_dir + name;
   var comp0 = path_is_absolute(name);
   var comp = comp0[1].split(/[/\\]/);
@@ -168,15 +179,15 @@ function caml_list_mount_point() {
 
 //Provides: resolve_fs_device
 //Requires: caml_make_path, jsoo_mount_point, caml_raise_sys_error, caml_get_root, MlNodeDevice, caml_trailing_slash, fs_node_supported
-function resolve_fs_device(name) {
-  var path = caml_make_path(name);
+function resolve_fs_device(name, raise_unix) {
+  var path = caml_make_path(name, raise_unix);
   var name = path.join("/");
   var name_slash = caml_trailing_slash(name);
   var res;
   for (var i = 0; i < jsoo_mount_point.length; i++) {
     var m = jsoo_mount_point[i];
     if (
-      name_slash.search(m.path) === 0 &&
+      name_slash.startsWith(m.path) &&
       (!res || res.path.length < m.path.length)
     )
       res = {
@@ -248,24 +259,31 @@ function caml_sys_chdir(dir, raise_unix) {
       caml_jsstring_of_string(dir),
     );
   } else {
-    caml_raise_no_such_file(caml_jsstring_of_string(dir), raise_unix);
+    caml_raise_no_such_file(caml_jsstring_of_string(dir), raise_unix, "chdir");
   }
 }
 
 //Provides: caml_raise_no_such_file
-//Requires: caml_raise_system_error
-function caml_raise_no_such_file(name, raise_unix) {
-  caml_raise_system_error(
-    raise_unix,
-    "ENOENT",
-    "no such file or directory",
-    name,
-  );
+//Requires: caml_raise_system_error, caml_raise_sys_error
+function caml_raise_no_such_file(name, raise_unix, cmd) {
+  if (raise_unix)
+    caml_raise_system_error(
+      raise_unix,
+      "ENOENT",
+      cmd || "open",
+      "no such file or directory",
+      name,
+    );
+  // match the native Sys_error message
+  caml_raise_sys_error(name + ": No such file or directory");
 }
 
 //Provides: caml_sys_file_exists
-//Requires: resolve_fs_device
+//Requires: resolve_fs_device, caml_jsstring_of_string
 function caml_sys_file_exists(name) {
+  // An empty path exists nowhere; like native, return false rather than
+  // resolving "" to the current directory (which always exists).
+  if (caml_jsstring_of_string(name) === "") return 0;
   var root = resolve_fs_device(name);
   return root.device.exists(root.rest);
 }
@@ -298,12 +316,13 @@ function caml_sys_is_directory(name) {
 }
 
 //Provides: caml_sys_rename
-//Requires: caml_failwith, resolve_fs_device
+//Requires: caml_failwith, resolve_fs_device, caml_raise_sys_error
 function caml_sys_rename(o, n) {
   var o_root = resolve_fs_device(o);
   var n_root = resolve_fs_device(n);
   if (o_root.device !== n_root.device)
-    caml_failwith("caml_sys_rename: cannot move file between two filesystem");
+    // native raises Sys_error (strerror of EXDEV)
+    caml_raise_sys_error("Invalid cross-device link");
   if (!o_root.device.rename) caml_failwith("caml_sys_rename: not implemented");
   o_root.device.rename(o_root.rest, n_root.rest);
 }
@@ -351,7 +370,7 @@ function jsoo_create_file_extern(name, content) {
 //Provides: caml_fs_init
 //Requires: jsoo_create_file
 function caml_fs_init() {
-  var tmp = [].concat(globalThis.jsoo_fs_tmp || [], globalThis.caml_fs_tmp || []);
+  var tmp = globalThis.jsoo_fs_tmp;
   if (tmp) {
     for (var i = 0; i < tmp.length; i++) {
       jsoo_create_file(tmp[i].name, tmp[i].content);
@@ -359,7 +378,6 @@ function caml_fs_init() {
   }
   globalThis.jsoo_create_file = jsoo_create_file;
   globalThis.jsoo_fs_tmp = [];
-  globalThis.caml_fs_tmp = [];
   return 0;
 }
 
@@ -391,6 +409,7 @@ function caml_read_file_content(name) {
     var len = file.length();
     var buf = new Uint8Array(len);
     file.read(buf, 0, len, false);
+    file.close();
     return caml_string_of_uint8_array(buf);
   }
   caml_raise_no_such_file(caml_jsstring_of_string(name));

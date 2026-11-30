@@ -624,7 +624,7 @@ module Connection = struct
   let wait t = t.wait
   let process t = t.process
 
-  type 'a with_connection_args =
+  type ('a, 's) with_connection_args =
     ?new_fds_for_rpc:bool
     -> ?stdout_handling:Stdout_handling.t
     -> ?stderr_handling:Stderr_handling.t
@@ -636,7 +636,7 @@ module Connection = struct
     -> ?provide_rpc_shapes:bool
     -> ?max_message_size:int
     -> ?buffer_age_limit:Writer.buffer_age_limit
-    -> ?implementations:unit Rpc.Implementations.t
+    -> ?implementations:'s Rpc.Implementations.t
     -> ?env:Process.env (* defaults to [`Extend []] *)
     -> ?process_create:
          (prog:string
@@ -814,7 +814,7 @@ module Connection = struct
     | None -> default_connection_description ~prog ~args ~process
   ;;
 
-  let with_close
+  let with_close'
     ?new_fds_for_rpc
     ?(stdout_handling = Stdout_handling.default)
     ?(stderr_handling = Stderr_handling.default)
@@ -832,6 +832,7 @@ module Connection = struct
     ?working_dir
     ~prog
     ~args
+    ~connection_state
     dispatch_queries
     =
     connect_gen
@@ -858,7 +859,7 @@ module Connection = struct
              ?provide_rpc_shapes
              ?max_message_size
              ?implementations
-             ~connection_state:(fun _ -> ())
+             ~connection_state
              ~on_handshake_error:(`Call (fun exn -> return (Or_error.of_exn exn)))
              ~dispatch_queries:(fun rpc_connection ->
                dispatch_queries { process; wait; rpc_connection })
@@ -868,7 +869,9 @@ module Connection = struct
          return result)
   ;;
 
-  let create
+  let with_close = with_close' ~connection_state:Fn.ignore
+
+  let create'
     ?new_fds_for_rpc
     ?(stdout_handling = Stdout_handling.default)
     ?(stderr_handling = Stderr_handling.default)
@@ -886,6 +889,7 @@ module Connection = struct
     ?working_dir
     ~prog
     ~args
+    ~connection_state
     ()
     =
     connect_gen
@@ -911,10 +915,12 @@ module Connection = struct
            ?provide_rpc_shapes
            ?max_message_size
            ?implementations
-           ~connection_state:(fun _ -> ())
+           ~connection_state
          >>| Or_error.of_exn_result
          >>| Or_error.map ~f:(fun rpc_connection -> { process; wait; rpc_connection }))
   ;;
+
+  let create = create' ~connection_state:Fn.ignore
 
   module Expert = struct
     let wait = wait

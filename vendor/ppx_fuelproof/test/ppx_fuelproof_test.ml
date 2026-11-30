@@ -653,15 +653,24 @@ end = struct
       let _ = fun (_ : 'a u) -> ()
 
       let rec sexp_of_t =
-        (fun (T { x = x__043_; y = y__045_ }) ->
+        (let _must_type_check__046_ : _ =
+           fun (y : int option) ->
+           let _ : _ =
+             (y
+              : int Stdlib.Option.t)
+              [@error_message "ppx_sexp_conv: expected [_ option] or equivalent"]
+           in
+           ()
+         in
+         fun (T { x = x__043_; y = y__045_ }) ->
            let bnds__042_ = ([] : _ Stdlib.List.t) in
            let bnds__042_ =
              match y__045_ with
              | Stdlib.Option.None -> bnds__042_
-             | Stdlib.Option.Some v__046_ ->
-               let arg__048_ = sexp_of_int v__046_ in
-               let bnd__047_ = Sexplib0.Sexp.List [ Sexplib0.Sexp.Atom "y"; arg__048_ ] in
-               (bnd__047_ :: bnds__042_ : _ Stdlib.List.t)
+             | Stdlib.Option.Some v__047_ ->
+               let arg__049_ = sexp_of_int v__047_ in
+               let bnd__048_ = Sexplib0.Sexp.List [ Sexplib0.Sexp.Atom "y"; arg__049_ ] in
+               (bnd__048_ :: bnds__042_ : _ Stdlib.List.t)
            in
            let bnds__042_ =
              let arg__044_ = sexp_of_u sexp_of_int x__043_ in
@@ -672,11 +681,11 @@ end = struct
          : t -> Sexplib0.Sexp.t)
 
       and sexp_of_u : 'a. ('a -> Sexplib0.Sexp.t) -> 'a u -> Sexplib0.Sexp.t =
-        fun (type a__052_)
-          : ((a__052_ -> Sexplib0.Sexp.t) -> a__052_ u -> Sexplib0.Sexp.t) ->
-        fun _of_a__049_ (U arg0__050_) ->
-        let res0__051_ = _of_a__049_ arg0__050_ in
-        Sexplib0.Sexp.List [ Sexplib0.Sexp.Atom "U"; res0__051_ ]
+        fun (type a__053_)
+          : ((a__053_ -> Sexplib0.Sexp.t) -> a__053_ u -> Sexplib0.Sexp.t) ->
+        fun _of_a__050_ (U arg0__051_) ->
+        let res0__052_ = _of_a__050_ arg0__051_ in
+        Sexplib0.Sexp.List [ Sexplib0.Sexp.Atom "U"; res0__052_ ]
       ;;
 
       let _ = sexp_of_t
@@ -702,14 +711,14 @@ end = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__076_ = struct
+      module Check__079_ = struct
         type t : value mod portable =
           { mutable x : int as (_ : any mod portable) [@atomic] }
         [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod portable = Check__076_.t = { mutable x : int [@atomic] }
+    type t : value mod portable = Check__079_.t = { mutable x : int [@atomic] }
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -743,7 +752,7 @@ end = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__078_ = struct
+      module Check__081_ = struct
         type t : value mod portable = { f : unit -> unit }
         [@@unsafe_allow_any_mode_crossing]
 
@@ -752,10 +761,10 @@ end = struct
       end
     end
 
-    type t : value mod portable = Check__078_.t = { f : unit -> unit }
+    type t : value mod portable = Check__081_.t = { f : unit -> unit }
     [@@unsafe_allow_any_mode_crossing]
 
-    and u : value mod portable = Check__078_.u = { x : t }
+    and u : value mod portable = Check__081_.u = { x : t }
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -779,14 +788,14 @@ end = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__080_ = struct
+      module Check__083_ = struct
         type t : value mod contended =
           { mutable x : int as (_ : any mod contended) [@atomic] }
         [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod contended = Check__080_.t = { mutable x : int [@atomic] }
+    type t : value mod contended = Check__083_.t = { mutable x : int [@atomic] }
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -802,12 +811,12 @@ module%test Non_float_boxed_record = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__082_ = struct
+      module Check__085_ = struct
         type t : value mod non_float = { x : float } [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod non_float = Check__082_.t = { x : float }
+    type t : value mod non_float = Check__085_.t = { x : float }
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -821,13 +830,13 @@ module%test Non_float_portable_boxed_record = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__084_ = struct
+      module Check__087_ = struct
         type t : value mod non_float portable = { x : float as (_ : any mod portable) }
         [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod non_float portable = Check__084_.t = { x : float }
+    type t : value mod non_float portable = Check__087_.t = { x : float }
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -841,12 +850,12 @@ module%test Non_float_boxed_variant = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__086_ = struct
+      module Check__089_ = struct
         type t : value mod non_float = T of float [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod non_float = Check__086_.t = T of float
+    type t : value mod non_float = Check__089_.t = T of float
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -860,13 +869,13 @@ module%test Non_float_portable_boxed_variant = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__088_ = struct
+      module Check__091_ = struct
         type t : value mod non_float portable = T of (float as (_ : any mod portable))
         [@@unsafe_allow_any_mode_crossing]
       end
     end
 
-    type t : value mod non_float portable = Check__088_.t = T of float
+    type t : value mod non_float portable = Check__091_.t = T of float
     [@@unsafe_allow_any_mode_crossing]
   end
 
@@ -884,7 +893,7 @@ module%test Non_float_portable_multi_field = struct
     open struct
       [@@@warning "-34"]
 
-      module Check__090_ = struct
+      module Check__093_ = struct
         type t : value mod non_float portable =
           { x : int as (_ : any mod portable)
           ; y : int as (_ : any mod portable)
@@ -893,7 +902,7 @@ module%test Non_float_portable_multi_field = struct
       end
     end
 
-    type t : value mod non_float portable = Check__090_.t =
+    type t : value mod non_float portable = Check__093_.t =
       { x : int
       ; y : int
       }

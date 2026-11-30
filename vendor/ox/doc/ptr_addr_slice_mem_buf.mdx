@@ -1,0 +1,402 @@
+# Manipulating memory with `Ox`
+
+<!--
+```ocaml
+open! Ox
+```
+-->
+
+For OxCaml to be a competitive language for systems programming, it must support efficient
+in-memory layouts for data types. This is enabled by the kind system, while
+`Ox` provides comprehensive facilities for
+manipulating those types in memory.
+
+# Pointers, References, and Slices
+
+## `Idx`
+
+Block indices are the primitive type upon which pointers, references, and slices are
+built.
+
+An `('a, 'b) Idx.t` represents the
+location of a mutable, unboxed `'b` inside a boxed `'a`.  For example, one may obtain an
+index to any mutable record field:
+
+```ocaml
+type record = { mutable x : i64; y : i64 }
+
+let x_idx : (record, i64) Idx.t = (.x)
+```
+
+An `('a, 'b) Idx.Imm.t`, on the
+other hand, represents the location of an immutable, unboxed `'b` inside a boxed `'a`. For
+example, one may obtain an index to any immutable record field:
+
+```ocaml
+let y_idx : (record, i64) Idx.Imm.t = (.y)
+```
+
+Block indices may be constructed for fields which are nested inside any number of unboxed
+records:
+
+```ocaml
+type nested_record = { mutable mut_record : record#; imm_record : record# }
+
+let mut_x_idx : (nested_record, i64) Idx.t = (.mut_record.#x)
+let imm_y_idx : (nested_record, i64) Idx.Imm.t = (.imm_record.#y)
+```
+
+The mutability of the block index reflects the mutability of the outermost field, since
+unboxed records do not (yet) track the mutability of their fields:
+
+```ocaml
+let mut_y_idx : (nested_record, i64) Idx.t = (.mut_record.#y)
+
+(* This is complicated because [mutable] implies several modalities:
+   let imm_x_idx : (nested_record, i64) Idx.Imm.t = (.imm_record.#x) *)
+```
+
+It is also possible to obtain an `Idx.t` for the `n`th element of an `array`, or an
+`Idx.Imm.t` for the `m`th element of an `iarray`, but these operations are considered
+unsafe because they cannot check that `n` is in-bounds with regard to any particular
+array:
+
+```ocaml
+let n_idx : (f64 array, f64) Idx.t = Idx.unsafe_of_array_index #13L
+let m_idx : (f64 iarray, f64) Idx.Imm.t = Idx.Imm.unsafe_of_iarray_index #42L
+```
+
+## `Ptr`
+
+`Ox` contains three main modules for interacting with unboxed values of a particular type
+at an arbitrary location in memory.
+
+An `'a Ptr.t` is a raw pointer to a
+value of type `'a`, with minimal safety guarantees. It acts much like a pointer in C: it
+might be null, it might be dangling, and the memory it points to may not contain a valid
+`'a`. It is the responsibility of the programmer to ensure that dereferencing a `Ptr.t` is
+safe. As such, these operations are called
+`unsafe_get`,
+`unsafe_set`, and
+`unsafe_modify`. The
+difference between the latter two is that `unsafe_set` may only store values which are not
+scanned by the garbage collector, but never incurs a `caml_modify`, whereas
+`unsafe_modify` may be used to store any value, at the cost of a `caml_modify` for those
+which are scanned.
+
+In return for the lack of safety guarantees, using `Ptr.t` enables all of the advanced
+features of raw pointers one might expect, including arithmetic (via
+`advance`) and casting (via
+`reinterpret_type` or
+`reinterpret_kind`).
+
+`of_idx` can be used to construct a
+`Ptr.t` from a block index and a corresponding heap block.
+
+For example, we can use `Ptr` to reinterpret an `i64` as two consecutive `i32`s:
+
+```ocaml
+type i64_box = { mutable data : i64 }
+
+let ptr : i64 Ptr.t = Ptr.of_idx { data = #0xdeadbeeffeedabeeL } (.data)
+let lo_ptr : i32 Ptr.t = Ptr.reinterpret_kind ptr
+let hi_ptr : i32 Ptr.t = (Ptr.advance [@kind bits32]) lo_ptr ~by:#1L
+```
+
+```ocaml
+# I64.Hex_unsigned.to_string (Ptr.unsafe_get ptr)
+- : string = "0xdeadbeeffeedabee"
+# I32.Hex_unsigned.to_string (Ptr.unsafe_get lo_ptr)
+- : string = "0xfeedabee"
+# I32.Hex_unsigned.to_string (Ptr.unsafe_get hi_ptr)
+- : string = "0xdeadbeef"
+```
+
+## `Addr`
+
+An `'a Addr.t` is an `'a Ptr.t` that is
+guaranteed to point to a valid `'a`. It is similar to a (mutable) reference in C++ or
+Rust. This safety is enforced by construction: in `Ox`, functions producing an `Addr.t`
+ensure that the resulting reference is always safe to dereference, or are explicitly
+labeled "unsafe". Library authors providing `Addr`-based interfaces must adhere to this
+contract. This should not be an issue outside of expert uses, since composing safe
+`Addr`-based APIs can only produce further safe APIs.
+
+Like `Ptr`, `Addr` exposes one function for reading,
+`get`, and two functions for writing,
+`set` and
+`modify`. `set` may only be used
+for values which do not require a `caml_modify` write barrier.
+
+`of_idx` can be used to construct
+an `Addr.t` from a block index and a corresponding heap block, while an `Addr.t` which
+references an unboxed record can be
+`deepen`ed to one of its fields:
+
+```ocaml
+let record : record# Addr.t =
+  let record = #{ x = #0L; y = #0L } in
+  Addr.of_idx { mut_record = record; imm_record = record } (.mut_record)
+;;
+
+let x : i64 Addr.t = Addr.deepen record ~f:(fun i -> (.idx_mut(i).#x))
+let y : i64 Addr.t = Addr.deepen record ~f:(fun i -> (.idx_mut(i).#y))
+```
+
+In this code, `(.idx_mut(i))` is special syntax that causes the compiler to interpret `i`
+as a block index, which can then be deepened via `.#x`, just as we saw in the `mut_x_idx`
+example above.
+
+One important point to keep in mind is that the parameter `'a` is typically an _unboxed_
+type. For example, one might construct a reference to an unboxed record field:
+
+```ocaml
+type point = { x : int; y : int }
+type circle = { mutable center : point#; radius : int }
+
+let center : point# Addr.t =
+  Addr.of_idx { center = #{ x = 0; y = 0 }; radius = 1 } (.center)
+;;
+```
+
+```ocaml
+# Addr.set center #{ x = 1; y = 1 }
+- : unit = ()
+```
+
+By contrast, if one were to construct a reference to a _boxed_ record field, this would be
+a _pointer to a pointer_:
+
+```ocaml
+type boxy_circle = { mutable boxy_center : point; radius : int }
+
+let boxy_center : point Addr.t =
+  Addr.of_idx { boxy_center = { x = 0; y = 0 }; radius = 1 } (.boxy_center)
+;;
+```
+
+```ocaml
+# Addr.set boxy_center { x = 1; y = 1 }
+Line 1, characters 10-21:
+Error: The value boxy_center has type point addr
+       but an expression was expected of type 'a addr
+       The kind of point is immutable_data
+         because of the definition of point at line 1, characters 1-34.
+       But the kind of point must be a subkind of
+           value_or_null mod external64
+         because it's the layout polymorphic type in an external declaration
+         ([@layout_poly] forces all variables of layout 'any' to be
+         representable at call sites).
+# Addr.modify boxy_center { x = 1; y = 1 }
+- : unit = ()
+```
+
+Our call to `Addr.set` above is rejected by the type checker, because a `point` is a
+heap-allocated pointer, and so mutating a field containing a `point` requires a write
+barrier.
+
+## `Slice`
+
+An `'a Slice.t` is a reference to zero
+or more `'a`s stored contiguously in memory. It is similar to a (mutable) slice in Rust.
+Like `Addr`, `Slice` exposes one function for reading,
+`get`, and two functions for writing,
+`set` and
+`modify`, with the same caveats
+regarding the `caml_modify` write barrier.
+
+The `of_array` and
+`of_bytes` functions can be used
+to construct a slice referring to the contents of an `array` or `bytes`, respectively.
+`sub` can be used to narrow one's
+view to a sub-slice of the original.
+`addr_at` can be used to safely
+obtain an `Addr.t` for the `n`th element of a slice, raising if `n` is out of bounds,
+while `ptr_at` can be used to
+unsafely obtain a `Ptr.t` for the `n`th element of a slice, performing no bounds checks.
+
+## Mutability and Visibility
+
+Just as block indices are split into mutable (`Idx`) and immutable (`Idx.Imm`) varieties,
+so too are pointers, references, and slices.
+`Ptr.Imm`,
+`Addr.Imm`, and
+`Slice.Imm` each provide a version of
+their respective interfaces, specialized to immutable memory.
+
+**But this is _NOT_ the same as the pointer, reference, or slice itself being immutable!**
+
+It is, in fact, a stronger guarantee, that _nobody_ can mutate the memory. This allows the
+compiler to generate more efficient code: the memory cannot possibly change between two
+reads, so any two `Ptr.Imm.unsafe_get`, `Addr.Imm.get`, or `Slice.Imm.get` calls at the
+same location can be merged into one. On the other hand, each `Ptr.unsafe_get`,
+`Addr.get`, or `Slice.get` will result in a fresh load from memory. It also allows the
+`Imm` types to be covariant in `'a`.
+
+But it can also be a restriction. For example, consider an API that takes a reference and
+promises not to mutate it:
+
+```ocaml skip
+val compare_addrs : 'a Addr.t @ local read -> 'a Addr.t @ local read -> int
+```
+
+It would be a mistake for this API to demand that its argument be an `Addr.Imm.t`, since
+this would preclude using it with mutable memory, when really the mutability of said
+memory is irrelevant. Instead, it should use the `read` mode from the _visibility_ axis,
+as shown above.
+
+Throughout `Ox`, you will find that we use visibility modes - `read_write`, `read`,
+`write`, and `immutable` - as the primary mechanism for tracking the permission to read
+and/or write mutable memory. You can find more documentation on these modes
+[here](https://oxcaml.org/documentation/modes/intro/).
+
+A good rule of thumb is that non-`Imm` types should be preferred in argument position, but
+`Imm` types can be used in return position, if possible. _Producing_ a reference to
+immutable memory can only give the caller more power, and it can always be downgraded to a
+mutable reference `@ read` via `Ptr.of_imm`, `Addr.of_imm`, or `Slice.of_imm`.
+
+## External Memory
+
+The `Ptr`, `Addr`, and `Slice` modules are compatible with any object allocated by the
+OCaml runtime. However, this comes at a cost: compared to their counterparts in Rust, each
+type in `Ox` is one word wider, so that it can carry around a pointer to a GC-managed heap
+block. Without this, the GC would be allowed to free memory out from underneath a
+reference, or move the underlying block without updating a pointer.
+
+This is a relatively small price in the grand scheme of things, but the most
+performance-sensitive   applications may instead opt to allocate objects in external
+memory, outside the OCaml heap. For this use case, we provide
+`Ptr.Ext`,
+`Addr.Ext`, and
+`Slice.Ext` modules, which are
+specialized to external memory, and thus able to omit the extra word. They are represented
+exactly the same as the corresponding types in Rust.
+
+Apart from the differences in representation, the `Ext` interfaces largely mirror their
+non-`Ext` counterparts. Two notable differences are that a `Ptr.Ext.t` can be constructed
+from a raw memory address via
+`create`, while the
+`unsafe_modify` and `modify` functions are omitted, since external memory cannot contain
+pointers back into the OCaml heap.
+
+# `Mem` and `Buf`
+
+While typed pointers, references, and slices each have their place, it is often convenient
+to work with _untyped_ pointers into external memory, and buffers of serialized bytes
+which may or may not correspond to any OCaml type. Consider, for example, the myriad uses
+of `Bigstring` and
+`Iobuf` throughout the tree.
+
+For this, `Ox` provides the `Mem` and `Buf` modules.
+
+## `Mem`
+
+A `Mem.t` is a raw, untyped pointer into
+external memory, represented by a one-word address, just as in C. There are two main
+motivations for the existence of `Mem`.
+
+First, sometimes it is useful to talk about a memory address, but it is not meaningful to
+talk about the type of the _data_ at that address. In C, this role is commonly filled by
+the `void *` type. For example, see
+[`memcmp`](https://man7.org/linux/man-pages/man3/memcmp.3.html),
+[`memcpy`](https://man7.org/linux/man-pages/man3/memcpy.3.html),
+[`memmove`](https://man7.org/linux/man-pages/man3/memmove.3.html), or
+[`memset`](https://man7.org/linux/man-pages/man3/memset.3.html). `Mem` itself exposes
+zero-overhead OxCaml bindings to these `libc` functions, as
+`compare_bytes`,
+`copy_nonoverlapping`,
+`copy`, and
+`fill`. One might reasonably ask why
+we don't simply use `unit# Ptr.Ext.t` for this purpose, but we feel that these use cases
+are sufficiently orthogonal from the rest of `Ptr.Ext` that it is simpler to have a
+separate API, rather than one type serving dual purposes.
+
+Second, when parsing binary protocols, one might need to reinterpret the pointee as a
+variety of (typically numeric) types of various widths. For example, consider parsing a
+64-bit integer followed by two packed 32-bit integers:
+
+```rust
+struct Data { a: i64, b: i32, c: i32 }
+```
+
+OxCaml does not yet have record packing, so we cannot simply express a pointer to this
+type as some sort of `data Ptr.Ext.t`, because we cannot define a `data` with the right
+layout.
+
+To parse one of these from a `unit# Ptr.Ext.t`, we'd have to constantly call
+`reinterpret_kind`:
+
+```ocaml
+type data = #{ a : i64; b : i32; c : i32 }
+
+let parse_data ptr =
+  let ptr = Ptr.Ext.reinterpret_kind ptr in
+  let a = Ptr.Ext.unsafe_get ptr in
+  let ptr = (Ptr.Ext.advance [@kind bits64]) ptr ~by:#1L in
+  let ptr = Ptr.Ext.reinterpret_kind ptr in
+  let b = Ptr.Ext.unsafe_get ptr in
+  let ptr = (Ptr.Ext.advance [@kind bits32]) ptr ~by:#1L in
+  let c = Ptr.Ext.unsafe_get ptr in
+  #{ a; b; c }
+;;
+```
+
+Instead, because `Mem.t` does not carry any information about the type of the pointee, we
+can expose a suite of functions that allow us to skip the reinterpretation:
+
+```ocaml
+let parse_data mem =
+  let a = Mem.get_i64 mem in
+  let mem = Mem.add mem #8L in
+  let b = Mem.get_i32 mem in
+  let mem = Mem.add mem #4L in
+  let c = Mem.get_i32 mem in
+  #{ a; b; c }
+;;
+```
+
+## `Buf`
+
+`Buf` is to `Mem` as `Slice` is to `Ptr`. That is, it is a `Mem.t` and a length,
+representing the number of contiguous bytes accessible starting from the location pointed
+to by the `Mem.t`.
+
+This makes `Buf` suitable for many of the use cases for which we have historically used
+`Bigstring`. Both modules provide an interface by which OxCaml code may interact with a
+region of off-heap memory, with bounds-checked accesses. The key advantage is that a
+`Bigstring.t` is itself a heap-allocated custom block, meaning that operations like `sub`
+_allocate on the heap_, and accessing the backing memory requires an additional
+indirection (though the compiler can optimize this away for successive reads through the
+same `Bigstring.t`). On the other hand, a
+`Buf.t` is an unboxed product, without
+any indirection, and not requiring any allocation.
+
+Furthermore, we envision that the `Buf` API may be extended to replace other APIs built on
+top of `Bigstring` as well, such as `Iobuf`. An `Iobuf` is a (heap-allocated) record,
+containing a pointer to a `Bigstring.t`, along with some `int`s representing a window
+into it. The mutability of the window is used to implement APIs like
+`Fill` and
+`Consume`, automatically advancing
+the window as the producer writes data into it, or the consumer reads data out of it. But
+this comes at a cost. The `Iobuf.t` itself is yet another layer of indirection, while
+several phantom types are needed to manage read/write permissions for both the backing
+`Bigstring.t` itself _and_ the window, yielding quite a complex interface.
+
+Because a `Buf.t` is not itself an allocation, we can implement functional `Fill` and
+`Consume` APIs that return a new `Buf.t` each time, rather than mutating an existing one.
+These might look something along the lines of:
+
+```ocaml skip
+module Fill : sig
+  val i32 : t @ local write -> i32 -> t @ local write
+  val i64 : t @ local write -> i64 -> t @ local write
+end
+
+module Consume : sig
+  val i32 : t @ local read -> #(t * i32) @ local read
+  val i64 : t @ local read -> #(t * i64) @ local read
+end
+```
+
+We will be able to extend this API in the future with support for uniqueness, including
+values which are `exclusive`ly borrowed but not `unique`ly owned.

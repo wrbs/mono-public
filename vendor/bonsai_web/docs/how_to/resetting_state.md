@@ -1,350 +1,208 @@
 # Resetting State
 
-We can reset all state created within some block of code by wrapping it
-in `Bonsai.with_model_resetter`:
+Wrap code in `Bonsai.with_model_resetter` to get an `Effect.t` that
+resets all Bonsai state in that code.
 
 ``` ocaml
-let two_counters (local_ graph) =
-  let%arr counter1 = State_examples.counter_ui graph
-  and counter2 = State_examples.counter_ui graph in
-  Vdom.Node.div
-    ~attrs:
-      [ {%css|
-          border: 1px solid black;
-          padding: 4px;
-        |}
-      ]
-    [ counter1; counter2 ]
+let resettable_counters (graph @ local) =
+  let counters, reset =
+    Bonsai.with_model_resetter
+      ~f:(fun graph ->
+        let%arr counter1 = Counter.component graph
+        and counter2 = Counter.component graph in
+        {%html|
+         <Bordered_card.view>
+           %{counter1} %{counter2}
+         </>
+        |})
+      graph
+  in
+  let%arr counters and reset in
+  {%html|<Reset_panel.view ~content:%{counters} ~reset />|}
 ;;
-
-let reset_ui (local_ graph) ~f =
-  let view, reset = Bonsai.with_model_resetter ~f graph in
-  let%arr view and reset in
-  Vdom.Node.div
-    [ view
-    ; Vdom.Node.button
-        ~attrs:[ Vdom.Attr.on_click (fun _ -> reset) ]
-        [ Vdom.Node.text "Reset" ]
-    ]
-;;
-
-let resettable_counters = reset_ui ~f:two_counters
 ```
 
-There's also a `Bonsai.with_model_resetter'`, which allows blocks of
-code to reset their own state:
+`Bonsai.with_model_resetter'` passes `~reset` into the inner code,
+letting the inner code reset its own state:
 
 ``` ocaml
-let resettable_counters_from_inside (local_ graph) =
-  Bonsai.with_model_resetter'
-    ~f:(fun ~reset (local_ graph) ->
-      let%arr counter1 = State_examples.counter_ui graph
-      and counter2 = State_examples.counter_ui graph
-      and reset in
-      Vdom.Node.div
-        ~attrs:
-          [ {%css|
-              border: 1px solid black;
-              padding: 4px;
-            |}
-          ]
-        [ counter1
-        ; Vdom.Node.button
-            ~attrs:[ Vdom.Attr.on_click (fun _ -> reset) ]
-            [ Vdom.Node.text "Reset" ]
-        ; counter2
-        ])
+module Counter = struct
+  let component (graph @ local) =
+    Bonsai.with_model_resetter'
+      ~f:(fun ~reset (graph @ local) ->
+        let%arr counter = Counter.component graph
+        and reset in
+        {%html|
+         <div
+           css="
+             display: flex;
+             gap: 16px;
+           "
+         >
+           %{counter}
+           <Reset_button.view ~reset />
+         </div>
+        |})
+      graph
+  ;;
+end
+```
+
+## Customizing Reset Behavior
+
+State constructors such as `Bonsai.state` or `Bonsai.state_machine`
+accept a `reset` function that controls what happens when their state
+gets reset by a model resetter. Here are a couple common patterns for
+using this function to customize reset behavior.
+
+### Excluding State From Reset
+
+Sometimes we need to exclude state from the reset. For instance, a
+connection status could be Bonsai state that is mirroring the status of
+an external, non-Bonsai service. In that case, resetting would cause the
+UI to report the wrong status while the connection itself remains
+unchanged.
+
+> Wait until the status shows "Connected", then reset the demo. The
+> timer should reset and the status will show "Disconnected" even though
+> the connection itself has not changed.
+
+``` ocaml
+(* [Connection_status] mirrors the connection's status into Bonsai state by
+   subscribing to [on_status_change]. *)
+module Connection_status = struct
+  let component (graph @ local) =
+    let status, set_status = Bonsai.state `Disconnected graph in
+    Bonsai.Edge.lifecycle
+      ~on_activate:
+        (let%arr set_status in
+         Connection.on_status_change conn set_status)
+      graph;
+    let%arr status in
+    {%html|<Status_indicator.view ~status />|}
+  ;;
+end
+
+let component, reset =
+  Bonsai.with_model_resetter
+    ~f:(fun graph ->
+      let%arr status_ui = Connection_status.component graph
+      and timer = Timer.component graph in
+      {%html|
+       <Bordered_card.view>
+         %{status_ui} %{timer}
+       </>
+      |})
     graph
 ;;
 ```
 
-## Advanced: Customizing Reset Behavior
+Instead, pass an identity function to `~reset` to preserve the current
+value:
 
-By default, when the effect from a `with_model_resetter` is scheduled,
-it resets all states instantiated inside it to their `default_model`s.
-In most cases, this is the desired behaviour. However, there are a
-couple of niche situations where you might want to customize the
-behaviour by providing a custom `reset` function on state creation.
-
-### Ignoring Resets
-
-One use case of Bonsai state is tracking some non-Bonsai value. For
-instance, let's say we want to use the following API for getting the
-status of an RPC connection:
+> Reset the demo. The timer still resets, but the connection status is
+> preserved.
 
 ``` ocaml
-module Connection : sig
-  (* Some generic connection type that doesn't know of Bonsai *)
-  type t
-
-  (* Connect to some resource *)
-  val create : uri:string -> t
-
-  (* Notify subscribers whenever the connection status changes *)
-  val on_status_change
-    :  t
-    -> ([ `Connected | `Connecting | `Disconnected ] -> unit Effect.t)
-    -> unit Effect.t
+module Connection_status = struct
+  let component (graph @ local) =
+    let status, set_status =
+      Bonsai.state
+      (* Passing an identity function to [~reset] prevents the state from
+         being reset by [Bonsai.with_model_resetter] *)
+        ~reset:(fun model_when_reset -> model_when_reset)
+        `Disconnected
+        graph
+    in
+    Bonsai.Edge.lifecycle
+      ~on_activate:
+        (let%arr set_status in
+         Connection.on_status_change conn set_status)
+      graph;
+    let%arr status in
+    {%html|<Status_indicator.view ~status />|}
+  ;;
 end
 ```
 
-We could make its status available as a `Bonsai.t` by creating some
-state, and updating it via the `on_status_change` subscription:
+> ‼️ Bonsai has some optimizations that apply when a state machine's
+> current model equals its default model. Returning a non-default model
+> from `reset` can interfere with these optimizations, so only do this
+> when necessary.
+
+### Cleaning Up During Reset
+
+Sometimes Bonsai state causes side effects that also need to be cleaned
+up during reset. For example, resetting an upload queue should cancel
+its in-progress uploads.
+
+To clean up other side effects, use `Bonsai.state_machine`. Its `~reset`
+function receives an `Apply_action_context.t` which can be used to
+schedule cleanup effects.
+
+> Start an upload, then reset before it finishes. Notice how the upload
+> reappears and continues progressing after reset.
 
 ``` ocaml
-let connection_status (local_ graph) conn
-  : [ `Connected | `Connecting | `Disconnected ] Bonsai.t
-  =
-  let status, set_status = Bonsai.state `Disconnected graph in
-  let register_status_change =
-    let%arr set_status in
-    Connection.on_status_change conn set_status
-  in
-  let () = Bonsai.Edge.lifecycle ~on_activate:register_status_change graph in
-  status
-;;
-```
-
-We could then use this `status Bonsai.t` as an input to a UI that lets
-the user know if they are connected:
-
-``` ocaml
-let conn = Connection.create ~uri:"https://google.com"
-
-let connection_status_ui (local_ graph) =
-  let connection_status =
-    match%sub connection_status graph conn with
-    | `Connected -> Bonsai.return (Vdom.Node.div [ Vdom.Node.text "Connected" ])
-    | `Connecting -> Bonsai.return (Vdom.Node.div [ Vdom.Node.text "Connecting" ])
-    | `Disconnected -> Bonsai.return (Vdom.Node.div [ Vdom.Node.text "Disconnected" ])
-  in
-  let%arr connection_status in
-  Vdom.Node.div [ connection_status ]
-;;
-```
-
-This works fine, but things get a bit dicey if our connection status
-function is included transitively in a call to `with_model_resetter`.
-For example:
-
-``` ocaml
-let connection_and_counters (local_ graph) =
-  let%arr connection_status_ui = connection_status_ui graph
-  and counters = two_counters graph in
-  Vdom.Node.div [ connection_status_ui; counters ]
-;;
-
-let resettable_ui = reset_ui ~f:connection_and_counters
-```
-
-The `state` we use to track `connection_status` isn't really *state*: it
-should persist across model resets. But if you click the reset, in
-addition to resetting the counters, the connection status switches to
-"Disconnected" until the next time the connection status *actually*
-changes.
-
-We can exclude state from being reset by providing a custom `reset`
-function:
-
-``` ocaml
-let connection_status (local_ graph) conn
-  : [ `Connected | `Connecting | `Disconnected ] Bonsai.t
-  =
-  let status, set_status =
-    Bonsai.state ~reset:(fun model_when_reset -> model_when_reset) `Disconnected graph
-  in
-  let register_status_change =
-    let%arr set_status in
-    Connection.on_status_change conn set_status
-  in
-  let () = Bonsai.Edge.lifecycle ~on_activate:register_status_change graph in
-  status
-;;
-```
-
-And now we observe the correct reset behaviour for both the counter and
-connection status UIs:
-
-```{=html}
-<aside>
-```
-Bonsai has some optimizations that apply when a state machine's current
-model is equal to its default model. Customizing `reset` to return
-something other than the default model can impact these optimizations,
-so you should only do it when necessary.
-```{=html}
-</aside>
-```
-### Performing Cleanup
-
-In contrast, some Bonsai state machines may serve as the source of truth
-for data, and work to make the *outside world* be consistent with that
-data. For example, a trading UI might have a component that keeps track
-of open/filled orders, and issues requests to an exchange to enact those
-orders.
-
-An over-simplified interface for an exchange might look like:
-
-``` ocaml
-module Exchange : sig
-  module Order_id = Int
-
-  (* A connection to an exchange *)
-  type t
-  type event = Fill of Order_id.t
-
-  val create : unit -> t
-
-  (* Sends an order to the exchange *)
-  val send_order : t -> Order_id.t -> unit Effect.t
-
-  (* Cancels an open order on the exchange *)
-  val cancel_order : t -> Order_id.t -> unit Effect.t
-
-  (* Subscribe to notifications of which orders have been filled *)
-  val subscribe : t -> (event -> unit Effect.t) -> unit Effect.t
-end
-```
-
-And we could write a state machine that lets users create and track
-their open and filled orders:
-
-``` ocaml
-module Model = struct
-  type t =
-    { open_orders : Order_id.Set.t
-    ; filled_orders : Order_id.t list
-    ; next_order_id : int
-    }
-
-  let empty = { open_orders = Order_id.Set.empty; filled_orders = []; next_order_id = 0 }
-end
-
-module Action = struct
-  type t =
-    | Create_ui_order
-    | Received_fill of Exchange.Order_id.t
-end
-
-let order_manager (exchange : Exchange.t) (local_ graph) =
-  let model, inject_action =
+(* [Upload_queue] tracks in-progress uploads in a state machine, sending
+   new uploads to the upload service. *)
+module Upload_queue = struct
+  let upload_state upload_service (graph @ local) =
     Bonsai.state_machine
       ~default_model:Model.empty
-      ~apply_action:
-        (fun
-          context { open_orders; next_order_id; filled_orders } (action : Action.t) ->
-        match action with
-        | Create_ui_order ->
-          let this_order_id = next_order_id in
-          let open_orders = Set.add open_orders this_order_id in
-          Apply_action_context.schedule_event
-            context
-            (Exchange.send_order exchange this_order_id);
-          { open_orders; next_order_id = this_order_id + 1; filled_orders }
-        | Received_fill order_id ->
-          let filled_orders = filled_orders @ [ order_id ] in
-          let open_orders = Set.remove open_orders order_id in
-          { open_orders; next_order_id; filled_orders })
+      ~apply_action:(apply_action upload_service)
       graph
-  in
-  let subscribe_to_exchange =
-    let%arr inject_action in
-    Exchange.subscribe exchange (fun (Fill order_id) ->
-      inject_action (Received_fill order_id))
-  in
-  let () = Bonsai.Edge.lifecycle ~on_activate:subscribe_to_exchange graph in
-  let inject_new_order =
-    let%arr inject_action in
-    inject_action Create_ui_order
-  in
-  let open_orders =
-    let%arr { open_orders; _ } = model in
-    open_orders
-  in
-  let filled_orders =
-    let%arr { filled_orders; _ } = model in
-    filled_orders
-  in
-  open_orders, filled_orders, inject_new_order
+  ;;
+
+  let component upload_service (graph @ local) =
+    let model, inject_action = upload_state upload_service graph in
+    let subscribe_to_uploads =
+      let%arr inject_action in
+      Upload_service.subscribe upload_service (function
+        | Progress (upload_id, progress) ->
+          inject_action (Action.Upload_progressed (upload_id, progress))
+        | Finished upload_id ->
+          inject_action (Action.Upload_finished upload_id))
+    in
+    let () =
+      Bonsai.Edge.lifecycle ~on_activate:subscribe_to_uploads graph
+    in
+    let%arr { Model.in_progress_uploads; completed_uploads; _ } = model
+    and inject_action in
+    {%html|
+     <Upload_panel.view
+       ~in_progress_uploads:%{Map.to_alist in_progress_uploads}
+       ~completed_uploads
+       ~start_upload:%{inject_action Action.Start_upload}
+     />
+    |}
+  ;;
+end
+
+let component, reset =
+  Bonsai.with_model_resetter
+    ~f:(Upload_queue.component upload_service_without_cleanup)
+    graph
 ;;
 ```
 
-Our `order_manager` keeps track of open and filled orders that we get
-from the exchange. It also provides an action we can inject to open an
-order. When it receives that action, it updates its state and also sends
-an order to the exchange, keeping the state of the outside world in sync
-with itself.
-
-We can incorporate our `order_manager` into our trading UI:
+Instead, use the reset context to cancel each in-progress upload before
+discarding the model:
 
 ``` ocaml
-let trading_ui exchange (local_ graph) =
-  let open_orders, filled_orders, inject_new_order = order_manager exchange graph in
-  let%arr open_orders and filled_orders and inject_new_order in
-  Vdom.Node.div
-    [ Vdom.Node.text [%string "Open orders:"]
-    ; Vdom.Node.sexp_for_debugging [%sexp (open_orders : Order_id.Set.t)]
-    ; Vdom.Node.text [%string "Filled orders:"]
-    ; Vdom.Node.sexp_for_debugging [%sexp (filled_orders : Order_id.t list)]
-    ; Vdom.Node.button
-        ~attrs:[ Vdom.Attr.on_click (fun _ -> inject_new_order) ]
-        [ Vdom.Node.text "New order" ]
-    ]
+let upload_state upload_service (graph @ local) =
+  Bonsai.state_machine
+    ~default_model:Model.empty
+    ~apply_action:(apply_action upload_service)
+    ~reset:(fun context (model : Model.t) ->
+      let ( (* Cancel all in-flight uploads *) ) =
+        Map.iter_keys model.in_progress_uploads ~f:(fun upload_id ->
+          Apply_action_context.schedule_event
+            context
+            (Upload_service.cancel_upload upload_service upload_id))
+      in
+      Model.empty)
+    graph
 ;;
 ```
 
-However, as in the previous example, something weird starts to happen if
-our trading UI happens to be nested in a model resetter. In the demo
-below, try resetting the computation when there are open orders.
-
-As you may have noticed, we can still receive fills for orders that were
-opened before resetting our model, even though resetting the model was
-supposed to restore our state to `Model.default`, which has no open
-orders.
-
-Resetting the model doesn't automatically cancel our open orders on the
-exchange: we need to do this ourselves. We'll change the use of
-`Bonsai.state_machine`, providing a `reset` implementation that uses the
-`Apply_action_context.t` parameter:
-
-``` ocaml
-  let model, inject_action =
-    Bonsai.state_machine
-      ~default_model:Model.empty
-      ~apply_action:
-        (fun
-          context { open_orders; next_order_id; filled_orders } (action : Action.t) ->
-        match action with
-        | Create_ui_order ->
-          let this_order_id = next_order_id in
-          let open_orders = Set.add open_orders this_order_id in
-          Apply_action_context.schedule_event
-            context
-            (Exchange.send_order exchange this_order_id);
-          { open_orders; next_order_id = this_order_id + 1; filled_orders }
-        | Received_fill order_id ->
-          let filled_orders = filled_orders @ [ order_id ] in
-          let open_orders = Set.remove open_orders order_id in
-          { open_orders; next_order_id; filled_orders })
-      ~reset:(fun context (model : Model.t) ->
-        Set.iter model.open_orders ~f:(fun order_id ->
-          Apply_action_context.schedule_event
-            context
-            (Exchange.cancel_order exchange order_id));
-        Model.empty)
-      graph
-  in
-```
-
-With this new reset behaviour, orders don't persist between model
-resets.
-
-```{=html}
-<aside>
-```
-Using model-reset events to cancel orders on an exchange is a pretty
-contrived example. In practice, there are better ways to build this UI,
-since your web client shouldn't be the source of truth for your orders.
-```{=html}
-</aside>
-```

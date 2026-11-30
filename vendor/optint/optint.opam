@@ -1,4 +1,4 @@
-version: "0.3.0"
+version: "0.3.1"
 opam-version: "2.0"
 maintainer:   [ "romain.calascibetta@gmail.com" ]
 authors:      "Romain Calascibetta"
@@ -9,8 +9,8 @@ dev-repo:     "git+https://github.com/mirage/optint.git"
 doc:          "https://mirage.github.io/optint/"
 synopsis:     "Efficient integer types on 64-bit architectures"
 description: """
-This library provides two new integer types, `Optint.t` and `Int63.t`, which
-guarantee efficient representation on 64-bit architectures and provide a
+This library provides two new integer types, `Optint.t` and `Optint.Int63.t`,
+which guarantee efficient representation on 64-bit architectures and provide a
 best-effort boxed representation on 32-bit architectures.
 
 Implementation depends on target architecture.
@@ -26,3 +26,4 @@ depends: [
   "monolith" {with-test}
   "fmt" {with-test}
 ]
+x-maintenance-intent: [ "(latest)" ]

@@ -8,7 +8,7 @@
    (global $await_blocking_futex (mut i32)
      (i32.const 0))
 
-   (func (export "await_blocking_futex_get")
+   (func (export "await_blocking_futex_create")
       (param (ref eq)) (result (ref eq))
       (ref.i31 (i32.const 0)))
 

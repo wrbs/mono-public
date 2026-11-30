@@ -1,6 +1,6 @@
 (library
  (name concurrent)
  (public_name concurrent)
- (libraries await base portable)
+ (libraries await base concurrent_io concurrent_kernel)
  (preprocess
-  (pps ppx_jane -compare-require-explicit-locality)))
+  (pps ppx_jane)))

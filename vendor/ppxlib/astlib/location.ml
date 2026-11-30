@@ -25,6 +25,7 @@ module Error = struct
     kind : location_report_kind;
     main : location_msg;
     sub : location_msg list;
+    footnote : Format_doc.t option;
   }
 
   type t (*IF_AT_LEAST 408 = Ocaml_common.Location.error *) (*IF_NOT_AT_LEAST 408 = old_t *)
@@ -95,6 +96,7 @@ module Error = struct
       kind = Report_error;
       main = mk loc txt;
       sub = List.map (fun { loc; txt } -> mk loc txt) sub;
+      footnote = None;
     }
 
   let make ~sub msg =

@@ -339,34 +339,44 @@ module Middleware = struct
 
   module Auto_placement = struct
     module Options = struct
-      type t =
-        { alignment : Alignment.t option
-        ; padding : float option
-        }
+      type t = Ojs.t
 
-      let rec t_of_js : Ojs.t -> t =
-        fun (x44 : Ojs.t) ->
-        { alignment =
-            Ojs.option_of_js Alignment.t_of_js (Ojs.get_prop_ascii x44 "alignment")
-        ; padding = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x44 "padding")
-        }
+      let rec t_of_js : Ojs.t -> t = fun (x42 : Ojs.t) -> x42
+      and t_to_js : t -> Ojs.t = fun (x41 : Ojs.t) -> x41
 
-      and t_to_js : t -> Ojs.t =
-        fun (x41 : t) ->
-        Ojs.obj
-          [| "alignment", Ojs.option_to_js Alignment.t_to_js x41.alignment
-           ; "padding", Ojs.option_to_js Ojs.float_to_js x41.padding
-          |]
+      let create
+        :  ?alignment:Alignment.t -> ?allowed_placements:Placement.t list
+        -> ?padding:float -> unit -> t
+        =
+        fun ?alignment:(x43 : Alignment.t option)
+          ?allowed_placements:(x44 : Placement.t list option)
+          ?padding:(x45 : float option)
+          () ->
+        let x46 = Ojs.empty_obj () in
+        (match x43 with
+         | Some x50 -> Ojs.set_prop_ascii x46 "alignment" (Alignment.t_to_js x50)
+         | None -> ());
+        (match x44 with
+         | Some x48 ->
+           Ojs.set_prop_ascii
+             x46
+             "allowedPlacements"
+             (Ojs.list_to_js Placement.t_to_js x48)
+         | None -> ());
+        (match x45 with
+         | Some x47 -> Ojs.set_prop_ascii x46 "padding" (Ojs.float_to_js x47)
+         | None -> ());
+        t_of_js x46
       ;;
     end
 
     let create : Options.t -> t =
-      fun (x47 : Options.t) ->
+      fun (x51 : Options.t) ->
       t_of_js
         (Ojs.call
            (Ojs.get_prop_ascii Ojs.global "FloatingUIDOM")
            "autoPlacement"
-           [| Options.t_to_js x47 |])
+           [| Options.t_to_js x51 |])
     ;;
   end
 
@@ -378,27 +388,27 @@ module Middleware = struct
         }
 
       let rec t_of_js : Ojs.t -> t =
-        fun (x51 : Ojs.t) ->
-        { element = Js.t_of_js Dom_html.element_of_js (Ojs.get_prop_ascii x51 "element")
-        ; padding = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x51 "padding")
+        fun (x55 : Ojs.t) ->
+        { element = Js.t_of_js Dom_html.element_of_js (Ojs.get_prop_ascii x55 "element")
+        ; padding = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x55 "padding")
         }
 
       and t_to_js : t -> Ojs.t =
-        fun (x48 : t) ->
+        fun (x52 : t) ->
         Ojs.obj
-          [| "element", Js.t_to_js Dom_html.element_to_js x48.element
-           ; "padding", Ojs.option_to_js Ojs.float_to_js x48.padding
+          [| "element", Js.t_to_js Dom_html.element_to_js x52.element
+           ; "padding", Ojs.option_to_js Ojs.float_to_js x52.padding
           |]
       ;;
     end
 
     let create : Options.t -> t =
-      fun (x54 : Options.t) ->
+      fun (x58 : Options.t) ->
       t_of_js
         (Ojs.call
            (Ojs.get_prop_ascii Ojs.global "FloatingUIDOM")
            "arrow"
-           [| Options.t_to_js x54 |])
+           [| Options.t_to_js x58 |])
     ;;
   end
 end
@@ -417,28 +427,28 @@ module Reference_element = struct
       }
 
     let rec t_of_js : Ojs.t -> t =
-      fun (x56 : Ojs.t) ->
-      { width = Ojs.float_of_js (Ojs.get_prop_ascii x56 "width")
-      ; height = Ojs.float_of_js (Ojs.get_prop_ascii x56 "height")
-      ; x = Ojs.float_of_js (Ojs.get_prop_ascii x56 "x")
-      ; y = Ojs.float_of_js (Ojs.get_prop_ascii x56 "y")
-      ; top = Ojs.float_of_js (Ojs.get_prop_ascii x56 "top")
-      ; left = Ojs.float_of_js (Ojs.get_prop_ascii x56 "left")
-      ; right = Ojs.float_of_js (Ojs.get_prop_ascii x56 "right")
-      ; bottom = Ojs.float_of_js (Ojs.get_prop_ascii x56 "bottom")
+      fun (x60 : Ojs.t) ->
+      { width = Ojs.float_of_js (Ojs.get_prop_ascii x60 "width")
+      ; height = Ojs.float_of_js (Ojs.get_prop_ascii x60 "height")
+      ; x = Ojs.float_of_js (Ojs.get_prop_ascii x60 "x")
+      ; y = Ojs.float_of_js (Ojs.get_prop_ascii x60 "y")
+      ; top = Ojs.float_of_js (Ojs.get_prop_ascii x60 "top")
+      ; left = Ojs.float_of_js (Ojs.get_prop_ascii x60 "left")
+      ; right = Ojs.float_of_js (Ojs.get_prop_ascii x60 "right")
+      ; bottom = Ojs.float_of_js (Ojs.get_prop_ascii x60 "bottom")
       }
 
     and t_to_js : t -> Ojs.t =
-      fun (x55 : t) ->
+      fun (x59 : t) ->
       Ojs.obj
-        [| "width", Ojs.float_to_js x55.width
-         ; "height", Ojs.float_to_js x55.height
-         ; "x", Ojs.float_to_js x55.x
-         ; "y", Ojs.float_to_js x55.y
-         ; "top", Ojs.float_to_js x55.top
-         ; "left", Ojs.float_to_js x55.left
-         ; "right", Ojs.float_to_js x55.right
-         ; "bottom", Ojs.float_to_js x55.bottom
+        [| "width", Ojs.float_to_js x59.width
+         ; "height", Ojs.float_to_js x59.height
+         ; "x", Ojs.float_to_js x59.x
+         ; "y", Ojs.float_to_js x59.y
+         ; "top", Ojs.float_to_js x59.top
+         ; "left", Ojs.float_to_js x59.left
+         ; "right", Ojs.float_to_js x59.right
+         ; "bottom", Ojs.float_to_js x59.bottom
         |]
     ;;
   end
@@ -447,19 +457,19 @@ module Reference_element = struct
     type t = { get_bounding_client_rect : unit -> Client_rect_object.t }
 
     let rec t_of_js : Ojs.t -> t =
-      fun (x58 : Ojs.t) ->
+      fun (x62 : Ojs.t) ->
       { get_bounding_client_rect =
           (fun () ->
             Client_rect_object.t_of_js
-              (Ojs.apply (Ojs.get_prop_ascii x58 "getBoundingClientRect") [||]))
+              (Ojs.apply (Ojs.get_prop_ascii x62 "getBoundingClientRect") [||]))
       }
 
     and t_to_js : t -> Ojs.t =
-      fun (x57 : t) ->
+      fun (x61 : t) ->
       Ojs.obj
         [| ( "getBoundingClientRect"
            , Ojs.fun_to_js 1 (fun _ ->
-               Client_rect_object.t_to_js (x57.get_bounding_client_rect ())) )
+               Client_rect_object.t_to_js (x61.get_bounding_client_rect ())) )
         |]
     ;;
   end
@@ -470,10 +480,10 @@ module Reference_element = struct
     ]
 
   let rec t_to_js : t -> Ojs.t =
-    fun (x59 : [ `Virtual of Virtual_element.t | `Dom of Dom_html.element Js.t ]) ->
-    match x59 with
-    | `Virtual x60 -> Virtual_element.t_to_js x60
-    | `Dom x61 -> Js.t_to_js Dom_html.element_to_js x61
+    fun (x63 : [ `Virtual of Virtual_element.t | `Dom of Dom_html.element Js.t ]) ->
+    match x63 with
+    | `Virtual x64 -> Virtual_element.t_to_js x64
+    | `Dom x65 -> Js.t_to_js Dom_html.element_to_js x65
   ;;
 end
 
@@ -486,20 +496,20 @@ module Compute_position = struct
       }
 
     let rec t_of_js : Ojs.t -> t =
-      fun (x69 : Ojs.t) ->
+      fun (x73 : Ojs.t) ->
       { placement =
-          Ojs.option_of_js Placement.t_of_js (Ojs.get_prop_ascii x69 "placement")
-      ; strategy = Strategy.t_of_js (Ojs.get_prop_ascii x69 "strategy")
+          Ojs.option_of_js Placement.t_of_js (Ojs.get_prop_ascii x73 "placement")
+      ; strategy = Strategy.t_of_js (Ojs.get_prop_ascii x73 "strategy")
       ; middleware =
-          Ojs.list_of_js Middleware.t_of_js (Ojs.get_prop_ascii x69 "middleware")
+          Ojs.list_of_js Middleware.t_of_js (Ojs.get_prop_ascii x73 "middleware")
       }
 
     and t_to_js : t -> Ojs.t =
-      fun (x66 : t) ->
+      fun (x70 : t) ->
       Ojs.obj
-        [| "placement", Ojs.option_to_js Placement.t_to_js x66.placement
-         ; "strategy", Strategy.t_to_js x66.strategy
-         ; "middleware", Ojs.list_to_js Middleware.t_to_js x66.middleware
+        [| "placement", Ojs.option_to_js Placement.t_to_js x70.placement
+         ; "strategy", Strategy.t_to_js x70.strategy
+         ; "middleware", Ojs.list_to_js Middleware.t_to_js x70.middleware
         |]
     ;;
   end
@@ -511,28 +521,28 @@ module Compute_position = struct
       }
 
     let rec arrow_of_js : Ojs.t -> arrow =
-      fun (x75 : Ojs.t) ->
-      { x = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x75 "x")
-      ; y = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x75 "y")
+      fun (x79 : Ojs.t) ->
+      { x = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x79 "x")
+      ; y = Ojs.option_of_js Ojs.float_of_js (Ojs.get_prop_ascii x79 "y")
       }
 
     and arrow_to_js : arrow -> Ojs.t =
-      fun (x72 : arrow) ->
+      fun (x76 : arrow) ->
       Ojs.obj
-        [| "x", Ojs.option_to_js Ojs.float_to_js x72.x
-         ; "y", Ojs.option_to_js Ojs.float_to_js x72.y
+        [| "x", Ojs.option_to_js Ojs.float_to_js x76.x
+         ; "y", Ojs.option_to_js Ojs.float_to_js x76.y
         |]
     ;;
 
     type middleware_data = { arrow : arrow option }
 
     let rec middleware_data_of_js : Ojs.t -> middleware_data =
-      fun (x80 : Ojs.t) ->
-      { arrow = Ojs.option_of_js arrow_of_js (Ojs.get_prop_ascii x80 "arrow") }
+      fun (x84 : Ojs.t) ->
+      { arrow = Ojs.option_of_js arrow_of_js (Ojs.get_prop_ascii x84 "arrow") }
 
     and middleware_data_to_js : middleware_data -> Ojs.t =
-      fun (x78 : middleware_data) ->
-      Ojs.obj [| "arrow", Ojs.option_to_js arrow_to_js x78.arrow |]
+      fun (x82 : middleware_data) ->
+      Ojs.obj [| "arrow", Ojs.option_to_js arrow_to_js x82.arrow |]
     ;;
 
     type t =
@@ -544,54 +554,54 @@ module Compute_position = struct
       }
 
     let rec t_of_js : Ojs.t -> t =
-      fun (x84 : Ojs.t) ->
-      { x = Ojs.float_of_js (Ojs.get_prop_ascii x84 "x")
-      ; y = Ojs.float_of_js (Ojs.get_prop_ascii x84 "y")
-      ; placement = Placement.t_of_js (Ojs.get_prop_ascii x84 "placement")
-      ; strategy = Strategy.t_of_js (Ojs.get_prop_ascii x84 "strategy")
+      fun (x88 : Ojs.t) ->
+      { x = Ojs.float_of_js (Ojs.get_prop_ascii x88 "x")
+      ; y = Ojs.float_of_js (Ojs.get_prop_ascii x88 "y")
+      ; placement = Placement.t_of_js (Ojs.get_prop_ascii x88 "placement")
+      ; strategy = Strategy.t_of_js (Ojs.get_prop_ascii x88 "strategy")
       ; middleware_data =
-          Ojs.option_of_js middleware_data_of_js (Ojs.get_prop_ascii x84 "middlewareData")
+          Ojs.option_of_js middleware_data_of_js (Ojs.get_prop_ascii x88 "middlewareData")
       }
 
     and t_to_js : t -> Ojs.t =
-      fun (x82 : t) ->
+      fun (x86 : t) ->
       Ojs.obj
-        [| "x", Ojs.float_to_js x82.x
-         ; "y", Ojs.float_to_js x82.y
-         ; "placement", Placement.t_to_js x82.placement
-         ; "strategy", Strategy.t_to_js x82.strategy
-         ; "middlewareData", Ojs.option_to_js middleware_data_to_js x82.middleware_data
+        [| "x", Ojs.float_to_js x86.x
+         ; "y", Ojs.float_to_js x86.y
+         ; "placement", Placement.t_to_js x86.placement
+         ; "strategy", Strategy.t_to_js x86.strategy
+         ; "middlewareData", Ojs.option_to_js middleware_data_to_js x86.middleware_data
         |]
     ;;
   end
 
   type t = Ojs.t
 
-  let rec t_of_js : Ojs.t -> t = fun (x87 : Ojs.t) -> x87
-  and t_to_js : t -> Ojs.t = fun (x86 : Ojs.t) -> x86
+  let rec t_of_js : Ojs.t -> t = fun (x91 : Ojs.t) -> x91
+  and t_to_js : t -> Ojs.t = fun (x90 : Ojs.t) -> x90
 
   let then_ : t -> (Then_args.t -> unit) -> unit =
-    fun (x90 : t) (x88 : Then_args.t -> unit) ->
+    fun (x94 : t) (x92 : Then_args.t -> unit) ->
     (ignore : _)
       (Ojs.call
-         (t_to_js x90)
+         (t_to_js x94)
          "then"
-         [| Ojs.fun_to_js 1 (fun (x89 : Ojs.t) -> x88 (Then_args.t_of_js x89)) |])
+         [| Ojs.fun_to_js 1 (fun (x93 : Ojs.t) -> x92 (Then_args.t_of_js x93)) |])
   ;;
 
   let create
     : anchor:Reference_element.t -> floating:Dom_html.element Js.t -> Options.t -> t
     =
-    fun ~anchor:(x91 : Reference_element.t)
-      ~floating:(x92 : Dom_html.element Js.t)
-      (x94 : Options.t) ->
+    fun ~anchor:(x95 : Reference_element.t)
+      ~floating:(x96 : Dom_html.element Js.t)
+      (x98 : Options.t) ->
     t_of_js
       (Ojs.call
          (Ojs.get_prop_ascii Ojs.global "FloatingUIDOM")
          "computePosition"
-         [| Reference_element.t_to_js x91
-          ; Js.t_to_js Dom_html.element_to_js x92
-          ; Options.t_to_js x94
+         [| Reference_element.t_to_js x95
+          ; Js.t_to_js Dom_html.element_to_js x96
+          ; Options.t_to_js x98
          |])
   ;;
 end
@@ -599,25 +609,25 @@ end
 module Auto_update_handle = struct
   type t = Ojs.t
 
-  let rec t_of_js : Ojs.t -> t = fun (x96 : Ojs.t) -> x96
-  and t_to_js : t -> Ojs.t = fun (x95 : Ojs.t) -> x95
+  let rec t_of_js : Ojs.t -> t = fun (x100 : Ojs.t) -> x100
+  and t_to_js : t -> Ojs.t = fun (x99 : Ojs.t) -> x99
 
   let create
     :  anchor:Reference_element.t -> floating:Dom_html.element Js.t
     -> update:(unit -> unit) -> t
     =
-    fun ~anchor:(x97 : Reference_element.t)
-      ~floating:(x98 : Dom_html.element Js.t)
-      ~update:(x100 : unit -> unit) ->
+    fun ~anchor:(x101 : Reference_element.t)
+      ~floating:(x102 : Dom_html.element Js.t)
+      ~update:(x104 : unit -> unit) ->
     t_of_js
       (Ojs.call
          (Ojs.get_prop_ascii Ojs.global "FloatingUIDOM")
          "autoUpdate"
-         [| Reference_element.t_to_js x97
-          ; Js.t_to_js Dom_html.element_to_js x98
-          ; Ojs.fun_to_js 1 (fun _ -> x100 ())
+         [| Reference_element.t_to_js x101
+          ; Js.t_to_js Dom_html.element_to_js x102
+          ; Ojs.fun_to_js 1 (fun _ -> x104 ())
          |])
   ;;
 
-  let cleanup : t -> unit = fun (x101 : t) -> (ignore : _) (Ojs.apply (t_to_js x101) [||])
+  let cleanup : t -> unit = fun (x105 : t) -> (ignore : _) (Ojs.apply (t_to_js x105) [||])
 end

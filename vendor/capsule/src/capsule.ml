@@ -6,4 +6,5 @@ open! Base
 
 module Blocking_sync = Capsule_blocking_sync
 module Prim = Capsule_prim
-include Prim.Extended
+
+include Prim.Extended (** @open *)

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 let derived_on_name = "derived_on"
 

@@ -34,6 +34,10 @@ let app ~dimensions (local_ graph) =
     in
     View.pad ~l:2 ~t:1 (View.hcat [ label; textbox ])
   in
+  let handler =
+    let%arr handler in
+    fun event -> Captured_or_ignored.capture (handler event)
+  in
   ~view, ~handler
 ;;
 
@@ -41,5 +45,5 @@ let command =
   Command.async_or_error ~summary:{|Demo of the textbox component!|}
   @@
   let%map_open.Command () = return () in
-  fun () -> start app
+  fun () -> Bonsai_term_devtools_kernel.start app
 ;;

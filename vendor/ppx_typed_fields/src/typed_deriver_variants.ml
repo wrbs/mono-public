@@ -1,4 +1,5 @@
-open! Base
+open! Ppx_helpers.Base_lite
+open Sexplib0.Sexp_conv
 open Ppxlib
 
 let gen_sig_t ~loc ~params =
@@ -182,30 +183,27 @@ let gen_partial_sig ~loc ~params =
         in
         psig_type Recursive [ td ]
       in
-      let sexp_of_t = [%sigi: val sexp_of_t : t -> Sexplib.Sexp.t] in
-      let sexp_of_t__stack =
-        [%sigi: val sexp_of_t__stack : t @ local -> Sexplib.Sexp.t @ local]
+      let suffix_items =
+        [%sigil:
+          val sexp_of_t : t -> Sexplib.Sexp.t
+          val sexp_of_t__stack : t @ local -> Sexplib.Sexp.t @ local
+          val t_of_sexp : Sexplib.Sexp.t -> t
+          val all : t list]
       in
-      let t_of_sexp = [%sigi: val t_of_sexp : Sexplib.Sexp.t -> t] in
-      let all = [%sigi: val all : t list] in
-      let pack =
-        let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
-        [%sigi: val pack : [%t field_type_constr] -> t]
+      let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
+      let prefix_items =
+        [%sigil:
+          [%%i field_type_declaration]
+          [%%i t_prime_type_declaration]
+          [%%i t_type_declaration]
+
+          val pack : [%t field_type_constr] -> t
+          val pack__local : [%t field_type_constr] @ local -> t @ local]
       in
-      let pack__local =
-        let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
-        [%sigi: val pack__local : [%t field_type_constr] @ local -> t @ local]
+      let any_items =
+        if is_any then [%sigil: val of_packed : Packed.t -> t] else [%sigil: ]
       in
-      pmty_signature
-        (signature
-           ([ field_type_declaration
-            ; t_prime_type_declaration
-            ; t_type_declaration
-            ; pack
-            ; pack__local
-            ]
-            @ (if is_any then [ [%sigi: val of_packed : Packed.t -> t] ] else [])
-            @ [ sexp_of_t; sexp_of_t__stack; t_of_sexp; all ]))
+      pmty_signature (signature (prefix_items @ any_items @ suffix_items))
     in
     psig_module
       (module_declaration
@@ -373,87 +371,84 @@ module Name_and_arity = struct
   end
 
   include T
-  include Comparator.Make (T)
+  module Set = Set.Make (T)
+  module Map = Map.Make (T)
 end
 
 let sanitize_type_declarations ~loc (type_declarations : type_declaration list) =
   let open (val Syntax.builder loc) in
   let names_taken_by_constructors =
-    List.fold
-      type_declarations
-      ~init:(Set.empty (module String))
-      ~f:(fun acc td -> Set.add acc td.ptype_name.txt)
+    List.fold type_declarations ~init:String.Set.empty ~f:(fun acc td ->
+      String.Set.add acc td.ptype_name.txt)
   in
   let types_that_need_a_different_name =
     let find_duplicates =
       object
-        inherit [Set.M(Name_and_arity).t] Ast_traverse.fold as super
+        inherit [Name_and_arity.Set.t] Ast_traverse.fold as super
 
         method! core_type ctype acc =
           let acc =
             match ctype.ptyp_desc with
             | Ptyp_constr ({ txt = Lident name; _ }, ctype_list)
-              when Set.mem names_taken_by_constructors name ->
+              when String.Set.mem names_taken_by_constructors name ->
               let arity = List.length ctype_list in
-              Set.add acc { name; arity }
+              Name_and_arity.Set.add acc { name; arity }
             | _ -> acc
           in
           super#core_type ctype acc
       end
     in
-    List.fold
-      type_declarations
-      ~init:(Set.empty (module Name_and_arity))
-      ~f:(fun acc td -> find_duplicates#type_declaration td acc)
+    List.fold type_declarations ~init:Name_and_arity.Set.empty ~f:(fun acc td ->
+      find_duplicates#type_declaration td acc)
   in
   let all_taken_names =
     let find_all_taken_names =
       object
-        inherit [Set.M(String).t] Ast_traverse.fold as super
-        method! string s acc = super#string s (Set.add acc s)
+        inherit [String.Set.t] Ast_traverse.fold as super
+        method! string s acc = super#string s (String.Set.add acc s)
       end
     in
-    List.fold
-      type_declarations
-      ~init:(Set.empty (module String))
-      ~f:(fun acc type_declaration ->
-        find_all_taken_names#type_declaration type_declaration acc)
+    List.fold type_declarations ~init:String.Set.empty ~f:(fun acc type_declaration ->
+      find_all_taken_names#type_declaration type_declaration acc)
   in
   let rec find_safe_name name taken_names =
-    match Set.mem taken_names name with
+    match String.Set.mem taken_names name with
     | true -> find_safe_name (name ^ "_") taken_names
     | false -> name
   in
   let unsafe_name_to_safe_name, _ =
-    Set.fold
+    Name_and_arity.Set.fold
       types_that_need_a_different_name
-      ~init:(Map.empty (module Name_and_arity), all_taken_names)
+      ~init:(Name_and_arity.Map.empty, all_taken_names)
       ~f:(fun (mapping, taken) ({ name; _ } as key) ->
         let safe_name = find_safe_name name taken in
-        let mapping' = Map.set mapping ~key ~data:safe_name in
-        let taken' = Set.add taken safe_name in
+        let mapping' = Name_and_arity.Map.set mapping ~key ~data:safe_name in
+        let taken' = String.Set.add taken safe_name in
         mapping', taken')
   in
   let rename_type_declarations =
-    Map.fold unsafe_name_to_safe_name ~init:[] ~f:(fun ~key ~data:safe_name acc ->
-      let params =
-        List.init key.arity ~f:(fun i ->
-          ptyp_var ("t" ^ Int.to_string i), (NoVariance, NoInjectivity))
-      in
-      let manifest =
-        ptyp_constr (Lident key.name |> Located.mk) (List.map params ~f:fst)
-      in
-      let new_td =
-        type_declaration
-          ~name:(Located.mk safe_name)
-          ~params
-          ~cstrs:[]
-          ~kind:Ptype_abstract
-          ~private_:Public
-          ~manifest:(Some manifest)
-          ()
-      in
-      new_td :: acc)
+    Name_and_arity.Map.fold
+      unsafe_name_to_safe_name
+      ~init:[]
+      ~f:(fun ~key ~data:safe_name acc ->
+        let params =
+          List.init key.Name_and_arity.arity ~f:(fun i ->
+            ptyp_var ("t" ^ Int.to_string i), (NoVariance, NoInjectivity))
+        in
+        let manifest =
+          ptyp_constr (Lident key.name |> Located.mk) (List.map params ~f:fst)
+        in
+        let new_td =
+          type_declaration
+            ~name:(Located.mk safe_name)
+            ~params
+            ~cstrs:[]
+            ~kind:Ptype_abstract
+            ~private_:Public
+            ~manifest:(Some manifest)
+            ()
+        in
+        new_td :: acc)
   in
   let type_declarations_with_updated_names =
     let update_names =
@@ -465,7 +460,7 @@ let sanitize_type_declarations ~loc (type_declarations : type_declaration list) 
             match ctype.ptyp_desc with
             | Ptyp_constr ({ txt = Lident name; loc }, ctype_list) ->
               let arity = List.length ctype_list in
-              (match Map.find unsafe_name_to_safe_name { name; arity } with
+              (match Name_and_arity.Map.find unsafe_name_to_safe_name { name; arity } with
                | None -> ctype
                | Some name -> ptyp_constr { txt = Lident name; loc } ctype_list)
             | _ -> ctype
@@ -726,12 +721,16 @@ let generate_str_body
       ()
   in
   let type_ids =
-    let type_ids =
+    let elements_with_type_ids, type_ids =
       Specific_generator.type_ids ~loc ~elements_to_convert ~core_type_params
+      |> List.unzip
     in
+    let type_ids = List.filter_opt type_ids in
     let type_id =
       let function_body =
-        Specific_generator.type_id_function_body ~loc ~elements_to_convert
+        Specific_generator.type_id_function_body
+          ~loc
+          ~elements_to_convert:elements_with_type_ids
       in
       let type_equal_t =
         List.fold
@@ -854,42 +853,6 @@ let generate_str_body
       let td = Typed_deriver.generate_packed_t_type_declaration ~loc ~core_type_params in
       pstr_type Recursive [ td ]
     in
-    let all =
-      let all_list_expression =
-        if is_any
-        then Specific_generator.all_body_any ~loc ~constructor_declarations
-        else Specific_generator.all_body ~loc ~constructor_declarations
-      in
-      [%stri let all = [%e all_list_expression]]
-    in
-    let compare =
-      [%stri
-        let compare { f = T x1 } { f = T x2 } =
-          Base.List.compare Base.Int.compare (__ord x1) (__ord x2)
-        ;;]
-    in
-    let compare__local =
-      [%stri
-        let compare__local ({ f = T x1 } @ local) ({ f = T x2 } @ local) =
-          Base.List.compare__local Base.Int.compare__local (__ord x1) (__ord x2)
-        ;;]
-    in
-    let equal =
-      [%stri let equal packed_1 packed_2 = compare packed_1 packed_2 |> Base.Int.equal 0]
-    in
-    let equal__local =
-      [%stri
-        let equal__local (packed_1 @ local) (packed_2 @ local) =
-          compare__local packed_1 packed_2 |> Base.Int.equal 0
-        ;;]
-    in
-    let hash_fold_t =
-      [%stri
-        let hash_fold_t state { f = T x } =
-          Base.List.hash_fold_t Base.Int.hash_fold_t state (__ord x)
-        ;;]
-    in
-    let hash = [%stri let hash t = Base.Hash.of_fold hash_fold_t t] in
     let pack ~local =
       let function_body =
         if is_any
@@ -912,8 +875,44 @@ let generate_str_body
         ~name_of_first_parameter:(Lident "field")
         ()
     in
-    let globalize_packed =
-      [%stri
+    let prefix_items =
+      [%str
+        [%%i packed_field]
+        [%%i t_prime_type_declaration]
+        [%%i t_type_declaration]
+
+        let all =
+          [%e
+            if is_any
+            then Specific_generator.all_body_any ~loc ~constructor_declarations
+            else Specific_generator.all_body ~loc ~constructor_declarations]
+        ;;
+
+        let compare { f = T x1 } { f = T x2 } =
+          Base.List.compare Base.Int.compare (__ord x1) (__ord x2)
+        ;;
+
+        let compare__local ({ f = T x1 } @ local) ({ f = T x2 } @ local) =
+          Base.List.compare__local Base.Int.compare__local (__ord x1) (__ord x2)
+        ;;
+
+        let equal packed_1 packed_2 = compare packed_1 packed_2 |> Base.Int.equal 0
+
+        let equal__local (packed_1 @ local) (packed_2 @ local) =
+          compare__local packed_1 packed_2 |> Base.Int.equal 0
+        ;;
+
+        let hash_fold_t state { f = T x } =
+          Base.List.hash_fold_t Base.Int.hash_fold_t state (__ord x)
+        ;;
+
+        let hash t = Base.Hash.of_fold hash_fold_t t
+
+        [%%i pack ~local:false]
+        [%%i pack ~local:true]]
+    in
+    let suffix_items =
+      [%str
         let globalize : t @ local -> t =
           [%e
             if is_any
@@ -923,32 +922,31 @@ let generate_str_body
                 ~elements_to_convert
             else
               Specific_generator.globalize_packed_function_body ~loc ~elements_to_convert]
-        ;;]
-    in
-    let sexp_of_packed ~stack =
-      let function_body =
-        if is_any
-        then Specific_generator.sexp_of_t_body_any ~loc ~elements_to_convert ~stack
-        else Specific_generator.sexp_of_t_body ~loc ~elements_to_convert ~stack
-      in
-      let name = Names.stackify "sexp_of_t" ~stack in
-      let pat =
-        match stack with
-        | false -> [%pat? packed]
-        | true -> ppat_constraint [%pat? packed] None (Ppxlib_jane.Shim.Modes.local ~loc)
-      in
-      [%stri let [%p pvar name] = fun [%p pat] -> [%e function_body]]
-    in
-    let packed_of_sexp =
-      let function_body =
-        if is_any
-        then Specific_generator.t_of_sexp_body_any ~loc ~elements_to_convert
-        else Specific_generator.t_of_sexp_body ~loc ~elements_to_convert
-      in
-      [%stri let t_of_sexp sexp = [%e function_body]]
-    in
-    let comparator =
-      [%stri
+        ;;
+
+        let sexp_of_t packed =
+          [%e
+            if is_any
+            then
+              Specific_generator.sexp_of_t_body_any ~loc ~elements_to_convert ~stack:false
+            else Specific_generator.sexp_of_t_body ~loc ~elements_to_convert ~stack:false]
+        ;;
+
+        let sexp_of_t__stack (packed @ local) =
+          [%e
+            if is_any
+            then
+              Specific_generator.sexp_of_t_body_any ~loc ~elements_to_convert ~stack:true
+            else Specific_generator.sexp_of_t_body ~loc ~elements_to_convert ~stack:true]
+        ;;
+
+        let t_of_sexp sexp =
+          [%e
+            if is_any
+            then Specific_generator.t_of_sexp_body_any ~loc ~elements_to_convert
+            else Specific_generator.t_of_sexp_body ~loc ~elements_to_convert]
+        ;;
+
         include Base.Comparator.Make__portable (struct
             type nonrec t = t
 
@@ -956,39 +954,20 @@ let generate_str_body
             let sexp_of_t = sexp_of_t
           end)]
     in
+    let any_items =
+      if is_any
+      then
+        [%str
+          let of_packed (packed : Packed.t) =
+            let { Packed.f = T field } = packed in
+            pack field
+          ;;]
+      else [%str]
+    in
     pstr_module
       (module_binding
          ~name:(Some (if is_any then "Packed_any" else "Packed") |> Located.mk)
-         ~expr:
-           (pmod_structure
-              ([ packed_field
-               ; t_prime_type_declaration
-               ; t_type_declaration
-               ; all
-               ; compare
-               ; compare__local
-               ; equal
-               ; equal__local
-               ; hash_fold_t
-               ; hash
-               ; pack ~local:false
-               ; pack ~local:true
-               ]
-               @ (if is_any
-                  then
-                    [ [%stri
-                        let of_packed (packed : Packed.t) =
-                          let { Packed.f = T field } = packed in
-                          pack field
-                        ;;]
-                    ]
-                  else [])
-               @ [ globalize_packed
-                 ; sexp_of_packed ~stack:false
-                 ; sexp_of_packed ~stack:true
-                 ; packed_of_sexp
-                 ; comparator
-                 ])))
+         ~expr:(pmod_structure (prefix_items @ any_items @ suffix_items)))
   in
   let packed = packed_gen ~is_any:false in
   let packed_any = packed_gen ~is_any:true in

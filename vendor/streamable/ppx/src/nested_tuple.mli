@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 (** an variable-arity [Streamable.Of_tuple] *)

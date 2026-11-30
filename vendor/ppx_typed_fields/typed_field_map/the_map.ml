@@ -2,7 +2,8 @@ open! Base
 include The_map_intf
 
 module%template.portable
-  [@modality p] Make_plain
+  [@modality p]
+  Make_plain
     (Key : Typed_fields_lib.Common.S)
     (Data : Data) =
 struct
@@ -38,7 +39,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make
+  [@modality p]
+  Make
     (Key : Typed_fields_lib.Common.S)
     (Data : Data) =
 struct
@@ -139,7 +141,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make_for_records
+  [@modality p]
+  Make_for_records
     (Key : Typed_fields_lib.S)
     (Data : Data) =
 struct

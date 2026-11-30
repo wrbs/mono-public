@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ocaml_common
 
 (** [string_of_tokens s] will return the OCaml tokens for s as a list. If there is a

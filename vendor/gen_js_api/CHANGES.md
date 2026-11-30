@@ -1,6 +1,35 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Support for binding to js_of_ocaml runtime primitives via `@`-prefixed payloads on `[@@js.global]` and `[@@@js.scope "@..."]`, enabling generated bindings to target values supplied by the JavaScript runtime.
+- Test suite updates adapted for wasm_of_ocaml.
+
+Version 1.1.6
+-------------
+
+- GPR#181: Upgrade ppxlib dependency to 0.37.0 (=> support OCaml 5.4)
+
+Version 1.1.5
+-------------
+
+- GPR#180: Fix for OCaml 5.3.0
+
+Version 1.1.4
+-------------
+
+- GPR#176: Remove references to joo_global_object (@hhugo)
+- GPR#175: Support for simple module construction (@sbriais)
+
+Version 1.1.3
+-------------
+
+- GPR#173: Compatibility with Wasm_of_ocaml (@vouillon)
+- GPR#171: Update build badge and remove unused travis config (@tmcgilchrist)
+
+
 Version 1.1.2
 -------------
 
@@ -8,6 +37,7 @@ Version 1.1.2
 
 Version 1.1.1
 -------------
+
 - GPR#167: Fix CI (@cannorin)
 - GPR#166: Support first class modules to treat type variables safely (@cannorin)
 

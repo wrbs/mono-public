@@ -8,6 +8,12 @@ let install_file ~(package : Package.Name.t) ~findlib_toolchain =
   | Some x -> sprintf "%s-%s.install" package (Context_name.to_string x)
 ;;
 
+let with_doc = Package_variable_name.with_doc
+
+let need_odoc_config (pkg : Package.t) =
+  pkg |> Package.depends |> List.exists ~f:(Package_dependency.has_constraint_on with_doc)
+;;
+
 module Package_paths = struct
   let opam_file (ctx : Build_context.t) (pkg : Package.t) =
     let opam_file = Package.opam_file pkg in
@@ -40,6 +46,14 @@ module Package_paths = struct
   let dune_package_file ctx pkg =
     let name = Package.name pkg in
     Path.Build.relative (build_dir ctx pkg) (Package.Name.to_string name ^ ".dune-package")
+  ;;
+
+  let odoc_config_file ctx pkg =
+    if need_odoc_config pkg
+    then (
+      let name = pkg |> Package.name |> Package.Name.to_string in
+      Some (Path.Build.relative (build_dir ctx pkg) (sprintf "%s.odoc-config.sexp" name)))
+    else None
   ;;
 
   let deprecated_dune_package_file ctx pkg name =
@@ -75,12 +89,12 @@ let check_runtime_deps_relative_path local_path ~loc ~lib_info =
 module Stanzas_to_entries : sig
   val stanzas_to_entries
     :  Super_context.t
-    -> Install.Entry.Sourced.t list Package.Name.Map.t Memo.t
+    -> Install.Entry.Sourced.Unexpanded.t list Package.Name.Map.t Memo.t
 end = struct
   let lib_ppxs ctx ~scope ~(lib : Library.t) =
     match lib.kind with
-    | Normal | Ppx_deriver _ -> Memo.return []
-    | Ppx_rewriter _ ->
+    | Virtual | Parameter | Dune_file (Normal | Ppx_deriver _) -> Memo.return []
+    | Dune_file (Ppx_rewriter _) ->
       Library.best_name lib
       |> Ppx_driver.ppx_exe ctx ~scope
       |> Resolve.Memo.read_memo
@@ -97,14 +111,16 @@ end = struct
       >>| Modules.With_vlib.modules
       >>| Option.some
     and+ foreign_archives =
-      match Lib_info.virtual_ lib with
-      | false -> Memo.return (Mode.Map.Multi.to_flat_list @@ Lib_info.foreign_archives lib)
-      | true ->
+      match Lib_info.kind lib with
+      | Dune_file _ ->
+        Memo.return (Mode.Map.Multi.to_flat_list @@ Lib_info.foreign_archives lib)
+      | Virtual ->
         let+ foreign_sources = Dir_contents.foreign_sources dir_contents in
         let name = Lib_info.name lib in
         let files = Foreign_sources.for_lib foreign_sources ~name in
         let { Lib_config.ext_obj; _ } = lib_config in
         Foreign.Sources.object_files files ~dir ~ext_obj
+      | Parameter -> Memo.return []
     in
     List.rev_append
       (List.rev_concat_map
@@ -149,12 +165,12 @@ end = struct
            | None -> subdir
            | Some lib_subdir -> Filename.concat lib_subdir subdir)
     in
-    fun section ~loc ?sub_dir ?dst fn ->
+    fun section ~loc ?sub_dir ?dst ~kind fn ->
       let entry =
-        Install.Entry.make
+        Install.Entry.Unexpanded.make
           section
           fn
-          ~kind:`File
+          ~kind
           ~dst:
             (let dst =
                match dst with
@@ -165,17 +181,17 @@ end = struct
              | None -> dst
              | Some dir -> sprintf "%s/%s" dir dst)
       in
-      Install.Entry.Sourced.create ~loc entry
+      Install.Entry.Sourced.Unexpanded.create ~loc entry
   ;;
 
   let doc_install_files ~loc mld_contents =
     List.rev_map mld_contents ~f:(fun (mld : Doc_sources.mld) ->
-      Install.Entry.make
-        ~kind:`File
+      Install.Entry.Unexpanded.make
+        ~kind:Install.Entry.Unexpanded.File
         ~dst:(sprintf "odoc-pages/%s" (Path.Local.to_string mld.in_doc))
         Section.Doc
         mld.path
-      |> Install.Entry.Sourced.create ~loc)
+      |> Install.Entry.Sourced.Unexpanded.create ~loc)
   ;;
 
   let lib_install_files
@@ -208,8 +224,8 @@ end = struct
         >>= Ml_sources.modules
               ~libs:(Scope.libs scope)
               ~for_:(Library (Lib_info.lib_id info |> Lib_id.to_local_exn))
-      and+ impl = Virtual_rules.impl sctx ~lib ~scope in
-      Vimpl.impl_modules impl modules |> Modules.With_vlib.split_by_lib
+      and+ impl = Virtual_rules.impl sctx ~lib ~scope ~for_:Ocaml in
+      Virtual_rules.impl_modules impl modules |> Modules.With_vlib.split_by_lib
     in
     let lib_src_dir = Lib_info.src_dir info in
     let sources =
@@ -241,16 +257,22 @@ end = struct
               in
               sub_dir, dst
           in
-          make_entry ?sub_dir Lib source ?dst))
+          make_entry ~kind:File ?sub_dir Lib source ?dst))
     in
     let additional_deps (loc, deps) =
       Lib_file_deps.eval deps ~expander ~loc ~paths:(Disallow_external lib_name)
-      >>| Path.Set.to_list_map ~f:(fun path ->
-        let path =
-          let path = path |> Path.as_in_build_dir_exn in
-          check_runtime_deps_relative_path ~lib_info:info ~loc (Path.Build.local path);
+      >>| Path.Set.to_list
+      >>= Memo.parallel_map ~f:(fun path ->
+        let path = Path.as_in_build_dir_exn path in
+        check_runtime_deps_relative_path ~lib_info:info ~loc (Path.Build.local path);
+        Dir_status.find_directory_target_ancestor
+          ~jsoo_enabled:Jsoo_rules.jsoo_enabled
           path
-        in
+        >>| function
+        | None -> path, Install.Entry.Unexpanded.File
+        | Some dir_target_path -> dir_target_path, Directory)
+      >>| Path.Build.Map.of_list_reduce ~f:(fun _ kind -> kind)
+      >>| Path.Build.Map.to_list_map ~f:(fun path kind ->
         let sub_dir =
           let src_dir = Path.Build.parent_exn path in
           match Path.Build.equal lib_src_dir src_dir with
@@ -260,11 +282,10 @@ end = struct
             |> Path.Local.descendant ~of_:(Path.Build.local lib_src_dir)
             |> Option.map ~f:Path.Local.to_string
         in
-        make_entry ?sub_dir Lib path)
+        make_entry ~kind ?sub_dir Lib path)
     in
-    let { Lib_config.has_native; ext_obj; _ } = lib_config in
     let { Lib_mode.Map.ocaml = { Mode.Dict.byte; native } as ocaml; melange } =
-      Mode_conf.Lib.Set.eval lib.modes ~has_native
+      Lib_info.modes info
     in
     let+ melange_runtime_entries = additional_deps lib.melange_runtime_deps
     and+ public_headers = additional_deps lib.public_headers
@@ -272,7 +293,19 @@ end = struct
       let obj_dir = Lib_info.obj_dir info in
       let cm_dir =
         let external_obj_dir =
-          Obj_dir.convert_to_external obj_dir ~dir:(Path.build dir)
+          let has_private_modules =
+            (* CR-someday rgrinberg: This is a bit of a hack because we are
+               installing private modules of the private library inside an
+               implementation that has no private modules. We should just stop
+               install the virtual library artifacts altogether since they're
+               already installed in their own directory. *)
+            let vlib_has_private_modules =
+              List.exists installable_modules.vlib ~f:(fun m ->
+                Module.visibility m = Private)
+            in
+            vlib_has_private_modules || Obj_dir.need_dedicated_public_dir obj_dir
+          in
+          Obj_dir.convert_to_external obj_dir ~dir:(Path.build dir) ~has_private_modules
         in
         fun m cm_kind ->
           let visibility = Module.visibility m in
@@ -292,25 +325,33 @@ end = struct
           | Some f -> [ cm_kind, f ])
         else []
       in
-      let common =
-        let virtual_library = Library.is_virtual lib in
-        fun m ->
-          let cm_file kind = Obj_dir.Module.cm_file obj_dir m ~kind in
-          let open Lib_mode.Cm_kind in
-          [ if_ (native || byte) (Ocaml Cmi, cm_file (Ocaml Cmi))
-          ; if_ native (Ocaml Cmx, cm_file (Ocaml Cmx))
-          ; if_ (byte && virtual_library) (Ocaml Cmo, cm_file (Ocaml Cmo))
-          ; if_
-              (native && virtual_library)
-              (Ocaml Cmx, Obj_dir.Module.o_file obj_dir m ~ext_obj)
-          ; if_ melange (Melange Cmi, cm_file (Melange Cmi))
-          ; if_ melange (Melange Cmj, cm_file (Melange Cmj))
-          ]
-          |> List.rev_concat
+      let common m =
+        let cm_file kind = Obj_dir.Module.cm_file obj_dir m ~kind in
+        let open Lib_mode.Cm_kind in
+        let cmi = if_ (native || byte) (Ocaml Cmi, cm_file (Ocaml Cmi)) in
+        let common_module_impls virtual_only =
+          (if_ native (Ocaml Cmx, cm_file (Ocaml Cmx)) :: virtual_only)
+          @ [ if_ melange (Melange Cmi, cm_file (Melange Cmi))
+            ; if_ melange (Melange Cmj, cm_file (Melange Cmj))
+            ]
+        in
+        let rest =
+          match (lib.kind : Lib_kind.t) with
+          | Parameter -> []
+          | Virtual ->
+            let { Lib_config.ext_obj; _ } = lib_config in
+            common_module_impls
+              [ if_ byte (Ocaml Cmo, cm_file (Ocaml Cmo))
+              ; if_ native (Ocaml Cmx, Obj_dir.Module.o_file obj_dir m ~ext_obj)
+              ]
+          | _ -> common_module_impls []
+        in
+        cmi :: rest |> List.rev_concat
       in
       let set_dir m = List.rev_map ~f:(fun (cm_kind, p) -> cm_dir m cm_kind, p) in
       let+ modules_impl =
-        let+ bin_annot = Env_stanza_db.bin_annot ~dir in
+        let+ bin_annot = Env_stanza_db.bin_annot ~dir
+        and+ bin_annot_cms = Env_stanza_db.bin_annot_cms ~dir in
         List.rev_concat_map installable_modules.impl ~f:(fun m ->
           let cmt_files =
             match bin_annot with
@@ -324,7 +365,19 @@ end = struct
                       condition
                       (kind, Obj_dir.Module.cmt_file obj_dir m ~ml_kind ~cm_kind:kind)))
           in
-          List.rev_append (common m) cmt_files |> set_dir m)
+          let cms_files =
+            match bin_annot_cms with
+            | false -> []
+            | true ->
+              List.rev_concat_map Ml_kind.all ~f:(fun ml_kind ->
+                List.rev_concat_map
+                  [ native || byte, Lib_mode.Cm_kind.Ocaml Cmi ]
+                  ~f:(fun (condition, kind) ->
+                    if_
+                      condition
+                      (kind, Obj_dir.Module.cms_file obj_dir m ~ml_kind ~cm_kind:kind)))
+          in
+          List.rev_append (common m) (List.rev_append cmt_files cms_files) |> set_dir m)
       in
       let modules_vlib =
         List.rev_concat_map installable_modules.vlib ~f:(fun m ->
@@ -336,23 +389,32 @@ end = struct
     and+ dll_files =
       dll_files ~modes:ocaml ~dynlink:lib.dynlink ~ctx info
       >>| List.rev_map ~f:(fun a ->
-        let entry = Install.Entry.make ~kind:`File Stublibs a in
-        Install.Entry.Sourced.create ~loc entry)
+        let entry =
+          Install.Entry.Unexpanded.make ~kind:Install.Entry.Unexpanded.File Stublibs a
+        in
+        Install.Entry.Sourced.Unexpanded.create ~loc entry)
     in
     let install_c_headers =
       List.rev_map lib.install_c_headers ~f:(fun (loc, base) ->
-        Path.Build.relative dir (base ^ Foreign_language.header_extension)
-        |> make_entry ~loc Lib)
+        let header_ext = Filename.Extension.to_string Foreign_language.header_extension in
+        Path.Build.relative dir (base ^ header_ext) |> make_entry ~kind:File ~loc Lib)
     in
     List.rev_concat
       [ sources
       ; melange_runtime_entries
-      ; List.rev_map module_files ~f:(fun (sub_dir, file) -> make_entry ?sub_dir Lib file)
-      ; List.rev_map lib_files ~f:(fun (section, file) -> make_entry section file)
-      ; List.rev_map execs ~f:(make_entry Libexec)
-      ; dll_files
-      ; install_c_headers
-      ; public_headers
+      ; List.rev_map module_files ~f:(fun (sub_dir, file) ->
+          make_entry ~kind:File ?sub_dir Lib file)
+      ; (match lib.kind with
+         | Parameter -> []
+         | Virtual | Dune_file _ ->
+           List.rev_concat
+             [ List.rev_map lib_files ~f:(fun (section, file) ->
+                 make_entry ~kind:File section file)
+             ; List.rev_map execs ~f:(make_entry ~kind:File Libexec)
+             ; dll_files
+             ; install_c_headers
+             ; public_headers
+             ])
       ]
   ;;
 
@@ -404,13 +466,15 @@ end = struct
                  ~forbidden_libraries:[]
                  (`Exe exes.names)
                  exes.buildable.libraries
+                 ~allow_unused_libraries:exes.buildable.allow_unused_libraries
                  ~pps
                  ~dune_version
                  ~allow_overlaps:exes.buildable.allow_overlapping_dependencies
              in
-             let+ requires = Lib.Compile.direct_requires compile_info in
+             let+ requires = Lib.Compile.direct_requires compile_info ~for_:Ocaml in
              Resolve.is_ok requires)
       | Coq_stanza.Theory.T d -> Memo.return (Option.is_some d.package)
+      | Rocq_stanza.Theory.T d -> Memo.return (Option.is_some d.package)
       | _ -> Memo.return false
     in
     Option.some_if keep stanza
@@ -418,7 +482,7 @@ end = struct
 
   let is_odig_doc_file fn =
     List.exists [ "README"; "LICENSE"; "CHANGE"; "HISTORY" ] ~f:(fun prefix ->
-      String.is_prefix fn ~prefix)
+      String.starts_with ~prefix fn)
   ;;
 
   let entries_of_install_stanza ~dir ~expander ~package_db (install_conf : Install_conf.t)
@@ -439,9 +503,9 @@ end = struct
     let+ files =
       Install_entry.File.to_file_bindings_expanded install_conf.files ~expand ~dir
       >>= Memo.List.map ~f:(fun fb ->
-        let+ entry = make_entry ~kind:`File fb in
+        let+ entry = make_entry ~kind:File fb in
         let loc = File_binding.Expanded.src_loc fb in
-        Install.Entry.Sourced.create ~loc entry)
+        Install.Entry.Sourced.Unexpanded.create ~loc entry)
     and+ files_from_dirs =
       Install_entry.Dir.to_file_bindings_expanded
         install_conf.dirs
@@ -450,8 +514,8 @@ end = struct
         ~relative_dst_path_starts_with_parent_error_when:`Deprecation_warning_from_3_11
       >>= Memo.List.map ~f:(fun fb ->
         let loc = File_binding.Expanded.src_loc fb in
-        let+ entry = make_entry ~kind:`Directory fb in
-        Install.Entry.Sourced.create ~loc entry)
+        let+ entry = make_entry ~kind:Directory fb in
+        Install.Entry.Sourced.Unexpanded.create ~loc entry)
     and+ source_trees =
       (* There's no deprecation warning when a relative destination path
          starts with a parent in this feature. It's safe to raise an error in
@@ -464,7 +528,7 @@ end = struct
         ~relative_dst_path_starts_with_parent_error_when:`Always_error
       >>= Memo.List.map ~f:(fun fb ->
         let loc = File_binding.Expanded.src_loc fb in
-        let* entry = make_entry ~kind:`Source_tree fb in
+        let* entry = make_entry ~kind:Source_tree fb in
         let+ () =
           Source_tree.find_dir (Path.Build.drop_build_context_exn entry.src)
           >>| function
@@ -472,7 +536,7 @@ end = struct
           | None ->
             User_error.raise ~loc [ Pp.text "This source directory does not exist" ]
         in
-        Install.Entry.Sourced.create ~loc entry)
+        Install.Entry.Sourced.Unexpanded.create ~loc entry)
     in
     List.rev_concat [ files; files_from_dirs; source_trees ]
   ;;
@@ -495,6 +559,7 @@ end = struct
           let* dir_contents = Dir_contents.get sctx ~dir in
           lib_install_files sctx ~scope ~dir ~sub_dir lib ~dir_contents
         | Coq_stanza.Theory.T coqlib -> Coq_rules.install_rules ~sctx ~dir coqlib
+        | Rocq_stanza.Theory.T theory -> Rocq_rules.install_rules ~sctx ~dir theory
         | Documentation.T stanza ->
           let* dir_contents = Dir_contents.get sctx ~dir in
           let+ mld_contents = Dir_contents.mlds ~stanza dir_contents in
@@ -502,7 +567,7 @@ end = struct
         | Plugin.T t -> Plugin_rules.install_rules ~sctx ~package_db ~dir t
         | _ -> Memo.return []
       in
-      let name = Package.name package in
+      let name = Package.Id.name package in
       Some (name, entries)
   ;;
 
@@ -517,8 +582,12 @@ end = struct
         let opam_file = Package_paths.opam_file ctx pkg in
         let init =
           let file section local_file dst =
-            Install.Entry.make section local_file ~kind:`File ~dst
-            |> Install.Entry.Sourced.create
+            Install.Entry.Unexpanded.make
+              section
+              local_file
+              ~kind:Install.Entry.Unexpanded.File
+              ~dst
+            |> Install.Entry.Sourced.Unexpanded.create
           in
           let deprecated_meta_and_dune_files =
             Package.deprecated_package_names pkg
@@ -537,12 +606,18 @@ end = struct
           in
           let meta_file = Package_paths.meta_file ctx pkg in
           let dune_package_file = Package_paths.dune_package_file ctx pkg in
-          file Lib meta_file Dune_findlib.Package.meta_fn
-          :: file Lib dune_package_file Dune_package.fn
-          ::
-          (match opam_file with
-           | None -> deprecated_meta_and_dune_files
-           | Some opam_file -> file Lib opam_file "opam" :: deprecated_meta_and_dune_files)
+          let odoc_config_file =
+            match Package_paths.odoc_config_file ctx pkg with
+            | None -> []
+            | Some config_file -> [ file Doc config_file "odoc-config.sexp" ]
+          in
+          (file Lib meta_file Dune_findlib.Package.meta_fn
+           :: file Lib dune_package_file Dune_package.fn
+           :: odoc_config_file)
+          @
+          match opam_file with
+          | None -> deprecated_meta_and_dune_files
+          | Some opam_file -> file Lib opam_file "opam" :: deprecated_meta_and_dune_files
         in
         let pkg_dir = Package.dir pkg in
         Source_tree.find_dir pkg_dir
@@ -555,8 +630,13 @@ end = struct
             if is_odig_doc_file fn
             then (
               let odig_file = Path.Build.relative pkg_dir fn in
-              let entry = Install.Entry.make Doc ~kind:`File odig_file in
-              Install.Entry.Sourced.create entry :: acc)
+              let entry =
+                Install.Entry.Unexpanded.make
+                  Doc
+                  ~kind:Install.Entry.Unexpanded.File
+                  odig_file
+              in
+              Install.Entry.Sourced.Unexpanded.create entry :: acc)
             else acc))
     and+ entries =
       let* package_db = Package_db.create ctx.name in
@@ -582,14 +662,18 @@ end = struct
          for all. *)
       List.sort
         entries
-        ~compare:(fun (a : Install.Entry.Sourced.t) (b : Install.Entry.Sourced.t) ->
-          Install.Entry.compare Path.Build.compare a.entry b.entry))
+        ~compare:
+          (fun
+            (a : Install.Entry.Sourced.Unexpanded.t)
+            (b : Install.Entry.Sourced.Unexpanded.t)
+          -> Install.Entry.Unexpanded.compare a.entry b.entry))
   ;;
 
   let stanzas_to_entries =
     let memo =
       Memo.create
         ~input:(module Super_context.As_memo_key)
+        ~anchor:Obj.repr
         "stanzas-to-entries"
         stanzas_to_entries
     in
@@ -681,11 +765,19 @@ end = struct
             |> List.map ~f:Path.build
           and* modules =
             let* libs = Scope.DB.find_by_dir dir >>| Scope.libs in
-            Dir_contents.ocaml dir_contents
-            >>= Ml_sources.modules
-                  ~libs
-                  ~for_:(Library (Lib_info.lib_id info |> Lib_id.to_local_exn))
-            >>| Modules.With_vlib.modules
+            let+ modules =
+              let lib_modes = Compilation_mode.of_mode_set (Lib_info.modes info) in
+              Memo.parallel_map lib_modes.modes ~f:(fun for_ ->
+                let+ modules =
+                  Dir_contents.ml dir_contents ~for_
+                  >>= Ml_sources.modules
+                        ~libs
+                        ~for_:(Library (Lib_info.lib_id info |> Lib_id.to_local_exn))
+                  >>| Modules.With_vlib.modules
+                in
+                for_, Some modules)
+            in
+            Compilation_mode.By_mode.of_list modules ~init:None
           and* melange_runtime_deps = file_deps (Lib_info.melange_runtime_deps info)
           and* public_headers = file_deps (Lib_info.public_headers info) in
           let+ dune_lib =
@@ -708,13 +800,13 @@ end = struct
     let+ files =
       let+ map = Stanzas_to_entries.stanzas_to_entries sctx in
       Package.Name.Map.Multi.find map pkg_name
-      |> List.map ~f:(fun (e : Install.Entry.Sourced.t) ->
+      |> List.map ~f:(fun (e : Install.Entry.Sourced.Unexpanded.t) ->
         let kind =
           match e.entry.kind with
-          | `File -> `File
-          | `Directory | `Source_tree -> `Dir
+          | File -> Install.Entry.Expanded.File
+          | Directory | Source_tree -> Directory
         in
-        e.entry.section, (kind, e.entry.dst))
+        e.entry.section, { Dune_package.kind; dst = e.entry.dst })
       |> Section.Map.of_list_multi
       |> Section.Map.to_list
     in
@@ -815,6 +907,26 @@ end = struct
     Super_context.add_rule sctx ~dir:ctx.build_dir action
   ;;
 
+  let gen_odoc_config sctx (pkg : Package.t) =
+    let ctx = Super_context.context sctx |> Context.build_context in
+    match Package_paths.odoc_config_file ctx pkg with
+    | None -> Memo.return ()
+    | Some odoc_config_file ->
+      let action =
+        let open Action_builder.O in
+        let+ () = Action_builder.return () in
+        pkg
+        |> Package.depends
+        |> List.filter ~f:(Package_dependency.has_constraint_on with_doc)
+        |> List.map ~f:(fun (dep : Package_dependency.t) ->
+          Dune_lang.Package_name.to_string dep.name)
+        |> String.concat ~sep:" "
+        |> sprintf "(packages %s)"
+      in
+      let action = Action_builder.write_file_dyn odoc_config_file action in
+      Super_context.add_rule sctx ~dir:ctx.build_dir action
+  ;;
+
   let gen_meta_file sctx (pkg : Package.t) entries =
     let ctx = Super_context.context sctx |> Context.build_context in
     let* () =
@@ -826,8 +938,9 @@ end = struct
           let* { Scope.DB.Lib_entry.Set.libraries; _ } = Action_builder.of_memo entries in
           match
             List.find_map libraries ~f:(fun lib ->
-              let info = Lib.Local.info lib in
-              Option.some_if (Lib_info.virtual_ info) lib)
+              match Lib_info.kind (Lib.Local.info lib) with
+              | Parameter | Virtual -> Some lib
+              | Dune_file _ -> None)
           with
           | None -> Action_builder.lines_of meta_template
           | Some vlib ->
@@ -868,14 +981,12 @@ end = struct
         (let open Action_builder.O in
          (let+ template = template
           and+ (meta : Meta.t) =
-            let open Memo.O in
-            meta_entries
+            Action_builder.of_memo meta_entries
             >>= Gen_meta.gen ~package:pkg ~add_directory_entry:true
-            |> Action_builder.of_memo
           in
           let pp =
             Pp.concat_map template ~sep:Pp.newline ~f:(fun s ->
-              if String.is_prefix s ~prefix:"#"
+              if String.starts_with ~prefix:"#" s
               then (
                 match String.extract_blank_separated_words (String.drop s 1) with
                 | [ ("JBUILDER_GEN" | "DUNE_GEN") ] -> Meta.pp meta.entries
@@ -920,7 +1031,6 @@ end = struct
                 |> List.map ~f:(fun deprecated ->
                   Scope.DB.Lib_entry.Deprecated_library_name deprecated)
                 |> Gen_meta.gen ~package:pkg ~add_directory_entry:false
-                |> Action_builder.of_memo
               in
               let open Pp.O in
               Pp.vbox (Meta.pp meta.entries ++ Pp.cut)
@@ -934,7 +1044,9 @@ end = struct
     |> Dune_lang.Package_name.Map.to_seq
     |> Memo.parallel_iter_seq ~f:(fun (name, (pkg : Package.t)) ->
       let entries = Scope.DB.lib_entries_of_package ctx name in
-      gen_dune_package sctx pkg entries >>> gen_meta_file sctx pkg entries)
+      gen_dune_package sctx pkg entries
+      >>> gen_meta_file sctx pkg entries
+      >>> gen_odoc_config sctx pkg)
   ;;
 end
 
@@ -950,11 +1062,11 @@ let symlink_source_dir ~dir ~dst =
 
 let symlink_installed_artifacts_to_build_install
       (ctx : Build_context.t)
-      (entries : Install.Entry.Sourced.t list)
+      (entries : Install.Entry.Sourced.Unexpanded.t list)
       ~install_paths
   =
   let install_dir = Install.Context.dir ~context:ctx.name in
-  Memo.parallel_map entries ~f:(fun (s : Install.Entry.Sourced.t) ->
+  Memo.parallel_map entries ~f:(fun (s : Install.Entry.Sourced.Unexpanded.t) ->
     let entry = s.entry in
     let dst =
       let relative =
@@ -973,7 +1085,7 @@ let symlink_installed_artifacts_to_build_install
       Rule.make ~info:(From_dune_file loc) ~targets build
     in
     match entry.kind with
-    | `Source_tree ->
+    | Install.Entry.Unexpanded.Source_tree ->
       symlink_source_dir ~dir:src ~dst
       >>| List.map ~f:(fun (suffix, dst, build) ->
         let rule = rule build in
@@ -982,22 +1094,25 @@ let symlink_installed_artifacts_to_build_install
             Install.Entry.map_dst entry ~f:(fun dst ->
               Install.Entry.Dst.add_suffix dst (Path.Local.to_string suffix))
           in
-          let entry = Install.Entry.set_src entry dst in
-          Install.Entry.set_kind entry `File
+          let entry = Install.Entry.Unexpanded.expand entry in
+          Install.Entry.Expanded.set_src entry dst
         in
         { s with entry }, rule)
-    | (`File | `Directory) as kind ->
+    | File ->
       let entry =
-        let entry = Install.Entry.set_src entry dst in
+        let entry = Install.Entry.Unexpanded.expand entry in
+        let entry = Install.Entry.Expanded.set_src entry dst in
         { s with entry }
       in
-      let action =
-        (match kind with
-         | `File -> Action_builder.symlink
-         | `Directory -> Action_builder.symlink_dir)
-          ~src
-          ~dst
+      let action = Action_builder.symlink ~src ~dst in
+      Memo.return [ entry, rule action ]
+    | Directory ->
+      let entry =
+        let entry = Install.Entry.Unexpanded.expand entry in
+        let entry = Install.Entry.Expanded.set_src entry dst in
+        { s with entry }
       in
+      let action = Action_builder.symlink_dir ~src ~dst in
       Memo.return [ entry, rule action ])
 ;;
 
@@ -1023,7 +1138,8 @@ let packages =
       Memo.parallel_map packages ~f:(fun (pkg : Package.t) ->
         Package.name pkg
         |> install_entries sctx
-        >>| List.map ~f:(fun (e : Install.Entry.Sourced.t) -> e.entry.src, Package.id pkg))
+        >>| List.map ~f:(fun (e : Install.Entry.Sourced.Unexpanded.t) ->
+          e.entry.src, Package.id pkg))
     in
     List.rev_concat l
     |> Path.Build.Map.of_list_fold ~init:Package.Id.Set.empty ~f:Package.Id.Set.add
@@ -1033,6 +1149,7 @@ let packages =
       "package-map"
       f
       ~input:(module Super_context.As_memo_key)
+        ~anchor:Obj.repr
       ~cutoff:(Path.Build.Map.equal ~equal:Package.Id.Set.equal)
   in
   fun sctx -> Memo.exec memo sctx
@@ -1068,6 +1185,7 @@ let symlinked_entries =
   let memo =
     Memo.create
       ~input:(module Super_context.As_memo_key.And_package_name)
+      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
       ~human_readable_description:(fun (_, pkg) ->
         Pp.textf
           "Computing installable artifacts for package %s"
@@ -1117,7 +1235,7 @@ let package_deps (pkg : Package.t) files =
 include (
 struct
   module Spec = struct
-    type ('path, 'target) t = Path.t Install.Entry.t list * 'target
+    type ('path, 'target) t = Path.t Install.Entry.Expanded.t list * 'target
 
     let name = "gen-install-file"
     let version = 2
@@ -1126,36 +1244,27 @@ struct
     let encode (_entries, dst) _path target : Sexp.t = List [ target dst ]
 
     let make_entry entry path comps =
-      Install.Entry.set_src entry path
+      Install.Entry.Expanded.set_src entry path
       |> Install.Entry.map_dst ~f:(fun dst -> Install.Entry.Dst.concat_all dst comps)
     ;;
 
     let read_dir_recursively (entry : _ Install.Entry.t) =
-      let rec loop acc dirs =
-        match dirs with
-        | [] ->
-          List.rev_map acc ~f:(fun (path, comps) ->
-            let comps = List.rev comps in
-            make_entry entry path comps)
-          |> List.sort ~compare:(fun (x : _ Install.Entry.t) (y : _ Install.Entry.t) ->
-            Path.compare x.src y.src)
-        | (dir, comps) :: dirs ->
-          (match Path.Untracked.readdir_unsorted_with_kinds dir with
-           | Error (e, x, y) -> raise (Unix.Unix_error (e, x, y))
-           | Ok files ->
-             let files, new_dirs =
-               List.partition_map files ~f:(fun (name, kind) ->
-                 let path = Path.relative dir name in
-                 let comps = name :: comps in
-                 match kind with
-                 | Unix.S_DIR -> Right (path, comps)
-                 | _ -> Left (path, comps))
-             in
-             let acc = List.rev_append files acc in
-             let dirs = List.rev_append new_dirs dirs in
-             loop acc dirs)
-      in
-      loop [] [ entry.src, [] ]
+      Fpath.traverse
+        ~dir:(Path.to_string entry.src)
+        ~init:[]
+        ~on_file:(fun ~dir fname acc ->
+          let file = Filename.concat dir fname in
+          let path = Path.relative entry.src file in
+          let comps = Path.Local.of_string file |> Path.Local.explode in
+          (path, comps) :: acc)
+        ()
+      |> List.rev_map ~f:(fun (path, comps) -> make_entry entry path comps)
+      |> List.sort
+           ~compare:
+             (fun
+               (x : Path.t Install.Entry.Expanded.t)
+               (y : Path.t Install.Entry.Expanded.t)
+             -> Path.compare x.src y.src)
     ;;
 
     let action (entries, dst) ~ectx:_ ~eenv:_ =
@@ -1164,14 +1273,10 @@ struct
         let+ entries =
           Fiber.parallel_map entries ~f:(fun (entry : _ Install.Entry.t) ->
             match entry.kind with
-            | `File -> Fiber.return [ entry ]
-            | `Directory -> Fiber.return (read_dir_recursively entry)
-            | `Source_tree ->
-              Code_error.raise
-                "This entry should have been expanded into `File"
-                [ "entry", Install.Entry.to_dyn Path.to_dyn entry ])
+            | Install.Entry.Expanded.File -> Fiber.return [ entry ]
+            | Directory -> Fiber.return (read_dir_recursively entry))
         in
-        List.concat entries |> Install.Entry.gen_install_file
+        List.concat entries |> Install.Entry.Expanded.gen_install_file
       in
       Async.async (fun () -> Io.write_file (Path.build dst) entries)
     ;;
@@ -1182,7 +1287,10 @@ struct
   let gen_install_file entries ~dst = A.action (entries, dst)
 end :
 sig
-  val gen_install_file : Path.t Install.Entry.t list -> dst:Path.Build.t -> Action.t
+  val gen_install_file
+    :  Path.t Install.Entry.Expanded.t list
+    -> dst:Path.Build.t
+    -> Action.t
 end)
 
 let gen_package_install_file_rules sctx (package : Package.t) =
@@ -1198,7 +1306,7 @@ let gen_package_install_file_rules sctx (package : Package.t) =
   let files =
     Action_builder.map
       entries
-      ~f:(List.rev_map ~f:(fun (e : Install.Entry.Sourced.t) -> e.entry.src))
+      ~f:(List.rev_map ~f:(fun (e : Install.Entry.Sourced.Expanded.t) -> e.entry.src))
     |> Action_builder.memoize "entries"
   in
   let* dune_project = Dune_load.find_project ~dir:pkg_build_dir in
@@ -1283,16 +1391,19 @@ let gen_package_install_file_rules sctx (package : Package.t) =
             let toolchain = Context_name.to_string toolchain in
             Path.of_string (toolchain ^ "-sysroot")
           in
-          List.rev_map entries ~f:(fun (e : Install.Entry.Sourced.t) ->
+          List.rev_map entries ~f:(fun (e : Install.Entry.Sourced.Expanded.t) ->
             { e with
               entry =
-                Install.Entry.add_install_prefix e.entry ~paths:install_paths ~prefix
+                Install.Entry.Expanded.add_install_prefix
+                  e.entry
+                  ~paths:install_paths
+                  ~prefix
             })
       in
       if not (Package.allow_empty package)
       then
         if
-          List.for_all entries ~f:(fun (e : Install.Entry.Sourced.t) ->
+          List.for_all entries ~f:(fun (e : Install.Entry.Sourced.Expanded.t) ->
             match e.source with
             | Dune -> true
             | User _ -> false)
@@ -1306,8 +1417,8 @@ let gen_package_install_file_rules sctx (package : Package.t) =
                  the dune-project file"
                 (Package.Name.to_string package_name)
             ]);
-      List.rev_map entries ~f:(fun (e : Install.Entry.Sourced.t) ->
-        Install.Entry.set_src e.entry (Path.build e.entry.src))
+      List.rev_map entries ~f:(fun (e : Install.Entry.Sourced.Expanded.t) ->
+        Install.Entry.Expanded.set_src e.entry (Path.build e.entry.src))
     in
     entries
     >>| gen_install_file ~dst:install_file
@@ -1330,6 +1441,7 @@ let gen_package_install_file_rules sctx (package : Package.t) =
 let memo =
   Memo.create
     ~input:(module Super_context.As_memo_key.And_package_name)
+      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
     ~human_readable_description:(fun (_, pkg) ->
       Pp.textf
         "Computing installable artifacts for package %s"
@@ -1353,6 +1465,7 @@ let scheme sctx pkg = Memo.exec memo (sctx, pkg)
 let scheme_per_ctx_memo =
   Memo.create
     ~input:(module Super_context.As_memo_key)
+        ~anchor:Obj.repr
     "install-rule-scheme"
     (fun sctx ->
        Dune_load.packages ()

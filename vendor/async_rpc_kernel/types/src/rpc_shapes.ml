@@ -43,9 +43,9 @@ module Stable = struct
   module Just_digests = struct
     module Digest = struct
       module V1 = struct
-        type t = Bin_shape.Digest.t [@@deriving compare ~localize, globalize, sexp]
+        type t = Bin_shape.Digest.t
+        [@@deriving compare ~localize, equal ~localize, globalize, sexp]
 
-        let%template[@mode local] equal t1 t2 = ([%compare.equal: t] [@mode local]) t1 t2
         let hash_fold_t s t = Core.Md5.hash_fold_t s (Bin_shape.Digest.to_md5 t)
 
         include%template
@@ -61,6 +61,13 @@ module Stable = struct
                 Bin_prot.Shape.Uuid.of_string "d8669bfc-1cdf-11ee-9283-aa42dc4c5cc4"
               ;;
             end)
+
+        let stable_witness =
+          Stable_witness.of_serializable
+            Bin_prot.Md5.Stable.V1.stable_witness
+            Bin_shape.Digest.of_md5
+            Bin_shape.Digest.to_md5
+        ;;
 
         let bin_size_t__local t =
           bin_size_md5__local (Bin_shape.Digest.to_md5_local t) [@nontail]
@@ -90,7 +97,13 @@ module Stable = struct
             }
         | Unknown
       [@@deriving
-        bin_io ~localize, equal ~localize, compare ~localize, globalize, hash, sexp]
+        bin_io ~localize
+        , equal ~localize
+        , compare ~localize
+        , globalize
+        , hash
+        , sexp
+        , stable_witness]
 
       let bin_read_t__local buf ~pos_ref = exclave_
         let open Bin_prot.Read in
@@ -169,7 +182,9 @@ module Just_digests = struct
     type nonrec t = t [@@deriving compare ~localize]
   end
 
-  let same_kind d1 d2 = Comparable.lift [%equal: int] ~f:Variants.to_rank d1 d2
+  let%template same_kind d1 d2 =
+    Comparable.lift ([%equal: int] [@mode local]) ~f:Variants.to_rank d1 d2
+  ;;
 end
 
 let eval_to_digest (t : t) : Just_digests.t =

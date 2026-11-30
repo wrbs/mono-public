@@ -1,0 +1,5 @@
+(library
+ (name trace_types_pearson_hash)
+ (public_name ppx_trace_types.pearson_hash)
+ (libraries base)
+ (preprocess no_preprocessing))

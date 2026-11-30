@@ -710,19 +710,6 @@ end
 
 and mousewheelEvent = (* Deprecated *) wheelEvent
 
-and mouseScrollEvent = object
-  (* Deprecated *)
-  inherit mouseEvent
-
-  method detail : int readonly_prop
-
-  method axis : int optdef readonly_prop
-
-  method _HORIZONTAL_AXIS : int optdef readonly_prop
-
-  method _VERTICAL_AXIS : int optdef readonly_prop
-end
-
 and touchEvent = object
   inherit event
 
@@ -944,11 +931,22 @@ and pointerEvent = object
 
   method twist : int readonly_prop
 
+  method altitudeAngle : number_t readonly_prop
+  (** Angle in radians between the pointer axis and the surface (Pointer
+      Events level 3). *)
+
+  method azimuthAngle : number_t readonly_prop
+  (** Angle in radians of the pointer projection on the surface (Pointer
+      Events level 3). *)
+
   method pointerType : js_string t readonly_prop
 
   method isPrimary : bool t readonly_prop
 
   method getCoalescedEvents : pointerEvent t js_array t meth
+
+  method getPredictedEvents : pointerEvent t js_array t meth
+  (** Predicted future pointer events, as computed by the browser. *)
 end
 
 and storageEvent = object
@@ -1012,16 +1010,29 @@ and mediaEvent = object
   inherit event
 end
 
-and messageEvent = object
-  inherit event
+(** The single shared binding for the DOM [MessageEvent] interface, reused by
+    every "message" event source ([Worker], [WebSocket], [EventSource],
+    {!MessageChannel.messagePort}, [BroadcastChannel] and [window.postMessage]).
+    The type parameter ['target] is the type of the event target (the worker,
+    socket, port, window, ... the listener is attached to) and ['data] is the
+    type of the [data] payload. *)
+and ['target, 'data] messageEvent = object
+  inherit ['target] Dom.event
 
-  method data : Unsafe.any opt readonly_prop
+  method data : 'data readonly_prop
 
   method origin : js_string t readonly_prop
 
   method lastEventId : js_string t readonly_prop
 
   method source : Unsafe.any opt readonly_prop
+  (** The [source] of a message event is a [MessageEventSource], i.e. one of a
+      [WindowProxy], a {!MessageChannel.messagePort} or a
+      {!ServiceWorker.serviceWorker}; [null] when there is none. *)
+
+  method ports : Unsafe.any js_array t readonly_prop
+  (** The [MessagePort]s associated with the message. Coerce the elements to
+      {!MessageChannel.messagePort} to use them. *)
 end
 
 and staticRange = object
@@ -1451,6 +1462,16 @@ and element = object
   method focus_options : focusOptions t -> unit meth
 
   method blur : unit meth
+
+  method setPointerCapture : int -> unit meth
+  (** Set the element as capture target for the pointer with this
+      [pointerId] (Pointer Events, [Element.setPointerCapture]). *)
+
+  method releasePointerCapture : int -> unit meth
+  (** Release a pointer capture previously set for this pointer id. *)
+
+  method hasPointerCapture : int -> bool t meth
+  (** Whether the element currently captures this pointer id. *)
 
   method requestFullscreen : unit Promise.t meth
 
@@ -3124,6 +3145,8 @@ class type document = object
 
   method images : imageElement collection t readonly_prop
 
+  method fonts : FontFace.fontFaceSet t readonly_prop
+
   method applets : element collection t readonly_prop
 
   method links : element collection t readonly_prop
@@ -3220,10 +3243,10 @@ val getElementById_coerce : string -> (element t -> 'a opt) -> 'a option
     It returns [None] if there are no such element or if the [coerce] function
     returns [Js.none].
     Typical usage is the following:
-    {[
+    {@ocaml[
       match Dom_html.getElementById_coerce "myinput" Dom_html.CoerceTo.input with
-      | None -> ..
-      | Some input -> ..
+      | None -> ()
+      | Some input -> ignore input
     ]}
 *)
 
@@ -3661,8 +3684,6 @@ module Event : sig
 
   val mousewheel : mousewheelEvent t typ
 
-  val _DOMMouseScroll : mouseScrollEvent t typ
-
   val wheel : wheelEvent t typ
 
   val touchstart : touchEvent t typ
@@ -3777,7 +3798,7 @@ module Event : sig
 
   val lostpointercapture : pointerEvent t typ
 
-  val message : messageEvent t typ
+  val message : (Unsafe.top, Unsafe.any opt) messageEvent t typ
 
   val pause : mediaEvent t typ
 
@@ -4353,9 +4374,8 @@ val opt_tagged : #element t opt -> taggedElement option
 type taggedEvent =
   | MouseEvent of mouseEvent t
   | KeyboardEvent of keyboardEvent t
-  | MessageEvent of messageEvent t
+  | MessageEvent of (Unsafe.top, Unsafe.any opt) messageEvent t
   | MousewheelEvent of mousewheelEvent t
-  | MouseScrollEvent of mouseScrollEvent t
   | PopStateEvent of popStateEvent t
   | OtherEvent of event t
 
@@ -4577,11 +4597,9 @@ module CoerceTo : sig
 
   val wheelEvent : #event t -> mousewheelEvent t opt
 
-  val mouseScrollEvent : #event t -> mouseScrollEvent t opt
-
   val popStateEvent : #event t -> popStateEvent t opt
 
-  val messageEvent : #event t -> messageEvent t opt
+  val messageEvent : #event t -> (Unsafe.top, Unsafe.any opt) messageEvent t opt
 
   val inputEvent : #event t -> inputEvent t opt
 

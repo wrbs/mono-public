@@ -11,18 +11,19 @@ let rec run_driver_until_exit_result driver =
   | `Frame_finished Continue -> run_driver_until_exit_result driver [@tail]
 ;;
 
+let incoming_events_pipe_closed_error =
+  [%message
+    "Bonsai Term app was closed early. The stdin to the app was closed. If you are \
+     writing a test, consider using the bonsai_term_test library instead or \
+     alternatively consider mocking out the ?reader, ?writer and ?for_mocking parameters \
+     to [Bonsai_term.start]."]
+;;
+
 let run_driver_until_exit driver =
   match%bind run_driver_until_exit_result driver with
   | Ok exit -> Deferred.Or_error.return exit
   | Error `Incoming_events_pipe_closed ->
-    Deferred.Or_error.error_s
-      [%message
-        "Bonsai Term app was closed early. The stdin to the app was closed. If this is \
-         in prod, and you expect your TUI's stdin's to be closed in practice, please \
-         reach out to bonsai-term devs about your use case. If you are writing a test, \
-         consider using the bonsai_term_test or bonsai_integration_test libraries \
-         instead or alternatively consider mocking out the ?reader, ?writer and \
-         ?for_mocking paramters to [Bonsai_term.start]."]
+    Deferred.Or_error.error_s incoming_events_pipe_closed_error
 ;;
 
 let start_driver_with_exit_result driver =
@@ -47,6 +48,7 @@ let with_driver
   ~for_mocking
   ~optimize
   ~target_frames_per_second
+  ~instrumentation
   ~get_view_and_handler
   ~handle_incoming
   app
@@ -63,6 +65,7 @@ let with_driver
         ~get_view_and_handler
         ~handle_incoming
         ~app
+        ~instrumentation
     in
     let%bind driver = Driver.create start_params (module Term_runtime) in
     let finally () = Driver.release driver in
@@ -75,6 +78,7 @@ let start_with_custom_runtime
   ?time_source
   ?optimize
   ?target_frames_per_second
+  ?instrumentation
   ~get_view_and_handler
   ~handle_incoming
   app
@@ -89,6 +93,7 @@ let start_with_custom_runtime
         ~get_view_and_handler
         ~handle_incoming
         ~app
+        ~instrumentation
     in
     let%bind.Deferred driver = Driver.create start_params runtime in
     Driver.compute_first_frame driver;
@@ -113,6 +118,7 @@ let start_with_driver
   ?optimize
   ?target_frames_per_second
   ?for_mocking
+  ?instrumentation
   ~get_view_and_handler
   ~handle_incoming
   app
@@ -126,6 +132,7 @@ let start_with_driver
     ?time_source
     ?optimize
     ?target_frames_per_second
+    ?instrumentation
     ~get_view_and_handler
     ~handle_incoming
     app
@@ -142,6 +149,7 @@ let start_with_exit_result
   ?optimize
   ?target_frames_per_second
   ?for_mocking
+  ?instrumentation
   app
   =
   with_driver
@@ -155,6 +163,7 @@ let start_with_exit_result
     ~optimize
     ~target_frames_per_second
     ~for_mocking
+    ~instrumentation
     ~get_view_and_handler:Fn.id
     ~handle_incoming:(fun _ incoming -> Nothing.unreachable_code incoming)
     (fun ~exit ~dimensions graph -> stitch (app ~exit ~dimensions graph))
@@ -172,6 +181,7 @@ let start_with_exit
   ?optimize
   ?target_frames_per_second
   ?for_mocking
+  ?instrumentation
   app
   =
   let open Deferred.Or_error.Let_syntax in
@@ -187,19 +197,13 @@ let start_with_exit
       ?optimize
       ?target_frames_per_second
       ?for_mocking
+      ?instrumentation
       app
   in
   match result with
   | Ok exit -> return exit
   | Error `Incoming_events_pipe_closed ->
-    Deferred.Or_error.error_s
-      [%message
-        "Bonsai Term app was closed early. The stdin to the app was closed. If this is \
-         in prod, and you expect your TUI's stdin's to be closed in practice, please \
-         reach out to bonsai-term devs about your use case. If you are writing a test, \
-         consider using the bonsai_term_test or bonsai_integration_test libraries \
-         instead or alternatively consider mocking out the ?reader, ?writer and \
-         ?for_mocking paramters to [Bonsai_term.start]."]
+    Deferred.Or_error.error_s incoming_events_pipe_closed_error
 ;;
 
 let make_app_exit_on_ctrlc app =
@@ -207,13 +211,7 @@ let make_app_exit_on_ctrlc app =
     let ~view, ~handler = app ~dimensions graph in
     let handler =
       let%arr.Bonsai handler in
-      fun (event : Event.t) ->
-        match event with
-        | Key_press { key = ASCII ('C' | 'c'); mods = [ Ctrl ] } -> exit ()
-        | Key_press { key = Uchar uchar; mods = [ Ctrl ] }
-          when Uchar.equal (Uchar.of_char 'C') uchar
-               || Uchar.equal (Uchar.of_char 'c') uchar -> exit ()
-        | event -> handler event
+      Default_exit_handler.ctrl_c_handler_wrapper ~on_ctrl_c:exit ~base_handler:handler
     in
     ~view, ~handler
   in
@@ -231,6 +229,7 @@ let start
   ?optimize
   ?target_frames_per_second
   ?for_mocking
+  ?instrumentation
   app
   =
   start_with_exit
@@ -244,6 +243,7 @@ let start
     ?optimize
     ?target_frames_per_second
     ?for_mocking
+    ?instrumentation
     (make_app_exit_on_ctrlc app)
 ;;
 

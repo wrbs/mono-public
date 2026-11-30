@@ -68,7 +68,7 @@ end
 let view
   ?test_selector
   ?(attrs = [])
-  ?(size = `Md)
+  ?(size = `Sm)
   ?(elevation = Elevation.One)
   ?(surface_color = Surface_color.One)
   children

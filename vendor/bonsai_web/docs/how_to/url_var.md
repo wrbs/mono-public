@@ -93,11 +93,11 @@ roundtrip correctly.
 
 ## Generating Parsers with `uri_parsing`
 
-The [`uri_parsing` library](./uri_parsing.md) allows you to specify a
-type, and provide rules for *how* it should be parsed. It generates
-`parse_exn`/`unparse` functions that roundtrip, and expect test helper
-functions that verify everything is unambiguous, and list the set of
-routes.
+The [`uri_parsing` library](/docs/how_to/uri_parsing.md) allows you to
+specify a type, and provide rules for *how* it should be parsed. It
+generates `parse_exn`/`unparse` functions that roundtrip, and expect
+test helper functions that verify everything is unambiguous, and list
+the set of routes.
 
 You give up some control over what your routes will look like though.
 
@@ -158,15 +158,11 @@ Bonsai-friendly API for acccessing and modifying it:
 ```
 
 Once you have your `'a Bonsai.t`, all you need to do is [`match%sub` on
-it](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md#mapping-and-control-flow),
-and you have a router!
-
-Changing the `Url_var.t` will automatically update the [browser
+it](/docs/quick_start.md#mapping-and-control-flow), and you have a
+router! Changing the `Url_var.t` will automatically update the [browser
 history](https://developer.mozilla.org/en-US/docs/Web/API/History_API),
 so that browser navigation controls work properly.
 
-```{=html}
-```
 ## Server Config Pitfalls
 
 Before client-side navigation via `Url_var.t` can kick in, the web
@@ -182,6 +178,3 @@ If using `cohttp_static_handler`'s `Single_page_handler`, set
        ~assets:<assets>
        ~on_unknown_url:`Index
 
-```{=html}
-</aside>
-```

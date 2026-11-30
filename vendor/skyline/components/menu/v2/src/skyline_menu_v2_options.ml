@@ -60,7 +60,7 @@ module Styles = struct
           .content_wrapper {
             display: grid;
             grid-template-columns: auto 1fr auto;
-            column-gap: %{Classes.spacing 1.#Css_gen.Length};
+            column-gap: #{Classes.spacing 1.#Css_gen.Length};
 
             .row {
               align-items: center;
@@ -88,7 +88,7 @@ module Styles = struct
 
             .row_content_wrapper {
               align-items: center;
-              column-gap: %{Classes.spacing 1.#Css_gen.Length};
+              column-gap: #{Classes.spacing 1.#Css_gen.Length};
               display: flex;
               flex-grow: 1;
               grid-column: 2;
@@ -115,29 +115,29 @@ module Styles = struct
       | `Xs ->
         ( Classes.text_2xs
         , {%css|
-            padding: %{Classes.spacing 0.25#Css_gen.Length}
-              %{Classes.spacing 0.5#Css_gen.Length};
+            padding: #{Classes.spacing 0.25#Css_gen.Length}
+              #{Classes.spacing 0.5#Css_gen.Length};
           |}
         , row_xs )
       | `Sm ->
         ( Classes.text_xs
         , {%css|
-            padding: %{Classes.spacing 0.5#Css_gen.Length}
-              %{Classes.spacing 1.#Css_gen.Length};
+            padding: #{Classes.spacing 0.5#Css_gen.Length}
+              #{Classes.spacing 1.#Css_gen.Length};
           |}
         , row_sm )
       | `Md ->
         ( Classes.text_sm
         , {%css|
-            padding: %{Classes.spacing 1.#Css_gen.Length}
-              %{Classes.spacing 2.#Css_gen.Length};
+            padding: #{Classes.spacing 1.#Css_gen.Length}
+              #{Classes.spacing 2.#Css_gen.Length};
           |}
         , row_md )
       | `Lg ->
         ( Classes.text_base
         , {%css|
-            padding: %{Classes.spacing 2.#Css_gen.Length}
-              %{Classes.spacing 4.#Css_gen.Length};
+            padding: #{Classes.spacing 2.#Css_gen.Length}
+              #{Classes.spacing 4.#Css_gen.Length};
           |}
         , row_lg )
     in
@@ -223,7 +223,7 @@ module Styles = struct
       | `Md | `Lg -> Classes.spacing 0.5
     in
     Attr.many
-      [ full_bleed; Classes.border_default; {%css|margin: %{margin#Css_gen.Length} 0;|} ]
+      [ full_bleed; Classes.border_default; {%css|margin: #{margin#Css_gen.Length} 0;|} ]
   ;;
 end
 
@@ -238,7 +238,7 @@ let maybe_icon ?(attrs = []) ~icon () =
     {%html|
       <Bonsai_web_icon.view
         *{attrs}
-        ~size:%{(`Var Styles.For_referencing.icon_size)}
+        ~size:%{`Var Styles.For_referencing.icon_size}
         ~icon
       />
     |}
@@ -306,13 +306,13 @@ let title ?test_selector ?(attrs = []) children =
     (Item_data.Inert
        (fun ~size ->
          {%html|
-           <div
-             %{Styles.inert_title ~size}
-             *{attrs}
-             %{Test_selector.attr_of_opt test_selector}
-           >
-             <div %{Styles.row_content_wrapper}>*{children}</div>
-           </div>
+          <div
+            %{Styles.inert_title ~size}
+            *{attrs}
+            %{Test_selector.attr_of_opt test_selector}
+          >
+            <div %{Styles.row_content_wrapper}>*{children}</div>
+          </div>
          |}))
 ;;
 
@@ -338,7 +338,7 @@ module Sub_menu = struct
                     {%html|
                       <>
                         %{Option.value ~default:Node.none suffix}
-                        <%{maybe_icon} ~icon:%{(Some Lucide.chevron_right)} />
+                        <%{maybe_icon} ~icon:%{Some Lucide.chevron_right} />
                       </>
                     |}
               ; children
@@ -393,7 +393,7 @@ let on_keydown
 ;;
 
 let disable_browser_context_menu_within =
-  Attr.on_contextmenu (fun event ->
+  Attr.on_contextmenu_js_of_ocaml (fun event ->
     event##preventDefault;
     Effect.Ignore)
 ;;
@@ -432,10 +432,11 @@ let rec contents'
       match (child : (unit, Item_data.t) Bonsai_web_menu.Item.t) with
       | Single { item = Item_data.Single config; key; disabled; on_click } ->
         let on_click =
-          if disabled then Attr.empty else Attr.on_click (fun _ -> on_click)
+          if disabled then Attr.empty else Attr.on_click_js_of_ocaml (fun _ -> on_click)
         in
         let on_mouseenter =
-          Attr.on_mouseenter (fun _ -> set_active_path_rev (key :: current_path_rev))
+          Attr.on_mouseenter_js_of_ocaml (fun _ ->
+            set_active_path_rev (key :: current_path_rev))
         in
         let maybe_test_selector =
           maybe_test_selector_attr items_test_selectors ~key ~current_path_rev
@@ -492,7 +493,7 @@ let rec contents'
                   ~alignment:Start
                   (contents'
                      ~config_attrs:container_config_attrs
-                     ~path_id
+                     ~path_id:submenu_id
                      ~set_active_path_rev
                      ~current_path_rev:(key :: current_path_rev)
                      ~active_path
@@ -506,10 +507,14 @@ let rec contents'
           maybe_test_selector_attr items_test_selectors ~key ~current_path_rev
         in
         let on_click =
-          if disabled then Attr.empty else Attr.on_click (fun _ -> open_submenu)
+          if disabled
+          then Attr.empty
+          else Attr.on_click_js_of_ocaml (fun _ -> open_submenu)
         in
         let on_mouseenter =
-          if disabled then Attr.empty else Attr.on_mouseenter (fun _ -> open_submenu)
+          if disabled
+          then Attr.empty
+          else Attr.on_mouseenter_js_of_ocaml (fun _ -> open_submenu)
         in
         let state_attrs =
           [ maybe_test_selector
@@ -538,7 +543,7 @@ module Expert = struct
   let component
     ?test_selector
     ?items_test_selectors
-    ?(size = return `Md)
+    ?(size = return `Sm)
     ?(focus_on_activate = return false)
     items
     ~close
@@ -597,7 +602,7 @@ module Expert = struct
       and size
       and focus_attr in
       let on_keydown =
-        Attr.on_keydown (on_keydown ~close ~state ~scroll_to_current_item)
+        Attr.on_keydown_js_of_ocaml (on_keydown ~close ~state ~scroll_to_current_item)
       in
       let state_attrs =
         [ disable_browser_context_menu_within

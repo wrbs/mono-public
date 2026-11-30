@@ -161,7 +161,7 @@ let rec parse
     let constructors = Bin_shape.Expert.Sorted_table.expose table in
     (match
        List.find constructors ~f:(fun (name, _) ->
-         Ocaml_common.Btype.hash_variant name = code)
+         Basement.Stdlib_shim.Obj.hash_variant name = code)
      with
      | None ->
        raise_s

@@ -211,13 +211,23 @@ module Copyfile = struct
       copy_channels ic oc)
   ;;
 
-  let copy_file =
+  let copy_file_best =
     match available with
     | `Sendfile -> sendfile_with_fallback
     | `Copyfile -> copyfile
     | `Nothing -> copy_file_portable
   ;;
+
+  let copy_file_impl = ref `Best
+
+  let copy_file ?chmod ~src ~dst () =
+    match !copy_file_impl with
+    | `Portable -> copy_file_portable ?chmod ~src ~dst ()
+    | `Best -> copy_file_best ?chmod ~src ~dst ()
+  ;;
 end
+
+let set_copy_impl m = Copyfile.copy_file_impl := m
 
 module Make (Path : sig
     type t
@@ -232,7 +242,9 @@ struct
     if binary then Stdlib.open_in_bin fn else Stdlib.open_in fn
   ;;
 
-  let open_out ?(binary = true) ?(perm = 0o666) p =
+  let default_out_perm = 0o666
+
+  let open_out ?(binary = true) ?(perm = default_out_perm) p =
     let fn = Path.to_string p in
     let flags : Stdlib.open_flag list =
       [ Open_wronly; Open_creat; Open_trunc; (if binary then Open_binary else Open_text) ]
@@ -241,10 +253,6 @@ struct
   ;;
 
   let with_file_in ?binary fn ~f = Exn.protectx (open_in ?binary fn) ~finally:close_in ~f
-
-  let with_file_in_fd fn ~f =
-    Exn.protectx (Unix.openfile fn [ O_RDONLY; O_CLOEXEC ] 0) ~f ~finally:Unix.close
-  ;;
 
   let with_file_out ?binary ?perm p ~f =
     Exn.protectx (open_out ?binary ?perm p) ~finally:close_out ~f
@@ -258,136 +266,60 @@ struct
       f lb)
   ;;
 
-  let rec eagerly_input_acc ic s ~pos ~len acc =
-    if len <= 0
-    then acc
-    else (
-      let r = input ic s pos len in
-      if r = 0 then acc else eagerly_input_acc ic s ~pos:(pos + r) ~len:(len - r) (acc + r))
-  ;;
-
-  (* [eagerly_input_string ic len] tries to read [len] chars from the channel.
-     Unlike [really_input_string], if the file ends before [len] characters are
-     found, it returns the characters it was able to read instead of raising an
-     exception.
-
-     This can be detected by checking that the length of the resulting string is
-     less than [len]. *)
-  let eagerly_input_string ic len =
-    let buf = Bytes.create len in
-    let r = eagerly_input_acc ic buf ~pos:0 ~len 0 in
-    if r = len then Bytes.unsafe_to_string buf else Bytes.sub_string buf ~pos:0 ~len:r
-  ;;
-
-  let read_all_fd =
-    let rec read fd buf pos left =
-      if left = 0
-      then `Ok
-      else (
-        match Unix.read fd buf pos left with
-        | 0 -> `Eof
-        | n -> read fd buf (pos + n) (left - n))
-    in
-    fun fd ->
-      match Unix.fstat fd with
-      | exception Unix.Unix_error (e, x, y) -> Error (`Unix (e, x, y))
-      | { Unix.st_size; _ } ->
-        if st_size = 0
-        then Ok ""
-        else if st_size > Sys.max_string_length
-        then Error `Too_big
-        else (
-          let b = Bytes.create st_size in
-          match read fd b 0 st_size with
-          | exception Unix.Unix_error (e, x, y) -> Error (`Unix (e, x, y))
-          | `Eof -> Error `Retry
-          | `Ok -> Ok (Bytes.unsafe_to_string b))
-  ;;
-
-  let read_all_unless_large =
-    (* We use 65536 because that is the size of OCaml's IO buffers. *)
-    let chunk_size = 65536 in
-    (* Generic function for channels such that seeking is unsupported or
-       broken *)
-    let read_all_generic t buffer =
-      let rec loop () =
-        Buffer.add_channel buffer t chunk_size;
-        loop ()
-      in
-      try loop () with
-      | End_of_file -> Ok (Buffer.contents buffer)
-    in
-    fun t ->
-      (* Optimisation for regular files: if the channel supports seeking, we
-         compute the length of the file so that we read exactly what we need and
-         avoid an extra memory copy. We expect that most files Dune reads are
-         regular files so this optimizations seems worth it. *)
-      match in_channel_length t with
-      | exception Sys_error _ -> read_all_generic t (Buffer.create chunk_size)
-      | n when n > Sys.max_string_length -> Error ()
-      | n ->
-        (* For some files [in_channel_length] returns an invalid value. For
-           instance for files in /proc it returns [0] and on Windows the
-           returned value is larger than expected (it counts linebreaks as 2
-           chars, even in text mode).
-
-           To be robust in both directions, we: - use [eagerly_input_string]
-           instead of [really_input_string] in case we reach the end of the file
-           early - read one more character to make sure we did indeed reach the
-           end of the file *)
-        let s = eagerly_input_string t n in
-        (match input_char t with
-         | exception End_of_file -> Ok s
-         | c ->
-           (* The [+ chunk_size] is to make sure there is at least [chunk_size]
-              free space so that the first [Buffer.add_channel buffer t
-             chunk_size] in [read_all_generic] does not grow the buffer. *)
-           let buffer = Buffer.create (String.length s + 1 + chunk_size) in
-           Buffer.add_string buffer s;
-           Buffer.add_char buffer c;
-           read_all_generic t buffer)
-  ;;
-
-  let path_to_dyn path = String.to_dyn (Path.to_string path)
-
   let read_file_chan ?binary fn =
-    match with_file_in fn ~f:read_all_unless_large ?binary with
+    match with_file_in fn ~f:Fs_io.read_all_unless_large ?binary with
     | Ok x -> x
-    | Error () ->
-      Code_error.raise
-        "read_file: file is larger than Sys.max_string_length"
-        [ "fn", path_to_dyn fn ]
+    | Error exn -> raise exn
   ;;
 
   let read_file ?(binary = true) fn =
-    if binary
-    then
-      with_file_in_fd (Path.to_string fn) ~f:(fun fd ->
-        match read_all_fd fd with
-        | Ok s -> s
-        | Error `Retry -> read_file_chan ~binary fn
-        | Error `Too_big ->
-          Code_error.raise
-            "read_file: file is larger than Sys.max_string_length"
-            [ "fn", path_to_dyn fn ]
-        | Error (`Unix e) -> Dune_filesystem_stubs.Unix_error.Detailed.raise e)
-    else read_file_chan ~binary fn
+    let start = Counter.Timer.start () in
+    Counter.incr Metrics.File_read.count;
+    let res =
+      if binary
+      then Fs_io.read_file (Path.to_string fn) |> Result.ok_exn
+      else read_file_chan ~binary fn
+    in
+    Counter.add Metrics.File_read.bytes (String.length res);
+    Counter.Timer.stop Metrics.File_read.time start;
+    res
   ;;
 
   let lines_of_file fn = with_file_in fn ~f:input_lines ~binary:false
   let zero_strings_of_file fn = with_file_in fn ~f:input_zero_separated ~binary:true
 
-  let write_file ?binary ?perm fn data =
-    with_file_out ?binary ?perm fn ~f:(fun oc -> output_string oc data)
+  let write_file ?(binary = true) ?perm fn data =
+    let start = Counter.Timer.start () in
+    Counter.incr Metrics.File_write.count;
+    Counter.add Metrics.File_write.bytes (String.length data);
+    let res =
+      if binary
+      then
+        Fs_io.write_file
+          ~perm:(Option.value ~default:default_out_perm perm)
+          ~data
+          ~path:(Path.to_string fn)
+        |> Result.ok_exn
+      else with_file_out ~binary ?perm fn ~f:(fun oc -> output_string oc data)
+    in
+    Counter.Timer.stop Metrics.File_read.time start;
+    res
   ;;
 
   let write_lines ?binary ?perm fn lines =
-    with_file_out ?binary ?perm fn ~f:(fun oc ->
-      List.iter
-        ~f:(fun line ->
-          output_string oc line;
-          output_string oc "\n")
-        lines)
+    let start = Counter.Timer.start () in
+    Counter.incr Metrics.File_write.count;
+    let res =
+      with_file_out ?binary ?perm fn ~f:(fun oc ->
+        List.iter
+          ~f:(fun line ->
+            Counter.add Metrics.File_write.bytes (String.length line + 1);
+            output_string oc line;
+            output_string oc "\n")
+          lines)
+    in
+    Counter.Timer.stop Metrics.Directory_read.time start;
+    res
   ;;
 
   let read_file_and_normalize_eols fn =
@@ -520,35 +452,33 @@ let portable_hardlink ~src ~dst =
       [ Pp.textf
           "Sandbox creation error: cannot resolve symbolic link %S."
           (Path.to_string src)
-      ; Pp.textf "Reason: %s" msg
+      ; User_error.reason (Pp.verbatim msg)
       ]
   in
-  (* CR-someday amokhov: Instead of always falling back to copying, we could
-     detect if hardlinking works on Windows and if yes, use it. We do this in
-     the Dune cache implementation, so we can share some code. *)
-  match Stdlib.Sys.win32 with
-  | true -> copy_file ~src ~dst ()
-  | false ->
-    let src =
-      match Fpath.follow_symlink (Path.to_string src) with
-      | Ok path -> Path.of_string path
-      | Error Not_a_symlink -> src
-      | Error Max_depth_exceeded ->
-        user_error "Too many indirections; is this a cyclic symbolic link?"
-      | Error (Unix_error error) ->
-        user_error (Dune_filesystem_stubs.Unix_error.Detailed.to_string_hum error)
-    in
-    (try Path.link src dst with
-     | Unix.Unix_error (Unix.EEXIST, _, _) ->
-       (* CR-someday amokhov: Investigate why we need to occasionally clear the
-          destination (we also do this in the symlink case above). Perhaps, the
-          list of dependencies may have duplicates? If yes, it may be better to
-          filter out the duplicates first. *)
-       Path.unlink_exn dst;
-       Path.link src dst
-     | Unix.Unix_error (Unix.EMLINK, _, _) ->
-       (* If we can't make a new hard link because we reached the limit on the
-          number of hard links per file, we fall back to copying. We expect
-          that this happens very rarely (probably only for empty files). *)
-       copy_file ~src ~dst ())
+  let src =
+    match Fpath.follow_symlink (Path.to_string src) with
+    | Ok path -> Path.of_string path
+    | Error Not_a_symlink -> src
+    | Error Max_depth_exceeded ->
+      user_error "Too many indirections; is this a cyclic symbolic link?"
+    | Error (Unix_error error) -> user_error (Unix_error.Detailed.to_string_hum error)
+  in
+  try Fpath.link (Path.to_string src) (Path.to_string dst) with
+  | Unix.Unix_error (Unix.EEXIST, _, _) ->
+    (* CR-someday amokhov: Investigate why we need to occasionally clear the
+        destination (we also do this in the symlink case above). Perhaps, the
+        list of dependencies may have duplicates? If yes, it may be better to
+        filter out the duplicates first. *)
+    let src = Path.to_string src in
+    let dst = Path.to_string dst in
+    Fpath.unlink_exn dst;
+    Fpath.link src dst
+  | Unix.Unix_error (Unix.EINVAL, _, _)
+  (* If the file system do not support hard links. Should not really happen in
+      practice (NTFS and ReFS do support hard links on windows.) *)
+  | Unix.Unix_error (Unix.EMLINK, _, _) ->
+    (* If we can't make a new hard link because we reached the limit on the
+        number of hard links per file, we fall back to copying. We expect
+        that this happens very rarely (probably only for empty files). *)
+    copy_file ~src ~dst ()
 ;;

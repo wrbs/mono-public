@@ -7,8 +7,22 @@ let maybe_async f =
      type of this function would need to be polymorphic which is forbidden by the
      relaxed value restriction. *)
   match Config.(get background_sandboxes) with
-  | `Disabled -> Fiber.return (f ())
-  | `Enabled -> Scheduler.async_exn f
+  | `Disabled ->
+    let start = Time.now () in
+    f ();
+    let finish = Time.now () in
+    Fiber.return (start, finish, None)
+  | `Enabled ->
+    let queue_start = Time.now () in
+    let open Fiber.O in
+    let+ start, finish =
+      Scheduler.async_exn (fun () ->
+        let start = Time.now () in
+        f ();
+        let finish = Time.now () in
+        start, finish)
+    in
+    start, finish, Some (Time.diff start queue_start)
 ;;
 
 let init =
@@ -31,78 +45,64 @@ let init =
 (* Snapshot used to detect modifications. We use the same algorithm as
    [Cached_digest] given that we are trying to detect the same kind of
    changes. *)
-type snapshot = Cached_digest.Reduced_stats.t Path.Map.t
+type snapshot = [ `Dir | `File of Cached_digest.Reduced_stats.t ] Path.Map.t
 
 type t =
   { dir : Path.Build.t
   ; snapshot : snapshot option
+  ; loc : Loc.t
   }
 
 let dir t = t.dir
 let map_path t p = Path.Build.append t.dir p
 
-module Item = struct
-  type t =
-    | File
-    | Directory of { perms : int }
-    | Link
-    | Other of Unix.file_kind
-
-  let of_path path =
-    let { Unix.st_kind; st_perm; _ } = Path.Untracked.stat_exn path in
-    match st_kind with
-    | S_DIR -> Directory { perms = st_perm }
-    | S_REG -> File
-    | kind -> Other kind
-  ;;
-
-  let of_kind path (kind : Unix.file_kind) =
-    match kind with
-    | S_DIR -> Directory { perms = (Path.Untracked.stat_exn path).st_perm }
-    | S_REG -> File
-    | S_LNK -> Link
-    | _ -> Other kind
-  ;;
-end
-
 let copy_recursively =
-  let chmod_file = Path.Permissions.add Path.Permissions.write in
+  let chmod_file = Permissions.add Permissions.write in
   let chmod_dir p =
-    Path.Permissions.add Path.Permissions.execute p
-    |> Path.Permissions.add Path.Permissions.write
+    Permissions.add Permissions.execute p |> Permissions.add Permissions.write
   in
-  let rec loop item ~src ~dst =
-    match (item : Item.t) with
-    | Link ->
-      (match Path.Untracked.stat_exn src with
-       | { Unix.st_kind = S_REG; _ } -> Io.copy_file ~chmod:chmod_file ~src ~dst ()
-       | { Unix.st_kind = S_DIR; st_perm = perms; _ } ->
-         loop (Directory { perms }) ~src ~dst
-       | { Unix.st_kind; _ } -> loop (Other st_kind) ~src ~dst)
-    | File -> Io.copy_file ~chmod:chmod_file ~src ~dst ()
-    | Directory { perms } ->
-      (match Path.Untracked.readdir_unsorted_with_kinds src with
-       | Error e -> Unix_error.Detailed.raise e
-       | Ok contents ->
-         let perms = chmod_dir perms in
-         Path.mkdir_p ~perms dst;
-         List.iter contents ~f:(fun (name, kind) ->
-           let src = Path.relative src name in
-           let item = Item.of_kind src kind in
-           loop item ~src ~dst:(Path.relative dst name)))
-    | Other kind ->
-      User_error.raise
-        ~hints:
-          [ Pp.text
-              "Re-run Dune to delete the stale artifact, or manually delete this file"
-          ]
-        [ Pp.textf
-            "Failed to copy file %s of kind %S while creating a copy sandbox"
-            (Path.to_string_maybe_quoted src)
-            (File_kind.to_string_hum kind)
+  let raise_other_kind ~src kind =
+    User_error.raise
+      ~hints:
+        [ Pp.text "Re-run Dune to delete the stale artifact, or manually delete this file"
         ]
+      [ Pp.textf
+          "Failed to copy file %s of kind %S while creating a copy sandbox"
+          (Path.to_string_maybe_quoted src)
+          (File_kind.to_string_hum kind)
+      ]
   in
-  loop
+  let copy_file ~src ~dst = Io.copy_file ~chmod:chmod_file ~src ~dst () in
+  let mkdir_with_perms ~src ~dst =
+    let perms = (Unix.stat (Path.to_string src)).st_perm |> chmod_dir in
+    Path.mkdir_p ~perms dst
+  in
+  fun ~src ~dst ->
+    let { Unix.st_kind; st_perm; _ } = Unix.stat (Path.to_string src) in
+    match st_kind with
+    | S_REG -> copy_file ~src ~dst
+    | S_DIR ->
+      Path.mkdir_p ~perms:(chmod_dir st_perm) dst;
+      Fpath.traverse
+        ~dir:(Path.to_string src)
+        ~init:()
+        ~on_file:(fun ~dir fname () ->
+          let rel = Filename.concat dir fname in
+          let src = Path.relative src rel in
+          let dst = Path.relative dst rel in
+          copy_file ~src ~dst)
+        ~on_dir:(fun ~dir fname () ->
+          let rel = Filename.concat dir fname in
+          let src = Path.relative src rel in
+          let dst = Path.relative dst rel in
+          mkdir_with_perms ~src ~dst)
+        ~on_other:
+          (`Call
+              (fun ~dir fname kind () ->
+                let src = Path.relative src (Filename.concat dir fname) in
+                raise_other_kind ~src kind))
+        ()
+    | kind -> raise_other_kind ~src kind
 ;;
 
 let create_dir t dir = Path.mkdir_p (Path.build (map_path t dir))
@@ -117,7 +117,7 @@ let link_function ~(mode : Sandbox_mode.some) =
     let mode = Sandbox_mode.to_string (Some mode) in
     Code_error.raise
       (sprintf
-         "Don't have %ss on win32, but [%s] sandboxing mode was selected. To use \
+         "Don't have %ss on win32, but [%s] sandboxing mode was selected. To use  \
           emulation via copy, the [copy] sandboxing mode should be selected."
          mode
          mode)
@@ -129,10 +129,7 @@ let link_function ~(mode : Sandbox_mode.some) =
        (match Sys.win32 with
         | true -> win32_error mode
         | false -> fun src dst -> Io.portable_symlink ~src ~dst)
-     | Copy ->
-       fun src dst ->
-         let what = Item.of_path src in
-         copy_recursively what ~src ~dst
+     | Copy -> fun src dst -> copy_recursively ~src ~dst
      | Hardlink ->
        (match Sys.win32 with
         | true -> win32_error mode
@@ -141,7 +138,7 @@ let link_function ~(mode : Sandbox_mode.some) =
        (* We need to let the action modify its dependencies, so we copy
           dependencies and make them writable. *)
        (* CR-someday: this doesn't work with directory targets *)
-       let chmod = Path.Permissions.add Path.Permissions.write in
+       let chmod = Permissions.add Permissions.write in
        fun src dst -> Io.copy_file ~src ~dst ~chmod ())
 ;;
 
@@ -162,40 +159,38 @@ let link_deps t ~mode ~deps =
 ;;
 
 let snapshot t =
-  (* CR-someday jeremiedimino: we do this kind of traversal in other places.
-     Might be worth trying to factorise the code. *)
-  let rec walk dir acc =
-    match Path.Untracked.readdir_unsorted_with_kinds dir with
-    | Error (err, func, arg) -> raise (Unix.Unix_error (err, func, arg))
-    | Ok files ->
-      List.fold_left files ~init:acc ~f:(fun acc (basename, (kind : Unix.file_kind)) ->
-        let p = Path.relative dir basename in
-        match kind with
-        | S_REG ->
-          let stats = Path.Untracked.lstat_exn p in
-          Path.Map.add_exn acc p (Cached_digest.Reduced_stats.of_unix_stats stats)
-        | S_DIR -> walk p acc
-        | _ -> acc)
+  let root = Path.build t.dir in
+  let start = Time.now () in
+  let snapshot =
+    Fpath.traverse
+      ~dir:(Path.to_string root)
+      ~init:Path.Map.empty
+      ~on_dir:(fun ~dir fname acc ->
+        let path = Path.relative root (Filename.concat dir fname) in
+        Path.Map.add_exn acc path `Dir)
+      ~on_file:(fun ~dir fname acc ->
+        let p = Path.relative root (Filename.concat dir fname) in
+        let stats = Unix.stat (Path.to_string p) in
+        Path.Map.add_exn acc p (`File (Cached_digest.Reduced_stats.of_unix_stats stats)))
+      ~on_other:`Ignore
+      ~on_symlink:`Ignore
+      ()
   in
-  walk (Path.build t.dir) Path.Map.empty
+  let stop = Time.now () in
+  Dune_trace.emit ~buffered:true Sandbox (fun () ->
+    Dune_trace.Event.sandbox `Snapshot ~start ~stop ~queued:None t.loc ~dir:t.dir);
+  snapshot
 ;;
 
-let create ~mode ~dune_stats ~rule_loc ~dirs ~deps ~rule_dir ~rule_digest =
-  let event =
-    Dune_stats.start dune_stats (fun () ->
-      let cat = Some [ "create-sandbox" ] in
-      let name = Loc.to_file_colon_line rule_loc in
-      let args = None in
-      { cat; name; args })
-  in
+let create ~mode ~rule_loc ~dirs ~deps ~rule_dir ~rule_digest =
   init ();
   let sandbox_dir =
     let sandbox_suffix = rule_digest |> Digest.to_string in
     Path.Build.relative sandbox_dir sandbox_suffix
   in
-  let t = { dir = sandbox_dir; snapshot = None } in
+  let t = { dir = sandbox_dir; snapshot = None; loc = rule_loc } in
   let open Fiber.O in
-  let+ () =
+  let+ start, stop, queued =
     maybe_async (fun () ->
       Path.rm_rf (Path.build sandbox_dir);
       create_dirs t ~dirs ~rule_dir;
@@ -203,28 +198,10 @@ let create ~mode ~dune_stats ~rule_loc ~dirs ~deps ~rule_dir ~rule_digest =
          targets produced dynamically will be unavailable. *)
       link_deps t ~mode ~deps)
   in
-  Dune_stats.finish event;
+  Dune_trace.emit ~buffered:true Sandbox (fun () ->
+    Dune_trace.Event.sandbox `Create ~start ~stop ~queued t.loc ~dir:t.dir);
   match mode with
-  | Patch_back_source_tree ->
-    (* Only supported on Linux because we rely on the mtime changing to detect
-       when a file changes. This doesn't work on OSX for instance as the file
-       system granularity is 1s, which is too coarse. *)
-    (match Platform.OS.value with
-     | Linux -> ()
-     | _ ->
-       User_error.raise
-         ~loc:rule_loc
-         [ Pp.textf
-             "(mode patch-back-source-tree) is only supported on Linux at the moment."
-         ]);
-    (* We expect this call to [snapshot t] to return the same set of files as
-       [deps], given that's exactly what we just copied in the sandbox. So in
-       theory, we could iterate over [deps] rather than scan the file system.
-       However, the code is simpler if we just call [snapshot t] before and
-       after running the action. Given that [patch_back_source_tree] is a dodgy
-       feature that we hope to get rid of in the long run, we favor code
-       simplicity over performance. *)
-    { t with snapshot = Some (snapshot t) }
+  | Patch_back_source_tree -> { t with snapshot = Some (snapshot t) }
   | _ -> t
 ;;
 
@@ -241,35 +218,75 @@ let rename_optional_file ~src ~dst =
      | () -> ())
 ;;
 
-let apply_changes_to_source_tree t ~old_snapshot =
+let register_snapshot_promotion t (targets : Targets.Validated.t) ~old_snapshot =
   let new_snapshot = snapshot t in
   (* Same as promotion: make the file writable when copying to the source
      tree. *)
   let in_source_tree p =
-    Path.extract_build_context_dir_maybe_sandboxed p
-    |> Option.value_exn
-    |> snd
-    |> Path.source
+    Path.extract_build_context_dir_maybe_sandboxed p |> Option.value_exn |> snd
   in
-  let copy_file p =
-    let in_source_tree = in_source_tree p in
-    Path.unlink_no_err in_source_tree;
-    Option.iter (Path.parent in_source_tree) ~f:Path.mkdir_p;
-    Io.copy_file ~src:p ~dst:in_source_tree ()
+  let diffs = ref [] in
+  let add_copy_file p = diffs := p :: !diffs in
+  let deletes = ref [] in
+  let add_delete what file = deletes := (what, in_source_tree file) :: !deletes in
+  let target_root_in_sandbox = map_path t targets.root in
+  let () =
+    Path.Map.iter2 old_snapshot new_snapshot ~f:(fun p before after ->
+      if
+        not
+          (let dir = Path.as_in_build_dir_exn (Path.parent_exn p) in
+           Path.Build.equal dir target_root_in_sandbox
+           &&
+           let basename = Path.basename p in
+           Filename.Set.mem targets.files basename
+           || Filename.Set.mem targets.dirs basename)
+      then (
+        match before, after with
+        | None, None -> assert false
+        | None, Some (`File _) -> add_copy_file p
+        | Some (`File _), None -> add_delete `File p
+        | Some `Dir, None -> add_delete `Directory p
+        | Some `Dir, Some `Dir -> ()
+        | None, Some `Dir ->
+          (* We don't create empty dirs and rely on the traversal of this dir to
+           create the underlying files. Mayb e we should try harder *)
+          ()
+        | Some (`File _), Some `Dir ->
+          (* We are going to traverse the target directory here, but we should
+           really treat this as a deletion *)
+          ()
+        | Some `Dir, Some (`File _) -> add_copy_file p
+        | Some (`File before), Some (`File after) ->
+          (match Cached_digest.Reduced_stats.compare before after with
+           | Eq -> ()
+           | Lt | Gt -> add_copy_file p)))
   in
-  let delete_file p =
-    let in_source_tree = in_source_tree p in
-    Path.unlink_no_err in_source_tree
-  in
-  Path.Map.iter2 old_snapshot new_snapshot ~f:(fun p before after ->
-    match before, after with
-    | None, None -> assert false
-    | None, Some _ -> copy_file p
-    | Some _, None -> delete_file p
-    | Some before, Some after ->
-      (match Cached_digest.Reduced_stats.compare before after with
-       | Eq -> ()
-       | Lt | Gt -> copy_file p))
+  Fiber.fork_and_join_unit
+    (fun () ->
+       Fiber.parallel_iter !diffs ~f:(fun path ->
+         let source = Path.drop_optional_sandbox_root path in
+         Diff_action.exec
+           ~patch_back:(Some (Path.build t.dir))
+           t.loc
+           { Dune_util.Action.Diff.file1 = source
+           ; file2 = Path.as_in_build_dir_exn path
+           ; optional = true
+           ; mode = Text
+           }))
+    (fun () ->
+       Fiber.parallel_iter !deletes ~f:(fun (what, path) ->
+         Diff_promotion.register_delete what path;
+         let what =
+           match what with
+           | `File -> "File"
+           | `Directory -> "Directory"
+         in
+         User_error.raise
+           [ Pp.textf
+               "%s %s should be deleted"
+               what
+               (Path.Source.to_string_maybe_quoted path)
+           ]))
 ;;
 
 let hint_delete_dir =
@@ -282,9 +299,14 @@ let hint_delete_dir =
 let move_targets_to_build_dir t ~should_be_skipped ~(targets : Targets.Validated.t)
   : unit Fiber.t
   =
-  maybe_async (fun () ->
-    Option.iter t.snapshot ~f:(fun old_snapshot ->
-      apply_changes_to_source_tree t ~old_snapshot);
+  let open Fiber.O in
+  let start = Time.now () in
+  let+ () =
+    match t.snapshot with
+    | None -> Fiber.return ()
+    | Some old_snapshot -> register_snapshot_promotion t targets ~old_snapshot
+  in
+  let () =
     Targets.Validated.iter
       targets
       ~file:(fun target ->
@@ -312,24 +334,32 @@ let move_targets_to_build_dir t ~should_be_skipped ~(targets : Targets.Validated
                  (Path.Build.to_string_maybe_quoted target)
                  (File_kind.to_string_hum st_kind)
              ]);
-        if Path.Untracked.exists (Path.build src_dir)
-        then Path.rename (Path.build src_dir) (Path.build target)))
+        if Fpath.exists (Path.Build.to_string src_dir)
+        then Unix.rename (Path.Build.to_string src_dir) (Path.Build.to_string target))
+  in
+  let stop = Time.now () in
+  Dune_trace.emit ~buffered:true Sandbox (fun () ->
+    Dune_trace.Event.sandbox `Extract ~start ~stop ~queued:None t.loc ~dir:t.dir)
 ;;
 
 let failed_to_delete_sandbox dir reason =
   User_error.raise
     [ Pp.textf "failed to delete sandbox in %s" (Path.Build.to_string_maybe_quoted dir)
-    ; Pp.text "Reason:"
-    ; reason
+    ; User_error.reason reason
     ]
 ;;
 
 let destroy t =
-  maybe_async (fun () ->
-    try Path.rm_rf (Path.build t.dir) with
-    | Sys_error e -> failed_to_delete_sandbox t.dir (Pp.verbatim e)
-    | Unix.Unix_error (error, syscall, arg) ->
-      failed_to_delete_sandbox
-        t.dir
-        (Unix_error.Detailed.pp (Unix_error.Detailed.create error ~syscall ~arg)))
+  let open Fiber.O in
+  let+ start, stop, queued =
+    maybe_async (fun () ->
+      try Path.rm_rf ~chmod:true (Path.build t.dir) with
+      | Sys_error e -> failed_to_delete_sandbox t.dir (Pp.verbatim e)
+      | Unix.Unix_error (error, syscall, arg) ->
+        failed_to_delete_sandbox
+          t.dir
+          (Unix_error.Detailed.pp (Unix_error.Detailed.create error ~syscall ~arg)))
+  in
+  Dune_trace.emit ~buffered:true Sandbox (fun () ->
+    Dune_trace.Event.sandbox `Destroy ~start ~stop ~queued t.loc ~dir:t.dir)
 ;;

@@ -32,7 +32,8 @@ module Col : sig
     | [] : unit t_list
     | ( :: ) : 'hd t * 'tl t_list -> ('hd * 'tl) t_list
 
-  type 'a heading_args := ?tooltip:string -> ?icon:Codicons.t -> ?align:Alignment.t -> 'a
+  type 'a heading_args :=
+    ?tooltip:string -> ?icon:Bonsai_web_icon.t -> ?align:Alignment.t -> 'a
 
   type 'a cell_args :=
     ?font:Skyline_text_v1.Font_family.t

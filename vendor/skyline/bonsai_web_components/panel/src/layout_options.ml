@@ -40,9 +40,10 @@ let default_style =
         |}]
   ; render_icon =
       (function
-        | `Content_config -> Codicons.svg ~color:(`Hex "1c2127") Codicons.Gear
-        | `Hidden -> Codicons.svg ~color:(`Hex "1c2127") Codicons.Eye_closed
-        | `Shown -> Codicons.svg ~color:(`Hex "1c2127") Codicons.Eye)
+        | `Content_config ->
+          Bonsai_web_icon.view ~color:(`Hex "1c2127") ~icon:Lucide.settings ()
+        | `Hidden -> Bonsai_web_icon.view ~color:(`Hex "1c2127") ~icon:Lucide.eye_off ()
+        | `Shown -> Bonsai_web_icon.view ~color:(`Hex "1c2127") ~icon:Lucide.eye ())
   }
 ;;
 
@@ -59,7 +60,7 @@ let child_config_buttons ~open_config_editor ~config ~inject (local_ graph) =
            content
            graph
        in
-       [ `Content_config, A.on_click (fun _ -> config_edit_effect) ]
+       [ `Content_config, A.on_click_js_of_ocaml (fun _ -> config_edit_effect) ]
      | None -> Bonsai.return [])
   | _ -> Bonsai.return []
 ;;
@@ -94,7 +95,13 @@ let single_panel_row ~style_config ~config ~title =
       in
       let title = Vdom.Node.text (snd title) in
       {%html|
-        <div style="flex-grow: 1; padding-right: 1em" %{italics}>
+        <div
+          css="
+            flex-grow: 1;
+            padding-right: 1em;
+          "
+          %{italics}
+        >
           %{title}
         </div>
       |}
@@ -117,10 +124,20 @@ let single_panel_row ~style_config ~config ~title =
     {%html|
       <div
         %{panel_attr}
-        style="display: flex; flex-direction: row; justify-content: space-between"
+        css="
+          display: flex;
+          flex-direction: row;
+          justify-content: space-between;
+        "
       >
         %{title}
-        <div style="display: flex; flex-direction: row; flex: 0 0 auto">
+        <div
+          css="
+            display: flex;
+            flex-direction: row;
+            flex: 0 0 auto;
+          "
+        >
           *{buttons}
         </div>
       </div>
@@ -184,7 +201,7 @@ let panel_layout_options ~open_config_editor ~style_config ~recurse state (local
           then []
           else
             [ ( (if layout.hidden then `Hidden else `Shown)
-              , A.on_click (fun _ ->
+              , A.on_click_js_of_ocaml (fun _ ->
                   Effect.Many
                     [ Effect.Stop_propagation
                     ; inject
@@ -208,7 +225,7 @@ let panel_layout_options ~open_config_editor ~style_config ~recurse state (local
         {%html|
           <div>
             ?{single_panel_row ~buttons:child_buttons}
-            <div style="padding-left: 1em">*{child_children}</div>
+            <div css="padding-left: 1em">*{child_children}</div>
           </div>
         |})
       graph
@@ -250,7 +267,7 @@ let panel_layout_options ~open_config_editor ~style_config ~recurse state (local
         {%html|
           <div>
             ?{single_panel_row ~buttons}
-            <div style="padding-left: 1em">*{child_children}</div>
+            <div css="padding-left: 1em">*{child_children}</div>
           </div>
         |})
       graph
@@ -271,7 +288,8 @@ let component
     and set_config in
     let%map.Option presets in
     let on_click config =
-      A.on_click (fun _ -> Effect.Many [ Effect.Stop_propagation; set_config config ])
+      A.on_click_js_of_ocaml (fun _ ->
+        Effect.Many [ Effect.Stop_propagation; set_config config ])
     in
     let presets =
       Map.to_alist presets
@@ -282,7 +300,7 @@ let component
       <div %{presets_attr}>
         <span class="title">Presets</span>
         <div>*{presets}</div>
-        <hr style="width: 100%" />
+        <hr css="width: 100%" />
       </div>
     |}
   in
@@ -294,5 +312,9 @@ let component
     Bonsai.fix ~f:(panel_layout_options ~style_config ~open_config_editor) state graph
   in
   let%arr preset_chooser and panel_layout_options in
-  {%html|<div>?{preset_chooser} *{panel_layout_options}</div>|}
+  {%html|
+    <div>
+      ?{preset_chooser} *{panel_layout_options}
+    </div>
+  |}
 ;;

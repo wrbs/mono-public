@@ -164,7 +164,7 @@ module Tooltip_attr = struct
                    ~anchor
                    ~popover
                    ~grace_period:hide_grace_period)
-             ; Vdom.Attr.on_toggle (fun evt ->
+             ; Vdom.Attr.on_toggle_js_of_ocaml (fun evt ->
                  match Js.Unsafe.get evt "newState" |> Js.to_string with
                  | "closed" -> close_popover
                  | "open" | _ -> Effect.Ignore)
@@ -250,7 +250,7 @@ module Tooltip_attr = struct
   end
 
   include Impl
-  include Vdom.Attr.Hooks.Make (Impl)
+  include Vdom.Attr.Hooks.Make_js_of_ocaml (Impl)
 end
 
 let hook_name = "vdom_tooltip"

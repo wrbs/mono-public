@@ -51,13 +51,25 @@ let descriptions t =
   Hashtbl.keys t.implementations |> List.sort ~compare:[%compare: Description.t]
 ;;
 
-let descriptions_and_shapes ?exclude_name t =
+let map_to_sorted_alist ?exclude_name t ~f =
   Hashtbl.fold t.implementations ~init:[] ~f:(fun ~key ~data acc ->
     match exclude_name with
     | Some name when String.equal name key.name -> acc
-    | _ -> (key, Implementation.digests data) :: acc)
+    | _ -> (key, f data) :: acc)
   |> (* We know that descriptions are unique within an [Implementations] *)
   List.sort ~compare:(Comparable.lift [%compare: Description.t] ~f:fst)
+;;
+
+let descriptions_and_shapes ?exclude_name t =
+  map_to_sorted_alist ?exclude_name t ~f:Implementation.digests
+;;
+
+let descriptions_and_kinds t = map_to_sorted_alist t ~f:Implementation.kind
+
+let descriptions_kinds_and_shapes ?exclude_name t =
+  map_to_sorted_alist ?exclude_name t ~f:(fun data ->
+    Implementation.kind data, Implementation.digests data)
+  |> List.map ~f:(fun (description, (kind, digests)) -> description, kind, digests)
 ;;
 
 module Instance = struct
@@ -73,9 +85,8 @@ module Instance = struct
     ; menu : Menu.t or_null
     ; writer : Protocol_writer.t
     ; tracing_events : (Tracing_event.t @ local -> unit) Bus.Read_write.t
-    ; no_open_queries_event : (unit, read_write) Bvar.t
     ; open_streaming_responses : (Protocol.Query_id.t, Streaming_response.t) Hashtbl.t
-    ; mutable open_queries : int
+    ; open_implementations : Open_implementations.t
     ; mutable stopped : bool
     ; connection_state : 'a
     ; connection_description : Info.Portable.t
@@ -203,6 +214,7 @@ module Instance = struct
       ; closed : unit Ivar.t
       ; query_id : P.Query_id.t
       ; rpc : Description.t
+      ; callsite_label_that_created_this_for_use_in_error_messages : string
       ; stream_writer : 'a Cached_streaming_response_writer.t
       ; groups : 'a group_entry Bag.t
       ; mutable instance_stopped : bool
@@ -213,6 +225,28 @@ module Instance = struct
       { group : 'a T.Group.t
       ; element_in_group : 'a t Bag.Elt.t
       }
+
+    let create
+      ~query_id
+      ~rpc
+      ~callsite_label_that_created_this_for_use_in_error_messages
+      ~stream_writer
+      ~instance_stopped
+      ~cleanup_and_write_streaming_eof
+      =
+      { id = Id.create ()
+      ; state = Not_started (Queue.create ())
+      ; started = Ivar.create ()
+      ; closed = Ivar.create ()
+      ; query_id
+      ; rpc
+      ; callsite_label_that_created_this_for_use_in_error_messages
+      ; groups = Bag.create ()
+      ; stream_writer
+      ; instance_stopped
+      ; cleanup_and_write_streaming_eof
+      }
+    ;;
 
     let started t = Ivar.read t.started
     let is_closed t = Ivar.is_full t.closed
@@ -271,6 +305,15 @@ module Instance = struct
              haven't started and [close] is called earlier than [start], [t.closed] will
              be full which will induce a [streaming_eof] in [start]. *)
           t.cleanup_and_write_streaming_eof result)
+    ;;
+
+    let close_with_error t error =
+      close
+        t
+        ~result:
+          (Rpc_result.uncaught_exn
+             ~location:t.callsite_label_that_created_this_for_use_in_error_messages
+             (Error.to_exn error))
     ;;
 
     (* Handles initialization errors where [start] will never be called. It closes the
@@ -347,12 +390,13 @@ module Instance = struct
           | Expert_schedule_bigstring { buf; pos; len; done_ } ->
             (match schedule_write_message_expert t ~buf ~pos ~len with
              | `Flushed { global = d } ->
-               (* Fill [done_] when either the flush completes or the DSW is closed. This
-                  ensures the buffer is marked safe to reuse even if the connection is
-                  closed before the transport flushes. *)
-               Eager_deferred.upon
-                 (Deferred.any_unit [ d; closed t ])
-                 (Ivar.fill_exn done_)
+               (* [d] is determined once the transport will never read [buf] again. We
+                  used to race [d] with [closed t], but the latter is actually not safe as
+                  the DSW can still write queued writes even after [closed t] becomes
+                  determined. Instead we have to make sure that [d] also becomes
+                  determined if [schedule_write_message_expert] failed (including the case
+                  where the transport closed). *)
+               Eager_deferred.upon d (Ivar.fill_exn done_)
              | `Closed -> Ivar.fill_exn done_ ()));
         Ivar.fill_exn t.started ();
         if Ivar.is_full t.closed then t.cleanup_and_write_streaming_eof (Ok `Eof)
@@ -378,16 +422,115 @@ module Instance = struct
     | (_ : Rpc_error.t) -> ()
   ;;
 
-  let authorization_failure_result error ~rpc_kind =
-    let exn = Error.to_exn error in
-    Rpc_result.authorization_failure
-      exn
-      ~location:[%string "server-side %{rpc_kind} authorization"]
+  let rpc_error_of_result : Nothing.t Rpc_result.t -> Rpc_error.t = function
+    | Error error -> error
+    | Ok _ -> .
   ;;
 
-  let lift_failure_result error ~rpc_kind =
+  let authorization_failure_error error ~rpc_kind =
     let exn = Error.to_exn error in
-    Rpc_result.lift_error exn ~location:[%string "server-side %{rpc_kind} lift"]
+    rpc_error_of_result
+      (Rpc_result.authorization_failure
+         exn
+         ~location:[%string "server-side %{rpc_kind} authorization"])
+  ;;
+
+  let authorization_failure_result error ~rpc_kind =
+    Error (authorization_failure_error error ~rpc_kind)
+  ;;
+
+  let lift_failure_error error ~rpc_kind =
+    let exn = Error.to_exn error in
+    rpc_error_of_result
+      (Rpc_result.lift_error exn ~location:[%string "server-side %{rpc_kind} lift"])
+  ;;
+
+  let lift_failure_result error ~rpc_kind = Error (lift_failure_error error ~rpc_kind)
+
+  (* [Direct_stream_writer] uses the existence of the writer in
+     [t.open_streaming_responses] to decide whether to send an [Eof] so removing the entry
+     before closing prevents an [Eof] from being written. *)
+  let remove_streaming_response_without_eof t id =
+    match Hashtbl.find_and_remove t.open_streaming_responses id with
+    | Some (Streaming_response.Direct writer) ->
+      Direct_stream_writer.close_and_abandon_queued_writes writer
+    | Some (Pipe pipe_placeholder) ->
+      Set_once.get pipe_placeholder |> Option.iter ~f:Pipe.close_read
+    | None -> ()
+  ;;
+
+  let write_streaming_initialization_error t error ~id ~impl_menu_index ~rpc =
+    if Hashtbl.mem t.open_streaming_responses id
+    then
+      write_response'
+        t
+        id
+        impl_menu_index
+        [%bin_writer: Nothing.t]
+        (Error error)
+        ~rpc
+        ~error_mode:Always_ok
+        ~ok_kind:Single_or_streaming_rpc_error_or_exn;
+    remove_streaming_response_without_eof t id
+  ;;
+
+  let run_streaming_implementation
+    t
+    ~id
+    ~impl_menu_index
+    ~rpc
+    ~(on_exception : On_exception.t)
+    ~close_connection_monitor
+    ~here
+    ~rpc_kind
+    ~f
+    ~close_on_background_exn
+    ~on_authorized
+    =
+    let on_initialization_error error =
+      write_streaming_initialization_error t error ~id ~impl_menu_index ~rpc
+    in
+    (* We distinguish between [Uncaught_exn] and other errors since we need to run
+       [On_exception] handling. *)
+    let is_final_of_result = function
+      | Error (Rpc_error.Uncaught_exn sexp) -> `Final_with_uncaught_exn sexp
+      | Error error -> `Final error
+      | Ok (Ok (Or_not_authorized.Not_authorized error)) ->
+        `Final (authorization_failure_error error ~rpc_kind)
+      | Ok (Error error) -> `Final (lift_failure_error error ~rpc_kind)
+      | Ok (Ok (Authorized response)) -> `Authorized response
+    in
+    let result =
+      Rpc_result.try_with
+        ~here
+        ~location:[%string "server-side %{rpc_kind} computation"]
+        ~on_background_exception:
+          (Some
+             (On_exception.Background_monitor_rest.Expert.merge
+                (`Call
+                  (fun exn ->
+                    close_on_background_exn
+                      (Error (Rpc_error.Uncaught_exn (Exn.sexp_of_t exn)))))
+                (On_exception.to_background_monitor_rest
+                   on_exception
+                   rpc
+                   ~close_connection_monitor)))
+        f
+      |> Eager_deferred.map ~f:is_final_of_result
+    in
+    Eager_deferred.upon result (function
+      | `Final_with_uncaught_exn sexp ->
+        on_initialization_error (Rpc_error.Uncaught_exn sexp);
+        let (`Stop | `Continue) =
+          On_exception.handle_exn_before_implementation_returns
+            on_exception
+            (Exn.create_s sexp)
+            rpc
+            ~close_connection_monitor
+        in
+        ()
+      | `Final error -> on_initialization_error error
+      | `Authorized response -> on_authorized response)
   ;;
 
   let apply_streaming_implementation
@@ -428,6 +571,8 @@ module Instance = struct
     let map_streaming_impl ~f =
       Eager_deferred.map ~f:(Or_error.map ~f:(Or_not_authorized.map ~f:(Result.map ~f)))
     in
+    (* Only write an initial response if the stream is still registered since a background
+       exception may have already closed the stream. *)
     let write_streaming_initial result is_final =
       if Hashtbl.mem t.open_streaming_responses id
       then (
@@ -484,49 +629,20 @@ module Instance = struct
         impl, after_initial_response
       | Direct f ->
         let writer : _ Direct_stream_writer.t =
-          { id = Direct_stream_writer.Id.create ()
-          ; state = Not_started (Queue.create ())
-          ; started = Ivar.create ()
-          ; closed = Ivar.create ()
-          ; query_id = id
-          ; rpc
-          ; groups = Bag.create ()
-          ; stream_writer
-          ; instance_stopped = t.stopped
-          ; cleanup_and_write_streaming_eof =
-              (fun result ->
-                cleanup_and_write_streaming_eof t id impl_menu_index result ~rpc)
-          }
+          Direct_stream_writer.create
+            ~query_id:id
+            ~rpc
+            ~callsite_label_that_created_this_for_use_in_error_messages:
+              "server-side pipe_rpc computation"
+            ~stream_writer
+            ~instance_stopped:t.stopped
+            ~cleanup_and_write_streaming_eof:(fun result ->
+              cleanup_and_write_streaming_eof t id impl_menu_index result ~rpc)
         in
         Hashtbl.set t.open_streaming_responses ~key:id ~data:(Direct writer);
         let impl data = f t.connection_state data writer in
         let after_initial_response () = Direct_stream_writer.start writer in
         impl, after_initial_response
-    in
-    let is_final_of_result
-      =
-      (* We distinguish between [Uncaught_exn] and other errors since we need to run
-         [On_exception] handling. *)
-      function
-      | Error (Rpc_error.Uncaught_exn sexp) -> `Final_with_uncaught_exn sexp
-      | Error error -> `Final (Error error)
-      | Ok (Ok (Or_not_authorized.Not_authorized error)) ->
-        `Final (authorization_failure_result error ~rpc_kind:"pipe_rpc")
-      | Ok (Error error) -> `Final (lift_failure_result error ~rpc_kind:"pipe_rpc")
-      | Ok (Ok (Authorized (Error error))) -> `Final (Ok error)
-      | Ok (Ok (Authorized (Ok ok))) -> `Will_stream ok
-    in
-    let on_initialization_error result =
-      (* [Direct_stream_writer] currently uses the existence of the writer in
-         [t.open_streaming_responses] when deciding whether to send an [Eof]. On an
-         initialization error we don't send [Eof] so we [Hashtbl.find_and_remove]. *)
-      write_streaming_initial result `Final;
-      match Hashtbl.find_and_remove t.open_streaming_responses id with
-      | Some (Direct writer) ->
-        Direct_stream_writer.close_and_abandon_queued_writes writer
-      | Some (Pipe pipe_placeholder) ->
-        Set_once.get pipe_placeholder |> Option.iter ~f:Pipe.close_read
-      | None -> ()
     in
     let close_on_background_exn rpc_error =
       (* [cleanup_and_write_streaming_eof] takes care of removing [id] from
@@ -557,41 +673,25 @@ module Instance = struct
       | Some (Direct direct_stream_writer) ->
         Direct_stream_writer.close direct_stream_writer ~result:rpc_error
     in
-    let result =
-      Rpc_result.try_with
-        ~here
-        (fun () -> defer_result (Result.map data ~f:partial_impl))
-        ~location:"server-side pipe_rpc computation"
-        ~on_background_exception:
-          (Some
-             (On_exception.Background_monitor_rest.Expert.merge
-                (`Call
-                  (fun exn ->
-                    if not leave_open_on_exception
-                    then
-                      close_on_background_exn
-                        (Error (Rpc_error.Uncaught_exn (Exn.sexp_of_t exn)))))
-                (On_exception.to_background_monitor_rest
-                   on_exception
-                   rpc
-                   ~close_connection_monitor)))
-      |> Eager_deferred.map ~f:is_final_of_result
-    in
-    Eager_deferred.upon result (function
-      | `Final_with_uncaught_exn sexp ->
-        on_initialization_error (Error (Rpc_error.Uncaught_exn sexp));
-        let (`Stop | `Continue) =
-          On_exception.handle_exn_before_implementation_returns
-            on_exception
-            (Exn.create_s sexp)
-            rpc
-            ~close_connection_monitor
-        in
-        ()
-      | `Final result -> on_initialization_error result
-      | `Will_stream initial_message ->
-        write_streaming_initial (Ok initial_message) `Will_stream;
-        after_initial_response ())
+    run_streaming_implementation
+      t
+      ~id
+      ~impl_menu_index
+      ~rpc
+      ~on_exception
+      ~close_connection_monitor
+      ~here
+      ~rpc_kind:"pipe_rpc"
+      ~f:(fun () -> defer_result (Result.map data ~f:partial_impl))
+      ~close_on_background_exn:(fun rpc_error ->
+        if not leave_open_on_exception then close_on_background_exn rpc_error)
+      ~on_authorized:(function
+        | Error error ->
+          write_streaming_initial (Ok error) `Final;
+          remove_streaming_response_without_eof t id
+        | Ok initial_message ->
+          write_streaming_initial (Ok initial_message) `Will_stream;
+          after_initial_response ())
   ;;
 
   let[@inline] increment_open_queries
@@ -600,7 +700,7 @@ module Instance = struct
     (result_mode : (a, b) Implementation_mode.Result_mode.t)
     =
     match result_mode with
-    | Deferred -> t.open_queries <- t.open_queries + 1
+    | Deferred -> Open_implementations.increment t.open_implementations
     | Blocking -> ()
   ;;
 
@@ -610,10 +710,187 @@ module Instance = struct
     (result_mode : (a, b) Implementation_mode.Result_mode.t)
     =
     match result_mode with
-    | Deferred ->
-      t.open_queries <- t.open_queries - 1;
-      if t.open_queries = 0 then Bvar.broadcast t.no_open_queries_event ()
+    | Deferred -> Open_implementations.decrement t.open_implementations
     | Blocking -> ()
+  ;;
+
+  let apply_streaming_implementation_expert
+    t
+    impl
+    ~query_info
+    ~here
+    ~len
+    ~read_buffer
+    ~read_buffer_pos_ref
+    ~id
+    ~impl_menu_index
+    ~rpc
+    ~(on_exception : On_exception.t)
+    ~close_connection_monitor
+    =
+    let stream_writer =
+      Cached_streaming_response_writer.create
+        t.writer
+        id
+        impl_menu_index
+        rpc
+        ~bin_writer:Nothing.bin_writer_t
+    in
+    let writer : Nothing.t Direct_stream_writer.t =
+      Direct_stream_writer.create
+        ~query_id:id
+        ~rpc
+        ~callsite_label_that_created_this_for_use_in_error_messages:
+          "server-side raw streaming_rpc computation"
+        ~stream_writer
+        ~instance_stopped:t.stopped
+        ~cleanup_and_write_streaming_eof:(fun result ->
+          cleanup_and_write_streaming_eof t id impl_menu_index result ~rpc)
+    in
+    Hashtbl.set t.open_streaming_responses ~key:id ~data:(Direct writer);
+    let payload_pos = !read_buffer_pos_ref in
+    let payload_len = (len : Nat0.t :> int) in
+    read_buffer_pos_ref := payload_pos + payload_len;
+    (* Only write an initial response if the stream is still registered since a background
+       exception may have already closed the stream. *)
+    let write_initial_raw ~buf ~pos ~len ~(kind : Tracing_event.Sent_response_kind.t) =
+      if Hashtbl.mem t.open_streaming_responses id
+      then (
+        ((Protocol_writer.Response.send_expert
+            t.writer
+            id
+            impl_menu_index
+            ~buf
+            ~pos
+            ~len
+            ~send_bin_prot_and_bigstring:Transport.Writer.send_bin_prot_and_bigstring
+          |> Protocol_writer.Response.handle_send_result
+               t.writer
+               id
+               impl_menu_index
+               rpc
+               kind)
+         [@nontail]))
+    in
+    run_streaming_implementation
+      t
+      ~id
+      ~impl_menu_index
+      ~rpc
+      ~on_exception
+      ~close_connection_monitor
+      ~here
+      ~rpc_kind:"raw streaming_rpc"
+      ~f:(fun () ->
+        Eager_deferred.map
+          (impl
+             t.connection_state
+             ~query_info
+             writer
+             read_buffer
+             ~pos:payload_pos
+             ~len:payload_len)
+          ~f:
+            (fun
+              (result : Streaming_initial_response.t Or_not_authorized.t Or_error.t)
+                (* As described in the doc comment on {!Streaming_initial_response.t}, we
+                   now own the [buf] (in the [Initial_ok] and [Initial_error] branches) of
+                   the [result], which means we're free to introduce async binds as
+                   necessary before eventually blitting the response buffer into the
+                   transport. *)
+            -> Ok result))
+      ~close_on_background_exn:(fun rpc_error ->
+        Direct_stream_writer.close writer ~result:rpc_error)
+      ~on_authorized:(fun (response : Streaming_initial_response.t) ->
+        match response with
+        | Initial_ok { buf; pos; len } ->
+          write_initial_raw ~buf ~pos ~len ~kind:Streaming_initial;
+          Direct_stream_writer.start writer
+        | Initial_error { buf; pos; len } ->
+          (* A user-level initial error is terminal and the peer will treat it as the end
+             of the stream, so no [Eof] follows. *)
+          write_initial_raw ~buf ~pos ~len ~kind:Single_or_streaming_user_defined_error;
+          remove_streaming_response_without_eof t id
+        | Rpc_error error ->
+          write_streaming_initialization_error
+            t
+            (rpc_error_of_result
+               (Rpc_result.uncaught_exn
+                  ~location:"server-side raw streaming_rpc computation"
+                  (Error.to_exn error)))
+            ~id
+            ~impl_menu_index
+            ~rpc)
+  ;;
+
+  (* Shared handling of the framing of expert and non-expert streaming rpc queries: parses
+     the [Stream_query] header, routes aborts to the open stream (if any), and hands the
+     payload of new queries to [apply_query]. *)
+  let handle_streaming_query
+    t
+    ~(query : Nat0.t P.Query.Validated.t)
+    ~read_buffer
+    ~read_buffer_pos_ref
+    ~rpc
+    ~impl_menu_index
+    ~message_bytes_for_tracing
+    ~emit_regular_query_tracing_event
+    ~apply_query
+    =
+    let id = query.id in
+    let stream_query =
+      bin_read_from_bigstring
+        P.Stream_query.bin_reader_nat0_t
+        read_buffer
+        ~pos_ref:read_buffer_pos_ref
+        ~len:query.data
+        ~location:"server-side pipe_rpc stream_query un-bin-io'ing"
+        ~add_len:(function
+        | `Abort -> 0
+        | `Query (len : Nat0.t) -> (len :> int))
+    in
+    match stream_query with
+    | Error _ as error ->
+      (* There are roughly four things that can happen here:
+         1. The client thinks they are sending a regular rpc so we fail to parse
+         2. The client sent a streaming rpc but the message was corrupted
+         3. The client sent an abort but the message was corrupted
+         4. The client thinks they are sending a one-way rpc so we fail to parse
+
+         In cases 1 and 2, the client will expect a response and in cases 3 and 4 they
+         won’t. We do send a response here with an error. In case 1 and 2 this is returned
+         to the caller. In case 3 and 4 the client closes its connection complaining about
+         the error or an unknown query id. *)
+      emit_regular_query_tracing_event ();
+      write_response'
+        t
+        id
+        impl_menu_index
+        [%bin_writer: Nothing.t]
+        error
+        ~ok_kind:Single_or_streaming_rpc_error_or_exn
+        ~rpc
+        ~error_mode:Always_ok
+    | Ok `Abort ->
+      write_tracing_event
+        t
+        { event = Received Abort_streaming_rpc_query
+        ; rpc
+        ; id = (query.id :> Int63.t)
+        ; payload_bytes = message_bytes_for_tracing
+        };
+      (* Note that there's some delay between when we receive a pipe RPC query and when we
+         put something in [open_streaming_responses] (we wait for a user-supplied function
+         to return). During this time, an abort message would just be ignored. The
+         dispatcher can't abort the query while this is happening, though, since the
+         interface doesn't expose the ID required to abort the query until after a
+         response has been returned. *)
+      Option.iter (Hashtbl.find t.open_streaming_responses query.id) ~f:(function
+        | Pipe pipe_placeholder -> Set_once.iter pipe_placeholder ~f:Pipe.close_read
+        | Direct writer -> Direct_stream_writer.close writer)
+    | Ok (`Query len) ->
+      emit_regular_query_tracing_event ();
+      apply_query ~len
   ;;
 
   let apply_implementation
@@ -708,7 +985,12 @@ module Instance = struct
         try
           let len = (query.data :> int) in
           let (_ : _ Or_not_authorized.t Or_error.t Deferred.t) =
-            f t.connection_state read_buffer ~pos:!read_buffer_pos_ref ~len
+            f
+              t.connection_state
+              ~query_info:(Implementation.Expert.Query_info.of_query query)
+              read_buffer
+              ~pos:!read_buffer_pos_ref
+              ~len
           in
           read_buffer_pos_ref := !read_buffer_pos_ref + len;
           Continue
@@ -865,7 +1147,9 @@ module Instance = struct
            (* We have to map down to the V1 menu since that's the type that old clients
               are expecting (but we need to be able to self-dispatch the menu to get the
               V3 response for connection metadata). *)
-           force menu |> Menu.supported_rpcs |> Menu.Stable.V1.response_of_model)
+           (force menu :> Menu.t)
+           |> Menu.supported_rpcs
+           |> Menu.Stable.V1.response_of_model)
          |> write_single_response
               t
               id
@@ -922,7 +1206,13 @@ module Instance = struct
           (fun () ->
              let len = (query.data :> int) in
              let result =
-               f t.connection_state responder read_buffer ~pos:!read_buffer_pos_ref ~len
+               f
+                 t.connection_state
+                 ~query_info:(Implementation.Expert.Query_info.of_query query)
+                 responder
+                 read_buffer
+                 ~pos:!read_buffer_pos_ref
+                 ~len
              in
              match result_mode with
              | Implementation_mode.Result_mode.Deferred -> result
@@ -1015,69 +1305,52 @@ module Instance = struct
           | Ok () -> Continue
           | Error _ -> Stop result))
     | Implementation.F.Streaming_rpc streaming_rpc ->
-      let stream_query =
-        bin_read_from_bigstring
-          P.Stream_query.bin_reader_nat0_t
-          read_buffer
-          ~pos_ref:read_buffer_pos_ref
-          ~len:query.data
-          ~location:"server-side pipe_rpc stream_query un-bin-io'ing"
-          ~add_len:(function
-          | `Abort -> 0
-          | `Query (len : Nat0.t) -> (len :> int))
-      in
-      (match stream_query with
-       | Error _ as error ->
-         (* There are roughly four things that can happen here:
-            1. The client thinks they are sending a regular rpc so we fail to parse
-            2. The client sent a streaming rpc but the message was corrupted
-            3. The client sent an abort but the message was corrupted
-            4. The client thinks they are sending a one-way rpc so we fail to parse
-
-            In cases 1 and 2, the client will expect a response and in cases 3 and 4 they
-            won’t. We do send a response here with an error. In case 1 and 2 this is
-            returned to the caller. In case 3 and 4 the client closes its connection
-            complaining about the error or an unknown query id. *)
-         emit_regular_query_tracing_event ();
-         write_response'
-           t
-           id
-           impl_menu_index
-           [%bin_writer: Nothing.t]
-           error
-           ~ok_kind:Single_or_streaming_rpc_error_or_exn
-           ~rpc
-           ~error_mode:Always_ok
-       | Ok `Abort ->
-         write_tracing_event
-           t
-           { event = Received Abort_streaming_rpc_query
-           ; rpc
-           ; id = (query.id :> Int63.t)
-           ; payload_bytes = message_bytes_for_tracing
-           };
-         (* Note that there's some delay between when we receive a pipe RPC query and when
-            we put something in [open_streaming_responses] (we wait for a user-supplied
-            function to return). During this time, an abort message would just be ignored.
-            The dispatcher can't abort the query while this is happening, though, since
-            the interface doesn't expose the ID required to abort the query until after a
-            response has been returned. *)
-         Option.iter (Hashtbl.find t.open_streaming_responses query.id) ~f:(function
-           | Pipe pipe_placeholder -> Set_once.iter pipe_placeholder ~f:Pipe.close_read
-           | Direct writer -> Direct_stream_writer.close writer)
-       | Ok (`Query len) ->
-         emit_regular_query_tracing_event ();
-         apply_streaming_implementation
-           t
-           streaming_rpc
-           ~len
-           ~read_buffer
-           ~read_buffer_pos_ref
-           ~id
-           ~impl_menu_index
-           ~rpc
-           ~on_exception
-           ~close_connection_monitor);
+      handle_streaming_query
+        t
+        ~query
+        ~read_buffer
+        ~read_buffer_pos_ref
+        ~rpc
+        ~impl_menu_index
+        ~message_bytes_for_tracing
+        ~emit_regular_query_tracing_event
+        ~apply_query:(fun ~len ->
+          apply_streaming_implementation
+            t
+            streaming_rpc
+            ~len
+            ~read_buffer
+            ~read_buffer_pos_ref
+            ~id
+            ~impl_menu_index
+            ~rpc
+            ~on_exception
+            ~close_connection_monitor);
+      Continue
+    | Implementation.F.Streaming_rpc_expert { impl; here } ->
+      handle_streaming_query
+        t
+        ~query
+        ~read_buffer
+        ~read_buffer_pos_ref
+        ~rpc
+        ~impl_menu_index
+        ~message_bytes_for_tracing
+        ~emit_regular_query_tracing_event
+        ~apply_query:(fun ~len ->
+          apply_streaming_implementation_expert
+            t
+            impl
+            ~query_info:(Implementation.Expert.Query_info.of_query query)
+            ~here
+            ~len
+            ~read_buffer
+            ~read_buffer_pos_ref
+            ~id
+            ~impl_menu_index
+            ~rpc
+            ~on_exception
+            ~close_connection_monitor);
       Continue
   ;;
 
@@ -1094,8 +1367,6 @@ module Instance = struct
     in
     Deferred.all_unit producers_flushed
   ;;
-
-  let open_queries (T t) = t.open_queries
 
   let stop (T t) =
     t.stopped <- true;
@@ -1240,7 +1511,13 @@ module Instance = struct
     ~close_connection_monitor
     ~message_bytes_for_tracing
     =
-    if t.stopped || Protocol_writer.is_closed t.writer
+    if Deferred.is_determined t.connection_close_started
+    then
+      (* The connection is closing (see [Connection.close]). To support graceful close, we
+         want to ignore incoming query messages, but keep the transport open (by returning
+         [Continue]) so currently in-flight queries can still write their response. *)
+      Transport.Handler_result.Continue
+    else if t.stopped || Protocol_writer.is_closed t.writer
     then Transport.Handler_result.Stop (Ok ())
     else (
       let description =
@@ -1295,7 +1572,7 @@ let instantiate
   ~writer
   ~tracing_events
   ~on_receive
-  ~no_open_queries_event
+  ~open_implementations
   : Instance.t
   =
   T
@@ -1303,9 +1580,8 @@ let instantiate
     ; menu
     ; writer
     ; tracing_events
-    ; no_open_queries_event
     ; open_streaming_responses = Hashtbl.Poly.create ()
-    ; open_queries = 0
+    ; open_implementations
     ; connection_state
     ; connection_description
     ; connection_close_started
@@ -1371,6 +1647,7 @@ let map_implementations { implementations; on_unknown_rpc; on_exception } ~f =
 
 module Expert = struct
   module Responder = Responder
+  module Streaming_initial_response = Streaming_initial_response
 
   module Rpc_responder = struct
     type t = Responder.t
@@ -1423,13 +1700,8 @@ module Expert = struct
       ()
     ;;
 
-    let write_error (t : t) error =
+    let write_rpc_result (t : t) (data : Nothing.t Rpc_result.t) =
       mark_responded t;
-      let data =
-        Rpc_result.uncaught_exn
-          ~location:"server-side raw rpc computation"
-          (Error.to_exn error)
-      in
       Protocol_writer.Response.send
         t.writer
         t.query_id
@@ -1438,6 +1710,22 @@ module Expert = struct
         ~bin_writer_response:Nothing.bin_writer_t
       |> handle_send_result;
       ()
+    ;;
+
+    let write_error (t : t) error =
+      write_rpc_result
+        t
+        (Rpc_result.uncaught_exn
+           ~location:"server-side raw rpc computation"
+           (Error.to_exn error))
+    ;;
+
+    let write_authorization_failure (t : t) error =
+      write_rpc_result
+        t
+        (Rpc_result.authorization_failure
+           ~location:"server-side raw rpc authorization"
+           (Error.to_exn error))
     ;;
 
     let write_bin_prot (t : t) bin_writer_a a =

@@ -1,0 +1,6 @@
+(library
+ (name uuid_v7)
+ (public_name uuid_v7)
+ (libraries async_kernel core core_kernel.uuid zarith)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

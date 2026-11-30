@@ -1,6 +1,4 @@
-ppx_c_bindings
-==============
-
+# ppx_c_bindings
 
 
 This ppx allows you to interface with C libraries by writing C code inline in your OCaml
@@ -65,6 +63,13 @@ Ignore the generated C files from being commited by adding the filenames to the 
 ```.hgignore.in
 ${NAME}_stubs.c
 ```
+
+Function-entry hooks
+--------------------
+
+Pass `-function-entry-hook FUNCTION` to the `ppx-c-bindings` C generator to call a
+zero-argument C function at the top of every generated binding. The hook runs before any
+generated `CAMLparam` declarations and must not allocate through the OCaml runtime.
 
 Syntax
 ======

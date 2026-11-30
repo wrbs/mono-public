@@ -16,7 +16,7 @@ open Core
 val handle_unexpected_response' : expected:string -> Resp3.t -> Error.t
 val handle_unexpected_response : expected:string -> Resp3.t -> _ Or_error.t
 
-(** Create a response that runs the supplied parsing function *)
+(** Create a response that returns server errors before running the supplied parser. *)
 val create
   :  ((read, Iobuf.seek, Iobuf.global) Iobuf.t -> 'a Or_error.t)
   -> (module Response_intf.S with type t = 'a)
@@ -33,8 +33,11 @@ val create_int_option : unit -> (module Response_intf.S with type t = int option
 (** Create a response that expects an optional float. *)
 val create_float_option : unit -> (module Response_intf.S with type t = float option)
 
-(** Create a response that allows the full RESP3 representation *)
+(** Create a response that allows the full RESP3 representation, including server errors. *)
 val create_resp3 : unit -> (module Response_intf.S with type t = Resp3.t)
+
+(** Create a response that allows any non-error RESP3 representation. *)
+val create_resp3_or_error : unit -> (module Response_intf.S with type t = Resp3.t)
 
 (** Create a response that expects an integer of 0 or 1 *)
 val create_01_bool : unit -> (module Response_intf.S with type t = bool)

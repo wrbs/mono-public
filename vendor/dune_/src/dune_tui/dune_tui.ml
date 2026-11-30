@@ -25,7 +25,10 @@ let term =
                    Term.release !term;
                    match Lazy.force old with
                    | Sys.Signal_handle f -> f i
-                   | _ -> Unix.kill (Unix.getpid ()) Sys.sigstop))
+                   | _ ->
+                     Unix.kill (Unix.getpid ()) (Signal.to_int Stop);
+                     Dune_trace.emit Process (fun () ->
+                       Dune_trace.Event.signal_sent Stop `Ui)))
        in
        ignore (Lazy.force old);
        term)
@@ -57,8 +60,9 @@ module Message_viewer = struct
   let is_message_hidden = Lwd.var (fun _ -> false)
 
   let message_images =
-    let+ messages = Lwd.get messages in
-    List.map messages ~f:(fun x -> Drawing.pp_to_image (User_message.pp x))
+    let+ messages = Lwd.get messages
+    and+ w, _ = Lwd.get term_size in
+    List.map messages ~f:(fun x -> Drawing.pp_to_image ~w (User_message.pp x))
   ;;
 
   (* We calculate the max message length from all the messages. This is used to keep the
@@ -202,13 +206,7 @@ module Message_viewer = struct
         `Handled
       | _ -> `Unhandled
     in
-    let mouse_handler ~x:_ ~y:_ = function
-      | `Scroll dir ->
-        vscroll ~dir;
-        `Handled
-      | _ -> `Unhandled
-    in
-    ui |> Ui.keyboard_area keyboard_handler |> Ui.mouse_area mouse_handler
+    ui |> Ui.keyboard_area keyboard_handler
   ;;
 end
 
@@ -228,8 +226,8 @@ let help_box =
 
 (* The status bar shows the build status and includes a help button. *)
 let status_bar =
-  let+ w, _ = Lwd.get term_size
-  and+ help_button =
+  let* w, _ = Lwd.get term_size in
+  let+ help_button =
     let+ { toggle; _ } = help_box in
     let image =
       I.hcat
@@ -243,7 +241,7 @@ let status_bar =
     Lwd.get status_line
     >>| function
     | None -> I.empty
-    | Some message -> Drawing.pp_to_image message
+    | Some message -> Drawing.pp_to_image ~w message
   in
   let status =
     I.hcat [ I.char helper_attr ' ' 1 1; status; I.char helper_attr ' ' 1 1 ]
@@ -272,7 +270,8 @@ let document =
   let keyboard_handler = function
     (* When we encounter q we make sure to quit by signaling termination. *)
     | `ASCII 'q', _ ->
-      Unix.kill (Unix.getpid ()) Sys.sigterm;
+      Unix.kill (Unix.getpid ()) (Signal.to_int Term);
+      Dune_trace.emit Process (fun () -> Dune_trace.Event.signal_sent Term `Ui);
       `Handled
     (* Toggle help screen *)
     | `ASCII '?', _ ->
@@ -331,7 +330,7 @@ module Console_backend = struct
     Mutex.lock mutex;
     state.dirty <- true;
     Mutex.unlock mutex;
-    Unix.gettimeofday ()
+    Time.now ()
   ;;
 
   let rec handle_user_events ~now ~time_budget mutex (state : Dune_threaded_console.state)
@@ -340,7 +339,9 @@ module Console_backend = struct
        up and continue. *)
     let input_fds =
       let sigcont_r, _ = Lazy.force sigcont_pipe in
-      match Unix.select [ Unix.stdin; sigcont_r ] [] [] time_budget with
+      match
+        Unix.select [ Unix.stdin; sigcont_r ] [] [] (Time.Span.to_secs time_budget)
+      with
       | exception Unix.Unix_error (EINTR, _, _) -> `Restore
       | [], _, _ -> `Timeout
       | fds, _, _ ->
@@ -357,7 +358,7 @@ module Console_backend = struct
     match input_fds with
     | `Restore -> set_dirty ~mutex state
     | `Timeout ->
-      now +. time_budget
+      Time.add now time_budget
       (* Nothing to do, we return the time at the end of the time budget. *)
     | `Event ->
       (match Term.event (term ()) with
@@ -372,9 +373,11 @@ module Console_backend = struct
          (* If we encounter an exception, we make sure to rehandle user events with a
             corrected time budget. *)
          let old_now = now in
-         let now = Unix.gettimeofday () in
-         let delta_now = now -. old_now in
-         let time_budget = Float.max 0. (time_budget -. delta_now) in
+         let now = Time.now () in
+         let delta_now = Time.diff now old_now in
+         let time_budget =
+           Time.Span.max Time.Span.zero (Time.Span.diff time_budget delta_now)
+         in
          handle_user_events ~now ~time_budget mutex state)
   ;;
 

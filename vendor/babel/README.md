@@ -1,5 +1,4 @@
-"Babel"
-=======
+# Babel
 
 `Babel` is a library for defining Rpcs that can evolve over time without
 breaking backward compatibility as different components are upgraded. Look in

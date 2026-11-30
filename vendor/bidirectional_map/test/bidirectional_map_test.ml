@@ -3,7 +3,7 @@ open Base_quickcheck.Export
 open Expect_test_helpers_base
 
 module Key = struct
-  type t = int [@@deriving compare, equal, hash, sexp]
+  type t = int [@@deriving compare ~localize, equal ~localize, hash, sexp]
 
   include (val Comparator.make ~compare ~sexp_of_t)
 
@@ -14,7 +14,7 @@ end
 
 module T = struct
   type t = Bidirectional_map.M(Key)(Key).t
-  [@@deriving compare, equal, hash, sexp, quickcheck]
+  [@@deriving compare ~localize, equal ~localize, hash, sexp, quickcheck]
 end
 
 module _ : module type of Bidirectional_map = struct
@@ -38,13 +38,16 @@ module _ : module type of Bidirectional_map = struct
       end)
       ~f:(fun t ->
         let alist = Bidirectional_map.to_alist t in
-        (match List.find_a_dup alist ~compare:[%compare: int * _] with
+        (match List.find_a_dup alist ~compare:([%compare: int * _] [@mode local]) with
          | None -> ()
          | Some (key, _) -> print_cr [%message "duplicate left key" (key : Key.t)]);
-        (match List.find_a_dup alist ~compare:[%compare: _ * int] with
+        (match List.find_a_dup alist ~compare:([%compare: _ * int] [@mode local]) with
          | None -> ()
          | Some (_, key) -> print_cr [%message "duplicate right key" (key : Key.t)]);
-        require (List.is_sorted_strictly alist ~compare:[%compare: Key.t * Key.t]))
+        require
+          (List.is_sorted_strictly
+             alist
+             ~compare:([%compare: Key.t * Key.t] [@mode local])))
   ;;
 
   let length = Bidirectional_map.length
@@ -87,7 +90,7 @@ module _ : module type of Bidirectional_map = struct
         require_equal
           (module Bool)
           (Bidirectional_map.mem_binding t l r)
-          (List.mem alist (l, r) ~equal:[%equal: Key.t * Key.t]))
+          (List.mem alist (l, r) ~equal:([%equal: Key.t * Key.t] [@mode local])))
   ;;
 
   let mem_left = Bidirectional_map.mem_left
@@ -131,7 +134,7 @@ module _ : module type of Bidirectional_map = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Key.t option [@@deriving equal, sexp_of]
+            type t = Key.t option [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.find_left t l)
           (List.Assoc.find alist l ~equal:Key.equal))
@@ -148,7 +151,7 @@ module _ : module type of Bidirectional_map = struct
         let alist = to_alist t in
         require_equal
           (module struct
-            type t = Key.t option [@@deriving equal, sexp_of]
+            type t = Key.t option [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.find_right t r)
           (List.Assoc.find (List.map alist ~f:(fun (l, r) -> r, l)) r ~equal:Key.equal))
@@ -164,7 +167,7 @@ module _ : module type of Bidirectional_map = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t list [@@deriving equal, sexp_of]
+            type t = Key.t list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.lefts t)
           (List.map ~f:fst (Bidirectional_map.to_alist t)))
@@ -180,7 +183,7 @@ module _ : module type of Bidirectional_map = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t list [@@deriving equal, sexp_of]
+            type t = Key.t list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.rights t)
           (List.map ~f:snd (Bidirectional_map.to_alist t)
@@ -197,7 +200,7 @@ module _ : module type of Bidirectional_map = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t Map.M(Key).t [@@deriving equal, sexp_of]
+            type t = Key.t Map.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.left_to_right t)
           (Map.of_alist_exn (module Key) (Bidirectional_map.to_alist t)))
@@ -213,7 +216,7 @@ module _ : module type of Bidirectional_map = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = Key.t Map.M(Key).t [@@deriving equal, sexp_of]
+            type t = Key.t Map.M(Key).t [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.right_to_left t)
           (Map.of_alist_exn
@@ -233,7 +236,7 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.iter t ~f:(fun l r -> Queue.enqueue queue (l, r));
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Queue.to_list queue)
           (Bidirectional_map.to_alist t))
@@ -249,7 +252,7 @@ module _ : module type of Bidirectional_map = struct
       ~f:(fun t ->
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.fold t ~init:[] ~f:(fun l r acc -> (l, r) :: acc))
           (Bidirectional_map.to_alist t |> List.rev))
@@ -332,16 +335,16 @@ module _ : module type of Bidirectional_map = struct
         match Bidirectional_map.of_alist_or_error (module Key) (module Key) alist with
         | Error _ ->
           require
-            (List.contains_dup alist ~compare:[%compare: int * _]
-             || List.contains_dup alist ~compare:[%compare: _ * int])
+            (List.contains_dup alist ~compare:([%compare: int * _] [@mode local])
+             || List.contains_dup alist ~compare:([%compare: _ * int] [@mode local]))
         | Ok t ->
           Bidirectional_map.invariant ignore ignore t;
           require_equal
             (module struct
-              type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+              type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
             end)
             (Bidirectional_map.to_alist t)
-            (List.sort alist ~compare:[%compare: int * int]))
+            (List.sort alist ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let add = Bidirectional_map.add
@@ -359,11 +362,11 @@ module _ : module type of Bidirectional_map = struct
           Bidirectional_map.invariant ignore ignore modified_t;
           require_equal
             (module struct
-              type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+              type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
             end)
             (Bidirectional_map.to_alist modified_t)
             (Bidirectional_map.to_alist t
-             |> List.merge [ l, r ] ~compare:[%compare: int * int]))
+             |> List.merge [ l, r ] ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let add_or_keep = Bidirectional_map.add_or_keep
@@ -383,12 +386,13 @@ module _ : module type of Bidirectional_map = struct
           Bidirectional_map.invariant ignore ignore modified_t;
           require_equal
             (module struct
-              type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+              type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
             end)
             (Bidirectional_map.to_alist modified_t)
             (Bidirectional_map.to_alist t
-             |> List.merge [ l, r ] ~compare:[%compare: int * int]
-             |> List.remove_consecutive_duplicates ~equal:[%equal: int * int]))
+             |> List.merge [ l, r ] ~compare:([%compare: int * int] [@mode local])
+             |> List.remove_consecutive_duplicates
+                  ~equal:([%equal: int * int] [@mode local])))
   ;;
 
   let set = Bidirectional_map.set
@@ -403,12 +407,12 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist modified_t)
           (Bidirectional_map.to_alist t
            |> List.filter ~f:(fun (other_l, other_r) -> other_l <> l && other_r <> r)
-           |> List.merge [ l, r ] ~compare:[%compare: int * int]))
+           |> List.merge [ l, r ] ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   let remove_left = Bidirectional_map.remove_left
@@ -423,7 +427,7 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist modified_t)
           (Bidirectional_map.to_alist t
@@ -442,7 +446,7 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist modified_t)
           (Bidirectional_map.to_alist t
@@ -461,7 +465,7 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist modified_t)
           (Bidirectional_map.to_alist t
@@ -480,7 +484,7 @@ module _ : module type of Bidirectional_map = struct
         Bidirectional_map.invariant ignore ignore modified_t;
         require_equal
           (module struct
-            type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+            type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist modified_t)
           (Bidirectional_map.to_alist t
@@ -501,7 +505,7 @@ module _ : module type of Bidirectional_map = struct
         require_equal
           (module struct
             type t = (Key.t * Key.t) list * (Key.t * Key.t) list
-            [@@deriving equal, sexp_of]
+            [@@deriving equal ~localize, sexp_of]
           end)
           (Bidirectional_map.to_alist keeps, Bidirectional_map.to_alist drops)
           (Bidirectional_map.to_alist t
@@ -529,11 +533,11 @@ module _ : module type of Bidirectional_map = struct
           Bidirectional_map.invariant ignore ignore t;
           require_equal
             (module struct
-              type t = (Key.t * Key.t) list [@@deriving equal, sexp_of]
+              type t = (Key.t * Key.t) list [@@deriving equal ~localize, sexp_of]
             end)
             (Bidirectional_map.to_alist t)
             (List.concat [ Bidirectional_map.to_alist t1; Bidirectional_map.to_alist t2 ]
-             |> List.dedup_and_sort ~compare:[%compare: int * int]))
+             |> List.dedup_and_sort ~compare:([%compare: int * int] [@mode local])))
   ;;
 
   (** Deriving *)
@@ -549,13 +553,15 @@ module _ : module type of Bidirectional_map = struct
       let round_trip = T.t_of_sexp sexp in
       require_equal
         (module struct
-          type t = T.t [@@deriving equal, sexp_of]
+          type t = T.t [@@deriving equal ~localize, sexp_of]
         end)
         round_trip
         t)
   ;;
 
-  let equal_m__t = Bidirectional_map.equal_m__t
+  let%template[@mode m = (global, local)] equal_m__t =
+    (Bidirectional_map.equal_m__t [@mode m])
+  ;;
 
   let%expect_test _ =
     quickcheck_m
@@ -574,7 +580,9 @@ module _ : module type of Bidirectional_map = struct
           (not (Bidirectional_map.mem_binding t l r)))
   ;;
 
-  let compare_m__t = Bidirectional_map.compare_m__t
+  let%template[@mode m = (global, local)] compare_m__t =
+    (Bidirectional_map.compare_m__t [@mode m])
+  ;;
 
   let%expect_test _ =
     quickcheck_m
@@ -586,7 +594,7 @@ module _ : module type of Bidirectional_map = struct
           (module Ordering)
           (Ordering.of_int (T.compare t1 t2))
           (Ordering.of_int
-             ([%compare: (Key.t * Key.t) list]
+             (([%compare: (Key.t * Key.t) list] [@mode local])
                 (Bidirectional_map.to_alist t1)
                 (Bidirectional_map.to_alist t2))))
   ;;

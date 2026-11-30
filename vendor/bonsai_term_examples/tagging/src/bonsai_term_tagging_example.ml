@@ -6,7 +6,7 @@ module Scroll_region : sig
   module Focus : sig
     type t
 
-    val make : local_ Bonsai.graph -> t Bonsai.t
+    val make : Bonsai.graph @ local -> t Bonsai.t
     val tag : View.t -> t -> View.t
   end
 
@@ -14,7 +14,7 @@ module Scroll_region : sig
     :  focus:Focus.t Bonsai.t
     -> height:int Bonsai.t
     -> View.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> View.t Bonsai.t
 end = struct
   module Focus = struct
@@ -117,9 +117,11 @@ let app ~dimensions:_ (local_ graph) =
     let%arr inject in
     fun (event : Event.t) ->
       match event with
-      | Event.Key_press { key = Arrow `Down | ASCII 'j'; _ } -> inject `Down
-      | Event.Key_press { key = Arrow `Up | ASCII 'k'; _ } -> inject `Up
-      | _ -> Effect.Ignore
+      | Event.Key_press { key = Arrow `Down | ASCII 'j'; _ } ->
+        Captured_or_ignored.capture (inject `Down)
+      | Event.Key_press { key = Arrow `Up | ASCII 'k'; _ } ->
+        Captured_or_ignored.capture (inject `Up)
+      | _ -> Captured_or_ignored.ignore
   in
   ~view, ~handler
 ;;
@@ -129,5 +131,5 @@ let command =
     ~summary:
       {|A demo of a scrollable list component that uses tags to automatically scroll when the item goes out of view|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

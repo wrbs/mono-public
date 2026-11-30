@@ -22,7 +22,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make_diff_plain (M : sig
+  [@modality p]
+  Make_diff_plain (M : sig
     type t [@@deriving equal [@mode.explicit m]]
   end) =
 struct
@@ -33,7 +34,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make_diff (M : sig
+  [@modality p]
+  Make_diff (M : sig
     type t [@@deriving sexp, bin_io, (equal [@mode.explicit m])]
   end) =
 struct
@@ -44,7 +46,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make_plain (M : sig
+  [@modality p]
+  Make_plain (M : sig
     type t [@@deriving equal [@mode.explicit m]]
   end) =
 struct
@@ -52,7 +55,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make (M : sig
+  [@modality p]
+  Make (M : sig
     type t [@@deriving (equal [@mode.explicit m]), sexp, bin_io]
   end) =
 struct

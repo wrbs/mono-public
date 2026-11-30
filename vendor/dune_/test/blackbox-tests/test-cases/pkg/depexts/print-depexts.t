@@ -1,6 +1,5 @@
 Show that the depexts that a project has can be printed.
 
-  $ . ../helpers.sh
   $ mkrepo
 
 Make a project:
@@ -12,7 +11,7 @@ Make a project:
 Create a lockdir with a package that features some depexts.
 
   $ make_lockdir
-  $ cat > dune.lock/foo.pkg <<EOF
+  $ make_lockpkg foo <<EOF
   > (version 0.0.1)
   > (depexts unzip gnupg)
   > EOF

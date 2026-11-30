@@ -98,7 +98,7 @@ let inertness_subscription ~element ~opened_at ~modal_opened_most_recently_at =
     else remove_inert element
 ;;
 
-module For_modal = Vdom.Attr.Hooks.Make (struct
+module For_modal = Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     module State = struct
       type t =
         { modal_key : Modal_key.t
@@ -129,7 +129,7 @@ module For_modal = Vdom.Attr.Hooks.Make (struct
     ;;
   end)
 
-module For_popover = Vdom.Attr.Hooks.Make (struct
+module For_popover = Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     module State = struct
       type t = Subscriber_key.t
     end

@@ -1,5 +1,4 @@
 open! Core
-module Hlist = Heterogeneous_list
 
 type ('a, 'b) t2
 type 'a t = ('a, 'a) t2

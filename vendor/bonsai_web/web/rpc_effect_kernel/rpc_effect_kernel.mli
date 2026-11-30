@@ -84,7 +84,7 @@ module Shared_poller : sig
     -> ('query, 'response) t Bonsai.t
     -> 'query Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** You can use [custom_create] to build a shared-poller if the
@@ -96,9 +96,9 @@ module Shared_poller : sig
     -> ('query, _) Comparator.Module.t
     -> f:
          ('query Bonsai.t
-          -> local_ Bonsai.graph
+          -> Bonsai.graph @ local
           -> ('query, 'response) Poll_result.t Bonsai.t)
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) t Bonsai.t
 end
 
@@ -112,7 +112,7 @@ module Rpc : sig
     -> ?sexp_of_response:('response -> Sexp.t)
     -> ('query, 'response) Rpc.Rpc.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
 
   val babel_dispatcher
@@ -121,7 +121,7 @@ module Rpc : sig
     -> ?sexp_of_response:('response -> Sexp.t)
     -> ('query -> 'response Or_error.t Deferred.t) Babel.Caller.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
 
   val streamable_dispatcher
@@ -130,7 +130,7 @@ module Rpc : sig
     -> ?sexp_of_response:('response -> Sexp.t)
     -> ('query, 'response) Streamable.Plain_rpc.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
 
   (** A computation that periodically dispatches on an RPC and keeps track of the most
@@ -154,7 +154,7 @@ module Rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** Analagous to [poll] for babel RPCs. See [poll] for details. *)
@@ -172,7 +172,7 @@ module Rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** Analagous to [poll] for Streamable plain RPCs. See [poll] for details. *)
@@ -190,7 +190,7 @@ module Rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** Analagous to [poll_until_ok] for Streamable plain RPCs. See [poll_until_ok] for
@@ -209,7 +209,7 @@ module Rpc : sig
     -> retry_interval:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   val shared_poller
@@ -223,7 +223,7 @@ module Rpc : sig
     -> ('query, 'response) Rpc.Rpc.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> every:Time_ns.Span.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) Shared_poller.t Bonsai.t
 
   val shared_babel_poller
@@ -238,7 +238,7 @@ module Rpc : sig
     -> ('query -> 'response Or_error.t Deferred.t) Babel.Caller.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> every:Time_ns.Span.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) Shared_poller.t Bonsai.t
 
   (** Like [poll], but stops polling the same input query after an ok response. If the
@@ -259,7 +259,7 @@ module Rpc : sig
     -> retry_interval:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** Similar to [poll_until_ok], but will continue polling until [condition response]
@@ -281,7 +281,7 @@ module Rpc : sig
     -> condition:('response -> [ `Continue | `Stop_polling ]) Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   val babel_poll_until_ok
@@ -298,7 +298,7 @@ module Rpc : sig
     -> retry_interval:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   val babel_poll_until_condition_met
@@ -316,7 +316,7 @@ module Rpc : sig
     -> condition:('response -> [ `Continue | `Stop_polling ]) Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   (** Like [poll], but returns the poll result and querying effect separately. This allows
@@ -337,7 +337,7 @@ module Rpc : sig
     -> ('query, 'response) Rpc.Rpc.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('output * ('query -> 'response Or_error.t Effect.t)) Bonsai.t
 
   (** Analagous to [manual_poll] for babel RPCs. See [manual_poll] for details. *)
@@ -353,45 +353,11 @@ module Rpc : sig
     -> ('query -> 'response Or_error.t Deferred.t) Babel.Caller.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('output * ('query -> 'response Or_error.t Effect.t)) Bonsai.t
 end
 
 module Polling_state_rpc : sig
-  (** An effect for dispatching on a particular Polling_state_rpc with a particular query.
-      When the computation is deactivated, it asks the server to cleanup any cached data,
-      so that there is no memory leak. If this cleanup fails, then
-      [on_forget_client_error] is called with the error. *)
-  val dispatcher
-    :  here:[%call_pos]
-    -> ?sexp_of_query:('query -> Sexp.t)
-    -> ?sexp_of_response:('response -> Sexp.t)
-    -> ?on_forget_client_error:(Error.t -> unit Effect.t)
-    -> ('query, 'response) Polling_state_rpc.t
-    -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
-    -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
-
-  val babel_dispatcher
-    :  here:[%call_pos]
-    -> ?sexp_of_query:('query -> Sexp.t)
-    -> ?sexp_of_response:('response -> Sexp.t)
-    -> ?on_forget_client_error:(Error.t -> unit Effect.t)
-    -> ('query, 'response, _) Polling_state_rpc.Expert.Client_resolver.t Babel.Caller.t
-    -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
-    -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
-
-  val versioned_polling_state_dispatcher
-    :  here:[%call_pos]
-    -> ?sexp_of_query:('query -> Sexp.t)
-    -> ?sexp_of_response:('response -> Sexp.t)
-    -> ?on_forget_client_error:(Error.t -> unit Effect.t)
-    -> ('query, 'response) Versioned_polling_state_rpc.Client.caller
-    -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
-    -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
-
   (** A computation that periodically dispatches on a polling_state_rpc and keeps track of
       the most recent response. To explicitly re-send the RPC, schedule the [refresh]
       field of the result. It also keeps track of the current query that is in-flight. *)
@@ -415,7 +381,7 @@ module Polling_state_rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   val babel_poll
@@ -438,7 +404,7 @@ module Polling_state_rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
 
   val versioned_polling_state_poll
@@ -461,29 +427,8 @@ module Polling_state_rpc : sig
     -> every:Time_ns.Span.t Bonsai.t
     -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
     -> 'query Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> 'output Bonsai.t
-
-  (** Like [poll], but returns the poll result and querying effect separately. This allows
-      for more flexible composition and custom handling of the state. The returned effect
-      can be scheduled to send/re-send the RPC.
-
-      Unlike [poll], this function does not automatically schedule the effect - no polling
-      happens unless you explicitly schedule the returned effect yourself. *)
-  val manual_poll
-    :  here:[%call_pos]
-    -> ?sexp_of_query:('query -> Sexp.t)
-    -> ?sexp_of_response:('response -> Sexp.t)
-    -> equal_query:('query -> 'query -> bool)
-    -> ?equal_response:('response -> 'response -> bool)
-    -> ?clear_when_deactivated:bool
-    -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
-    -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
-    -> ('query, 'response) Polling_state_rpc.t
-    -> where_to_connect:Where_to_connect.t Bonsai.t
-    -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
-    -> local_ Bonsai.graph
-    -> ('output * ('query -> 'response Or_error.t Effect.t)) Bonsai.t
 
   val shared_poller
     :  here:[%call_pos]
@@ -496,7 +441,7 @@ module Polling_state_rpc : sig
     -> ('query, 'response) Polling_state_rpc.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> every:Time_ns.Span.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) Shared_poller.t Bonsai.t
 
   val shared_babel_poller
@@ -510,7 +455,7 @@ module Polling_state_rpc : sig
     -> ('query, 'response, _) Polling_state_rpc.Expert.Client_resolver.t Babel.Caller.t
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> every:Time_ns.Span.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) Shared_poller.t Bonsai.t
 
   val shared_versioned_polling_state_poller
@@ -524,8 +469,209 @@ module Polling_state_rpc : sig
     -> ('query, 'response) Versioned_polling_state_rpc.Client.caller
     -> where_to_connect:Where_to_connect.t Bonsai.t
     -> every:Time_ns.Span.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> ('query, 'response) Shared_poller.t Bonsai.t
+
+  (** These functions might not continuously poll. Consider using a regular RPC for
+      one-off or infrequent requests; PSRPCs will store state on the server per-client
+      until the computation is deactivated. *)
+  module Expert : sig
+    (** An effect for dispatching on a particular Polling_state_rpc with a particular
+        query. When the computation is deactivated, it asks the server to cleanup any
+        cached data, so that there is no memory leak. If this cleanup fails, then
+        [on_forget_client_error] is called with the error. *)
+    val dispatcher
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> ?on_forget_client_error:(Error.t -> unit Effect.t)
+      -> ('query, 'response) Polling_state_rpc.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> Bonsai.graph @ local
+      -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
+
+    val poll_until_ok
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response) Polling_state_rpc.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> retry_interval:Time_ns.Span.t Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    val poll_until_condition_met
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response) Polling_state_rpc.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> every:Time_ns.Span.t Bonsai.t
+      -> condition:('response -> [ `Continue | `Stop_polling ]) Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    val babel_dispatcher
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> ?on_forget_client_error:(Error.t -> unit Effect.t)
+      -> ('query, 'response, _) Polling_state_rpc.Expert.Client_resolver.t Babel.Caller.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> Bonsai.graph @ local
+      -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
+
+    val babel_poll_until_ok
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response, _) Polling_state_rpc.Expert.Client_resolver.t Babel.Caller.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> retry_interval:Time_ns.Span.t Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    val babel_poll_until_condition_met
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response, _) Polling_state_rpc.Expert.Client_resolver.t Babel.Caller.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> every:Time_ns.Span.t Bonsai.t
+      -> condition:('response -> [ `Continue | `Stop_polling ]) Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    val versioned_polling_state_dispatcher
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> ?on_forget_client_error:(Error.t -> unit Effect.t)
+      -> ('query, 'response) Versioned_polling_state_rpc.Client.caller
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> Bonsai.graph @ local
+      -> ('query -> 'response Or_error.t Effect.t) Bonsai.t
+
+    val versioned_polling_state_poll_until_ok
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response) Versioned_polling_state_rpc.Client.caller
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> retry_interval:Time_ns.Span.t Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    val versioned_polling_state_poll_until_condition_met
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response) Versioned_polling_state_rpc.Client.caller
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> ?when_to_start_next_effect:
+           [ `Wait_period_after_previous_effect_starts_blocking
+           | `Wait_period_after_previous_effect_finishes_blocking
+           | `Every_multiple_of_period_non_blocking
+           | `Every_multiple_of_period_blocking
+           ]
+      -> every:Time_ns.Span.t Bonsai.t
+      -> condition:('response -> [ `Continue | `Stop_polling ]) Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> 'query Bonsai.t
+      -> Bonsai.graph @ local
+      -> 'output Bonsai.t
+
+    (** Like [poll], but returns the poll result and querying effect separately. This
+        allows for more flexible composition and custom handling of the state. The
+        returned effect can be scheduled to send/re-send the RPC.
+
+        Unlike [poll], this function does not automatically schedule the effect - no
+        polling happens unless you explicitly schedule the returned effect yourself. *)
+    val manual_poll
+      :  here:[%call_pos]
+      -> ?sexp_of_query:('query -> Sexp.t)
+      -> ?sexp_of_response:('response -> Sexp.t)
+      -> equal_query:('query -> 'query -> bool)
+      -> ?equal_response:('response -> 'response -> bool)
+      -> ?clear_when_deactivated:bool
+      -> ?intercept_query:('query -> Inflight_query_id.t -> 'query Effect.t) Bonsai.t
+      -> ?on_response_received:('query -> 'response Or_error.t -> unit Effect.t) Bonsai.t
+      -> ('query, 'response) Polling_state_rpc.t
+      -> where_to_connect:Where_to_connect.t Bonsai.t
+      -> output_type:('query, 'response, 'output) Poll_result.Output_type.t
+      -> Bonsai.graph @ local
+      -> ('output * ('query -> 'response Or_error.t Effect.t)) Bonsai.t
+  end
 end
 
 module Status : sig
@@ -559,14 +705,14 @@ module Status : sig
   (** A component whose output tracks the state of a connection to a host. *)
   val state
     :  where_to_connect:Where_to_connect.t Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> t Bonsai.t
 
   (** [on_change] triggers effects when the connection state changes. *)
   val on_change
     :  where_to_connect:Where_to_connect.t Bonsai.t
     -> callback:(State.t -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> unit
 end
 
@@ -635,8 +781,8 @@ module Private : sig
       kinds of connections based on what is being connected to. *)
   val with_connector
     :  (Where_to_connect.t -> Connector.t)
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 
   (** [set_introspection] will let you register an [introspection] module. This module
@@ -671,7 +817,7 @@ module Mock : sig
       testing. *)
   val with_connector
     :  (Where_to_connect.t -> Connector.t)
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end

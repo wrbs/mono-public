@@ -1,0 +1,962 @@
+open Ox
+
+type window =
+  { mutable l : i64
+  ; mutable r : i64
+  }
+[@@deriving box]
+
+type window_frozen =
+  { l : i64
+  ; r : i64
+  }
+[@@deriving box]
+
+type pair =
+  { mutable fst : window#
+  ; mutable snd : window#
+  ; mutable id : i64
+  }
+
+type my_ptr = { mutable ptr : window# ptr }
+
+[%%expect {| |}];;
+
+#verbose true
+
+#print_column_numbers true
+
+(* Nonsense payloads *)
+
+let _ = [%ptr 1 + 2]
+
+[%%expect
+  {|
+Line _, characters 14-19:
+Error: ppx_ox: unrecognized payload
+
+       Recognized payload shapes:
+       - [[%ptr (e : T.t)]] to get a [ptr] from [e] via [T.boxed ()]
+       - [[%ptr e.a.#b.#c]] to get a [ptr] into an [e] via the index
+       [(.a.#b.#c)]; there can be arbitrarily many (including 0) unboxed
+       components, and the boxed component can also have the form [.(i)]
+       (representing an array block index)
+       - [[%ptr x.#a.#b]] to deepen the [ptr] [x] by the index [(.#a.#b)]
+       - [[%ptr x := y]] to set the memory at [x] to [y]
+       - [[%ptr x := y; z := w]] to perform a sequence of sets
+       - [[%ptr !x]] to read the memory at [x]
+       - [let%ptr #{ x } = y in z] to destruct a [ptr] [y] into ptr to its
+       fields [x] etc. Can be used recursively (i.e. [x] may contain yet more
+       unboxed record patterns).
+       - [let%ptr { x } = y in z] to destruct a boxed record [y] into ptrs
+       into its fields [x] etc. Sub-patterns may contain unboxed record
+       patterns, which deepen the corresponding ptr.
+|}]
+
+let f (w : window# ptr) = [%ptr w#l]
+
+[%%expect
+  {|
+Line _, characters 32-35:
+Error: ppx_ox: unrecognized payload
+
+       Recognized payload shapes:
+       - [[%ptr (e : T.t)]] to get a [ptr] from [e] via [T.boxed ()]
+       - [[%ptr e.a.#b.#c]] to get a [ptr] into an [e] via the index
+       [(.a.#b.#c)]; there can be arbitrarily many (including 0) unboxed
+       components, and the boxed component can also have the form [.(i)]
+       (representing an array block index)
+       - [[%ptr x.#a.#b]] to deepen the [ptr] [x] by the index [(.#a.#b)]
+       - [[%ptr x := y]] to set the memory at [x] to [y]
+       - [[%ptr x := y; z := w]] to perform a sequence of sets
+       - [[%ptr !x]] to read the memory at [x]
+       - [let%ptr #{ x } = y in z] to destruct a [ptr] [y] into ptr to its
+       fields [x] etc. Can be used recursively (i.e. [x] may contain yet more
+       unboxed record patterns).
+       - [let%ptr { x } = y in z] to destruct a boxed record [y] into ptrs
+       into its fields [x] etc. Sub-patterns may contain unboxed record
+       patterns, which deepen the corresponding ptr.
+|}]
+
+(* An unrecognized element inside a sequence *)
+
+let f (x : i64 ptr) (y : i64 ptr) =
+  [%ptr.unsafe
+    x := #1L;
+    1 + 2;
+    y := #2L]
+;;
+
+[%%expect
+  {|
+Line _, characters 4-9:
+Error: ppx_ox: unrecognized payload
+
+       Recognized payload shapes:
+       - [[%ptr (e : T.t)]] to get a [ptr] from [e] via [T.boxed ()]
+       - [[%ptr e.a.#b.#c]] to get a [ptr] into an [e] via the index
+       [(.a.#b.#c)]; there can be arbitrarily many (including 0) unboxed
+       components, and the boxed component can also have the form [.(i)]
+       (representing an array block index)
+       - [[%ptr x.#a.#b]] to deepen the [ptr] [x] by the index [(.#a.#b)]
+       - [[%ptr x := y]] to set the memory at [x] to [y]
+       - [[%ptr x := y; z := w]] to perform a sequence of sets
+       - [[%ptr !x]] to read the memory at [x]
+       - [let%ptr #{ x } = y in z] to destruct a [ptr] [y] into ptr to its
+       fields [x] etc. Can be used recursively (i.e. [x] may contain yet more
+       unboxed record patterns).
+       - [let%ptr { x } = y in z] to destruct a boxed record [y] into ptrs
+       into its fields [x] etc. Sub-patterns may contain unboxed record
+       patterns, which deepen the corresponding ptr.
+|}]
+
+(* [of_idx] does not work for [*.Ext.*] *)
+
+let f (pair : pair) = [%ptr.ext pair.fst.#l]
+
+[%%expect
+  {|
+Line _, characters 32-43:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%ptr]]?
+|}]
+
+let f (w : window_frozen) = [%ptr.ext.imm.unsafe w.l := !w.l]
+
+[%%expect
+  {|
+Line _, characters 49-60:
+Error: ppx_ox: can't [set] immutable data; did you mean [[%ptr.ext.unsafe]]?
+|}]
+
+let f (pair : pair) = [%addr.ext pair.fst.#l]
+
+[%%expect
+  {|
+Line _, characters 33-44:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%addr]]?
+|}]
+
+let f (w : window_frozen) = [%addr.ext.imm w.l]
+
+[%%expect
+  {|
+Line _, characters 43-46:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%addr.imm]]?
+|}]
+
+(* This error is deep *)
+
+let f (pair : pair) = [%ptr.ext.unsafe pair.fst.#l := #5L]
+
+[%%expect
+  {|
+Line _, characters 39-50:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%ptr.unsafe]]?
+|}]
+
+let f (pair : pair) = [%ptr.ext !pair.fst.#l]
+
+[%%expect
+  {|
+Line _, characters 32-44:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%ptr]]?
+|}]
+
+(* [of_idx] does work for internal ptr/addrs *)
+
+let f (pair : pair) = [%ptr pair.fst.#l]
+let f (w : window_frozen) = [%ptr.imm w.l]
+let f (pair : pair) = [%addr pair.fst.#l]
+let f (w : window_frozen) = [%addr.imm w.l]
+
+[%%expect
+  {|
+val f : pair -> i64 ptr = <fun>
+
+val f : window_frozen -> i64 ptr_imm = <fun>
+
+val f : pair -> i64 addr = <fun>
+
+val f : window_frozen -> i64 addr_imm = <fun>
+|}]
+
+(* [of_idx] with array idx *)
+
+let f (pairs : pair# array) (i : i64) = [%ptr pairs.(I64.O.((i * #2L) + #1L)).#fst.#l]
+
+[%%expect
+  {|
+val f : pair# array -> i64 -> i64 ptr = <fun>
+|}]
+
+(* [of_idx] with modes *)
+
+let%template f (pair : pair @ local read) = exclave_ [%ptr pair.fst.#l] [@mode local read]
+
+[%%expect
+  {|
+val f : pair @ local read -> i64 ptr @ local read = <fun>
+|}]
+
+let%template f (pair : pair @ l) =
+  [%addr pair.fst.#l] [@mode l] [@exclave_if_local l ~reasons:[ May_return_regional ]]
+[@@mode l = (global, local)]
+;;
+
+[%%expect
+  {|
+val f : pair -> i64 addr = <fun>
+val f__local : pair @ local -> i64 addr @ local = <fun>
+|}]
+
+(* unsupported modes *)
+
+let%template f (pair : pair @ once) = [%ptr pair.fst.#l] [@mode once]
+
+[%%expect
+  {|
+Line _, characters 40-43:
+Error: Extension `ptr__once' was not translated
+|}]
+
+(* [of_box] *)
+
+let f (w : window) = [%ptr (w : window)]
+let f (w : window_frozen) = [%ptr.imm (w : window_frozen)]
+
+[%%expect
+  {|
+val f : window -> window# ptr = <fun>
+
+val f : window_frozen -> window_frozen# ptr_imm = <fun>
+|}]
+
+(* [of_box] is banned for addrs... *)
+
+let f (w : window) = [%addr (w : window)]
+
+[%%expect
+  {|
+Line _, characters 28-40:
+Error: ppx_ox: [Addr.of_box] is unsupported because it would allow creating
+       [addr]s of the wrong mutability
+|}]
+
+(* ... because it allows creating mutable ptrs to immutable memory *)
+
+let f (w : window_frozen) : window_frozen# ptr = [%ptr (w : window_frozen)]
+
+[%%expect
+  {|
+val f : window_frozen -> window_frozen# ptr = <fun>
+|}]
+
+(* ... but the [.unsafe] variants allow it *)
+
+let f (w : window) = [%addr.unsafe (w : window)]
+let f (w : window_frozen) = [%addr.imm.unsafe (w : window_frozen)]
+
+[%%expect
+  {|
+val f : window -> window# addr = <fun>
+
+val f : window_frozen -> window_frozen# addr_imm = <fun>
+|}]
+
+(* [get] and [set] through [ptr]s require [.unsafe]... *)
+
+let f (p : i64 ptr) = [%ptr !p]
+
+[%%expect
+  {|
+Line _, characters 28-30:
+Error: ppx_ox: can't safely [get] an [Ox.ptr]; did you mean [[%ptr.unsafe]]?
+|}]
+
+let f (p : i64 ptr) = [%ptr p := #1L]
+
+[%%expect
+  {|
+Line _, characters 28-36:
+Error: ppx_ox: can't safely [set] an [Ox.ptr]; did you mean [[%ptr.unsafe]]?
+|}]
+
+let f (p : i64 ptr_imm) = [%ptr.imm !p]
+
+[%%expect
+  {|
+Line _, characters 36-38:
+Error: ppx_ox: can't safely [get] an [Ox.ptr]; did you mean
+       [[%ptr.imm.unsafe]]?
+|}]
+
+(* ... while [get] and [set] through [addr]s are safe *)
+
+let f (p : i64 ptr) = [%ptr.unsafe !p]
+let f (p : i64 ptr) = [%ptr.unsafe p := #1L]
+let f (a : i64 addr) = [%addr !a]
+let f (a : i64 addr) = [%addr a := #1L]
+
+[%%expect
+  {|
+val f : i64 ptr -> i64 = <fun>
+
+val f : i64 ptr -> unit = <fun>
+
+val f : i64 addr -> i64 = <fun>
+
+val f : i64 addr -> unit = <fun>
+|}]
+
+(* [deepen] *)
+
+let f (pair : pair# ptr) = [%ptr pair.#fst.#l]
+let f (pair : pair# Ptr.Ext.t) = [%ptr.ext pair.#fst.#l]
+let f (pair : pair# addr) = [%addr pair.#fst.#l]
+let f (pair : pair# Addr.Ext.t) = [%addr.ext pair.#fst.#l]
+
+[%%expect
+  {|
+val f : pair# ptr -> i64 ptr = <fun>
+
+val f : pair# Ptr.Ext.t -> i64 Ptr.Ext.t = <fun>
+
+val f : pair# addr -> i64 addr = <fun>
+
+val f : pair# Addr.Ext.t -> i64 Addr.Ext.t = <fun>
+|}]
+
+(* [deepen] with modes *)
+
+let%template f (pair : pair# ptr @ local read) = exclave_
+  [%ptr pair.#fst.#l] [@mode local read]
+;;
+
+[%%expect
+  {|
+val f : pair# ptr @ local read -> i64 ptr @ local read = <fun>
+|}]
+
+let%template f (pair : pair# addr @ l) =
+  [%addr pair.#snd.#r] [@mode l] [@exclave_if_local l ~reasons:[ May_return_regional ]]
+[@@mode l = (global, local)]
+;;
+
+[%%expect
+  {|
+val f : pair# addr -> i64 addr = <fun>
+val f__local : pair# addr @ local -> i64 addr @ local = <fun>
+|}]
+
+(* destruct *)
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = #{ l; r = _ } as fst; snd = _; id } = pair in
+  #(l, fst, id)
+;;
+
+[%%expect
+  {|
+val f : pair# ptr -> #(i64 ptr * window# ptr * i64 ptr) = <fun>
+|}]
+
+let f (pair : pair# ptr) @ local = exclave_
+  let%ptr #{ fst = #{ l = _; r = _ } as window; id = _; _ } @ local = pair in
+  window
+;;
+
+[%%expect
+  {|
+val f : pair# ptr -> window# ptr @ local = <fun>
+|}]
+
+(* exhaustiveness *)
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = #{ l = _ }; id = _; _ } = pair in
+  ()
+;;
+
+[%%expect
+  {|
+Line _, characters 19-29:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: r.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = #{ l; r }; id = _ } = pair in
+  #(l, r)
+;;
+
+[%%expect
+  {|
+Line _, characters 10-38:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: snd.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+(* bad payloads *)
+
+let f (pair : pair# ptr) =
+  let%ptr fst, snd = pair in
+  fst, snd
+;;
+
+[%%expect
+  {|
+Line _, characters 2-39:
+Error: ppx_ox: unrecognized payload
+
+       Recognized payload shapes:
+       - [[%ptr (e : T.t)]] to get a [ptr] from [e] via [T.boxed ()]
+       - [[%ptr e.a.#b.#c]] to get a [ptr] into an [e] via the index
+       [(.a.#b.#c)]; there can be arbitrarily many (including 0) unboxed
+       components, and the boxed component can also have the form [.(i)]
+       (representing an array block index)
+       - [[%ptr x.#a.#b]] to deepen the [ptr] [x] by the index [(.#a.#b)]
+       - [[%ptr x := y]] to set the memory at [x] to [y]
+       - [[%ptr x := y; z := w]] to perform a sequence of sets
+       - [[%ptr !x]] to read the memory at [x]
+       - [let%ptr #{ x } = y in z] to destruct a [ptr] [y] into ptr to its
+       fields [x] etc. Can be used recursively (i.e. [x] may contain yet more
+       unboxed record patterns).
+       - [let%ptr { x } = y in z] to destruct a boxed record [y] into ptrs
+       into its fields [x] etc. Sub-patterns may contain unboxed record
+       patterns, which deepen the corresponding ptr.
+|}]
+
+(* destructing a boxed record *)
+
+let f (pair : pair) =
+  let%ptr { fst = #{ l; r = _ } as fst; snd = _; id } = pair in
+  #(l, fst, id)
+;;
+
+[%%expect
+  {|
+val f : pair -> #(i64 ptr * window# ptr * i64 ptr) = <fun>
+|}]
+
+let f (w : window_frozen) =
+  let%ptr.imm { l; r = _ } = w in
+  l
+;;
+
+let f (w : window_frozen) =
+  let%addr.imm { l = _; r } = w in
+  r
+;;
+
+[%%expect
+  {|
+val f : window_frozen -> i64 ptr_imm = <fun>
+
+val f : window_frozen -> i64 addr_imm = <fun>
+|}]
+
+(* destructing a boxed record with modes on the binding *)
+
+let f (pair : pair) @ local = exclave_
+  let%ptr { fst = #{ l = _; r = _ } as window; id = _; _ } @ local = pair in
+  window
+;;
+
+[%%expect
+  {|
+val f : pair -> window# ptr @ local = <fun>
+|}]
+
+(* boxed destruct does not work for [*.Ext.*] *)
+
+let f (pair : pair) =
+  let%ptr.ext { fst = _; snd = _; id } = pair in
+  id
+;;
+
+[%%expect
+  {|
+Line _, characters 2-53:
+Error: ppx_ox: can't take external pointers into OCaml values; did you mean
+       [[%ptr]]?
+|}]
+
+(* boxed destruct exhaustiveness *)
+
+let f (pair : pair) =
+  let%ptr { fst = #{ l = _ }; id = _; _ } = pair in
+  ()
+;;
+
+[%%expect
+  {|
+Line _, characters 18-28:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: r.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+let f (pair : pair) =
+  let%ptr { fst = #{ l; r }; id = _ } = pair in
+  #(l, r)
+;;
+
+[%%expect
+  {|
+Line _, characters 10-37:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this record pattern: snd.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+let f (window : window_frozen @ immutable) =
+  let%ptr.imm { l; r = _ } @ immutable = window in
+  l
+;;
+
+[%%expect
+  {|
+val f : window_frozen @ immutable -> i64 ptr_imm = <fun>
+|}]
+
+(* using the mode attribute instead of mode syntax on the binding *)
+
+let f (pair : pair# ptr) @ local =
+  (let%ptr #{ fst = #{ l = _; r = _ } as window; id = _; _ } = pair in
+   exclave_ window)
+  [@mode local]
+;;
+
+[%%expect
+  {|
+Line _, characters 3-89:
+Error: ppx_ox: Using [[@mode]] attributes to change the behavior of product
+       destruction is not supported. Did you mean to use syntax like
+
+         let%ptr { foo } @ local = bar in
+         baz
+
+       instead?
+|}]
+
+let f (pair : pair# ptr) @ local read =
+  (let%ptr #{ fst = #{ l = _; r = _ } as window; id = _; _ } = pair in
+   exclave_ window)
+  [@mode local read]
+;;
+
+[%%expect
+  {|
+Line _, characters 3-89:
+Error: ppx_ox: Using [[@mode]] attributes to change the behavior of product
+       destruction is not supported. Did you mean to use syntax like
+
+         let%ptr { foo } @ local read = bar in
+         baz
+
+       instead?
+|}]
+
+let f (pair : pair) @ local =
+  (let%ptr { fst = #{ l = _; r = _ } as window; id = _; _ } = pair in
+   exclave_ window)
+  [@mode local]
+;;
+
+[%%expect
+  {|
+Line _, characters 3-88:
+Error: ppx_ox: Using [[@mode]] attributes to change the behavior of product
+       destruction is not supported. Did you mean to use syntax like
+
+         let%ptr { foo } @ local = bar in
+         baz
+
+       instead?
+|}]
+
+(* the compiler's check against multiple-bound identifiers fires *)
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = x; snd = x; id = _ } = pair in
+  window
+;;
+
+[%%expect
+  {|
+Line _, characters 28-29:
+Error: Variable x is bound several times in this matching
+|}]
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = #{ l = x; r }; snd = #{ l = _; r = x }; id = _ } = pair in
+  window
+;;
+
+[%%expect
+  {|
+Line _, characters 54-55:
+Error: Variable x is bound several times in this matching
+|}]
+
+let f (pair : pair# ptr) =
+  let%ptr #{ fst = #{ l = x; r }; snd = #{ l = _; r = x }; id = _ } = pair in
+  window
+;;
+
+[%%expect
+  {|
+Line _, characters 54-55:
+Error: Variable x is bound several times in this matching
+|}]
+
+
+(* Edge case: [foo.bar.#baz] gets misinterpreted as an attempt to construct an index into
+   [foo] when it could have been a deepening of [foo.bar] *)
+
+(* This works *)
+let f (my_ptr : my_ptr) =
+  let ptr = my_ptr.ptr in
+  [%ptr ptr.#l]
+;;
+
+[%%expect
+  {|
+val f : my_ptr -> i64 ptr = <fun>
+|}]
+
+(* You might expect this to be the same, but it is not *)
+
+let f (my_ptr : my_ptr) = [%ptr my_ptr.ptr.#l]
+
+[%%expect
+  {|
+Line _, characters 44-45:
+Error: The index preceding this unboxed access has element type window# ptr,
+       which is not an unboxed record with field l.
+|}]
+
+(* [[@exclusive]] RHS parsing *)
+
+let f (a : window# addr) b = [%addr a := (b [@exclusive])]
+
+[%%expect
+  {|
+Line _, characters 41-57:
+Error: ppx_ox: [@exclusive] requires an unboxed record literal
+|}]
+
+(* function calls are allowed *)
+
+let f (a : window# addr) l r = [%addr a := #{ l = l (); r } [@exclusive]]
+
+[%%expect
+  {|
+val f : window# addr -> (unit -> i64) -> i64 -> unit = <fun>
+|}]
+
+(* nested records *)
+
+let f (a : pair# addr) l r snd id =
+  [%addr a := #{ fst = #{ l = l (); r }; snd; id } [@exclusive]]
+;;
+
+[%%expect
+  {|
+val f : pair# addr -> (unit -> i64) -> i64 -> window# -> i64 -> unit = <fun>
+|}]
+
+(* [{ _ with ... }] to skip exhaustiveness *)
+
+let f (a : window# addr) l = [%addr a := #{ _ with l } [@exclusive]]
+
+[%%expect
+  {|
+val f : window# addr -> i64 -> unit = <fun>
+|}]
+
+let f (a : window# addr) l = [%addr a := #{ !a with l } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 44-46:
+Error: ppx_ox: [@exclusive] record updates require [_ with ...]
+|}]
+
+(* exhaustiveness is checked even when the caller disables warning 9. *)
+
+[@@@warning "-9"]
+[@@@warnerror "-9"]
+
+let f (a : pair# addr) fst id = [%addr a := #{ fst; id } [@exclusive]]
+
+
+[%%expect
+  {|
+Line _, characters 44-56:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: snd.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+[@@@warning "+9"]
+[@@@warnerror "+9"]
+
+(* Repeated labels *)
+
+let f (a : window# addr) l r = [%addr a := #{ l; r; l } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 43-55:
+Error: The record field label l is defined several times
+|}]
+
+(* Opening the outer record does not open the nested record. *)
+
+let f (a : pair# addr) l = [%addr a := #{ _ with fst = #{ l } } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 55-61:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: r.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+(* Opening the nested record does not open the outer record. *)
+
+let f (a : pair# addr) l id = [%addr a := #{ fst = #{ _ with l }; id } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 42-70:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: snd.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+let f (a : pair# addr) l = [%addr a := #{ _ with fst = #{ _ with l } } [@exclusive]]
+
+[%%expect
+  {|
+val f : pair# addr -> i64 -> unit = <fun>
+|}]
+
+(* Respects [read]/[imm]/[unsafe]. *)
+
+let f (a : window# addr @ read) l r = [%addr a := #{ l; r } [@exclusive]] [@mode read]
+
+[%%expect
+  {|
+Line _, characters 50-59:
+Error: This value is read but is expected to be write or read_write.
+|}]
+
+let f (a : window# ptr) l r = [%ptr a := #{ l; r } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 36-63:
+Error: ppx_ox: can't safely [set] an [Ox.ptr]; did you mean [[%ptr.unsafe]]?
+|}]
+
+let f (a : window_frozen# Addr.Imm.t) l r = [%addr.imm a := #{ l; r } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 55-82:
+Error: ppx_ox: can't [set] immutable data; did you mean [[%addr]]?
+|}]
+
+let f (a : window# ptr @ local write) l r =
+  [%ptr.unsafe a := #{ l; r } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : window# ptr @ local write -> i64 -> i64 -> unit = <fun>
+|}]
+
+let f (a : window# Addr.Ext.t @ local write) l r =
+  [%addr.ext a := #{ l; r } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : window# Addr.Ext.t @ local write -> i64 -> i64 -> unit = <fun>
+|}]
+
+let f (a : window# Ptr.Ext.t @ local write) l r =
+  [%ptr.ext.unsafe a := #{ l; r } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : window# Ptr.Ext.t @ local write -> i64 -> i64 -> unit = <fun>
+|}]
+
+(* Boxed literals are rejected, even when ordinary assignment could accept the RHS. *)
+
+let f (w : window) l r = [%addr w := { l; r } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 37-45:
+Error: ppx_ox: [@exclusive] requires an unboxed record literal
+|}]
+
+let f (a : window addr) l r = [%addr a := { l; r } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 42-50:
+Error: ppx_ox: [@exclusive] requires an unboxed record literal
+|}]
+
+(* Exhaustive and partial assignments do not require reading the destination. *)
+
+let f (a : window# addr @ local write) l r =
+  [%addr a := #{ l; r } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : window# addr @ local write -> i64 -> i64 -> unit = <fun>
+|}]
+
+let f (a : pair# addr @ local write) l r id =
+  [%addr a := #{ fst = #{ l; r }; snd = #{ l; r }; id } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : pair# addr @ local write -> i64 -> i64 -> i64 -> unit = <fun>
+|}]
+
+let f (a : window# addr @ local write) l =
+  [%addr a := #{ _ with l } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : window# addr @ local write -> i64 -> unit = <fun>
+|}]
+
+(* Attributes on arbitrary leaves are handled by the normal expression rewriter. *)
+
+let f (a : window# addr) l r = [%addr a := #{ l = (( ! ) [@test]) l; r } [@exclusive]]
+
+[%%expect
+  {|
+Line _, characters 59-63:
+Error: Attribute `test' was silently dropped
+|}]
+
+(* Explicit ppx_ox reads select their own pointer type inside arbitrary leaves. *)
+
+[%%template
+  let f (a : window# ptr) (b : window_frozen) =
+    [%ptr.unsafe
+      a := #{ l = [%addr.imm !(b.l)]; r = [%addr.imm !(b.r)] [@mode read] } [@exclusive]]
+  ;;]
+
+[%%expect
+  {|
+val f : window# ptr -> window_frozen -> unit = <fun>
+|}]
+
+(* No [[@exclusive]] on other shapes *)
+
+let f (a : window# ptr) source r =
+  [%ptr.unsafe a := #{ l = [%addr.imm !(source ())]; r } [@exclusive]]
+;;
+
+[%%expect
+  {|
+val f : window# ptr -> (unit -> i64 addr_imm) -> i64 -> unit = <fun>
+|}]
+
+let f (a : window# ptr) source r =
+  [%ptr.unsafe a := #{ l = [%addr.imm source ()]; r } [@exclusive]]
+;;
+
+[%%expect
+  {|
+Line _, characters 38-47:
+Error: ppx_ox: unrecognized payload
+
+       Recognized payload shapes:
+       - [[%ptr (e : T.t)]] to get a [ptr] from [e] via [T.boxed ()]
+       - [[%ptr e.a.#b.#c]] to get a [ptr] into an [e] via the index
+       [(.a.#b.#c)]; there can be arbitrarily many (including 0) unboxed
+       components, and the boxed component can also have the form [.(i)]
+       (representing an array block index)
+       - [[%ptr x.#a.#b]] to deepen the [ptr] [x] by the index [(.#a.#b)]
+       - [[%ptr x := y]] to set the memory at [x] to [y]
+       - [[%ptr x := y; z := w]] to perform a sequence of sets
+       - [[%ptr !x]] to read the memory at [x]
+       - [let%ptr #{ x } = y in z] to destruct a [ptr] [y] into ptr to its
+       fields [x] etc. Can be used recursively (i.e. [x] may contain yet more
+       unboxed record patterns).
+       - [let%ptr { x } = y in z] to destruct a boxed record [y] into ptrs
+       into its fields [x] etc. Sub-patterns may contain unboxed record
+       patterns, which deepen the corresponding ptr.
+|}]
+
+(* Skipped fields still count in the closed exhaustiveness pattern. *)
+
+type with_surprise =
+  { mutable x : i64
+  ; mutable surprise : i64
+  }
+
+[%%expect
+  {|
+type with_surprise = { mutable x : i64; mutable surprise : i64; }
+|}]
+
+[@@@warning "-9"]
+[@@@warnerror "-9"]
+
+let f (a : with_surprise# addr @ local write) =
+  [%addr a := #{ x = _ } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+Line _, characters 14-24:
+Error (warning 9 [missing-record-field-pattern]): the following labels are not bound
+  in this unboxed record pattern: surprise.
+  Either bind these labels explicitly or add ; _ to the pattern.
+|}]
+
+[@@@warning "+9"]
+[@@@warnerror "+9"]
+
+let f (a : pair# addr) =
+  [%addr a := #{ fst = _; snd = _; id = _; unknown = _ } [@exclusive]]
+;;
+
+[%%expect
+  {|
+Line _, characters 43-50:
+Error: This unboxed record pattern is expected to have type pair#
+       There is no unboxed record field unknown within type pair#
+|}]
+
+let f (a : pair# addr @ local write) =
+  [%addr a := #{ fst = _; snd = _; id = _ } [@exclusive]] [@mode local write]
+;;
+
+[%%expect
+  {|
+val f : pair# addr @ local write -> unit = <fun>
+|}]

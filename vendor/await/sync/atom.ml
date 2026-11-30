@@ -4,20 +4,18 @@ open! Import
 (** See [Adaptive_backoff.once] *)
 let log_scale = 10
 
-type ('a, _) state : value mod contended non_float portable =
+type ('a, _) state =
   | Value :
-      { value : 'a @@ contended portable
-      ; mutable wait : bool
+      { value : 'a @@ contended global portable
+      ; mutable wait : bool [@atomic]
       }
       -> ('a, [> `Value ]) state
   | Update :
-      { value : 'a @@ contended portable
-      ; pure_f : 'a @ contended portable -> 'a @ contended portable @@ portable
+      { value : 'a @@ contended global portable
+      ; pure_f : 'a @ contended portable -> 'a @ contended portable @@ global portable
       }
       -> ('a, [> `Update ]) state
   | Poisoned : { value : 'a @@ contended portable } -> ('a, [> `Poisoned ]) state
-[@@unsafe_allow_any_mode_crossing
-  (* The updates of [wait] are safe.  Search for "happens-before" in comments below. *)]
 
 let[@inline] value_of state =
   (* When [r.value] is at the same position in all cases the match and projection below

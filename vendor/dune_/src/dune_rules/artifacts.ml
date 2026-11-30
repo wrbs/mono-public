@@ -16,7 +16,10 @@ type where =
   | Original_path
 
 type path =
-  | Resolved of Path.Build.t
+  | Resolved of
+      { binding : File_binding.Expanded.t
+      ; path : Path.Build.t
+      }
   | Origin of origin list
 
 type local_bins = path Filename.Map.t
@@ -36,19 +39,31 @@ let force { local_bins; _ } =
   ()
 ;;
 
-let analyze_binary t name =
+let local_binaries { local_bins; _ } =
+  let+ local_bins = Memo.Lazy.force local_bins in
+  List.filter_map (Filename.Map.to_list local_bins) ~f:(function
+    | _, Resolved p -> Some p.binding
+    | _, Origin _origins -> None)
+;;
+
+let analyze_binary t ~dir name =
   match Filename.is_relative name with
   | false -> Memo.return (`Resolved (Path.of_filename_relative_to_initial_cwd name))
   | true ->
     let* local_bins = Memo.Lazy.force t.local_bins in
+    let lookup_name =
+      match Filename.analyze_program_name name with
+      | Absolute | In_path -> name
+      | Relative_to_current_dir -> Path.Build.relative dir name |> Path.Build.basename
+    in
     let which () =
-      Context.which t.context name
+      Context.which t.context lookup_name
       >>| function
       | None -> `None
       | Some path -> `Resolved path
     in
-    (match Filename.Map.find local_bins name with
-     | Some (Resolved p) -> Memo.return (`Resolved (Path.build p))
+    (match Filename.Map.find local_bins lookup_name with
+     | Some (Resolved p) -> Memo.return (`Resolved (Path.build p.path))
      | None -> which ()
      | Some (Origin origins) ->
        Memo.parallel_map origins ~f:(fun origin ->
@@ -72,8 +87,8 @@ let analyze_binary t name =
             ]))
 ;;
 
-let binary t ?hint ?(where = Install_dir) ~loc name =
-  analyze_binary t name
+let binary t ?hint ?(where = Install_dir) ~dir ~loc name =
+  analyze_binary t ~dir name
   >>= function
   | `Resolved path -> Memo.return @@ Ok path
   | `None ->
@@ -97,8 +112,8 @@ let binary t ?hint ?(where = Install_dir) ~loc name =
        Ok (Path.build src))
 ;;
 
-let binary_available t name =
-  analyze_binary t name
+let binary_available t ~dir name =
+  analyze_binary t ~dir name
   >>| function
   | `None -> false
   | `Resolved _ | `Origin _ -> true
@@ -108,9 +123,9 @@ let add_binaries t ~dir l =
   let local_bins =
     Memo.lazy_ ~name:"Artifacts.Bin.add_binaries" (fun () ->
       let+ local_bins = Memo.Lazy.force t.local_bins in
-      List.fold_left l ~init:local_bins ~f:(fun acc fb ->
-        let path = File_binding.Expanded.dst_path fb ~dir:(local_bin dir) in
-        Filename.Map.set acc (Path.Build.basename path) (Resolved path)))
+      List.fold_left l ~init:local_bins ~f:(fun acc binding ->
+        let path = File_binding.Expanded.dst_path binding ~dir:(local_bin dir) in
+        Filename.Map.set acc (Path.Build.basename path) (Resolved { binding; path })))
   in
   { t with local_bins }
 ;;

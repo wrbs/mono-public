@@ -1,6 +1,7 @@
 module Stable = struct
   module V1 = struct
-    type +'a t = 'a [@@deriving sexp, bin_io, compare ~localize, equal ~localize]
+    type +'a t = 'a
+    [@@deriving sexp, bin_io ~localize, compare ~localize, equal ~localize]
 
     let map x ~f = f x
   end

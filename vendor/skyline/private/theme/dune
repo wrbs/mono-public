@@ -1,8 +1,8 @@
 (library
  (name private_skyline_theme)
  (public_name skyline.private_theme)
- (libraries core virtual_dom.css_gen js_of_ocaml skyline_tokens_v2
-   virtual_dom.ui_effect virtual_dom)
+ (libraries core css_values.data_type virtual_dom.css_gen js_of_ocaml
+   skyline_tokens_v2 virtual_dom.ui_effect virtual_dom)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai js_of_ocaml-ppx)))
 

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 type 'a t =
@@ -22,8 +22,8 @@ let create constructors =
     | alist ->
       let n = List.length alist in
       let q = n / 9 in
-      let r = n % 9 in
-      let groups = List.chunks_of alist ~length:(if r = 0 then q else q + 1) in
+      let r = n mod 9 in
+      let groups = Helpers.chunks_of alist ~length:(if r = 0 then q else q + 1) in
       (match groups with
        | [ a; b; c; d; e ] ->
          let a = loop a in

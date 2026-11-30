@@ -20,12 +20,12 @@ module Styles = struct
 
             .icon_left {
               grid-column: 1;
-              margin-right: %{Classes.spacing 1.#Css_gen.Length};
+              margin-right: #{Classes.spacing 1.#Css_gen.Length};
             }
 
             .row_content_wrapper {
               align-items: center;
-              column-gap: %{Classes.spacing 1.#Css_gen.Length};
+              column-gap: #{Classes.spacing 1.#Css_gen.Length};
               display: flex;
               flex-grow: 1;
               grid-column: 2;
@@ -102,7 +102,7 @@ let item ?test_selector ?(attrs = []) ?(disabled = false) ?icon ~value children 
   { Item.value; attrs; disabled; icon; children }
 ;;
 
-let create ?(attrs = []) ?(size = `Md) items = { items; size; attrs }
+let create ?(attrs = []) ?(size = `Sm) items = { items; size; attrs }
 
 let enabled_values t =
   List.filter_map t.items ~f:(fun (item : _ Item.t) ->

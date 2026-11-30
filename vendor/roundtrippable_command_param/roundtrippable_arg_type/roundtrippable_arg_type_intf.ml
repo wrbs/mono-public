@@ -69,6 +69,7 @@ module type Roundtrippable_arg_type = sig
     -> to_string:('a -> string) @ p
     -> arg_placeholder:string
     -> 'a t @ p
+    @@ portable
   [@@mode p = (nonportable, portable)]
 
   val of_arg_type_and_to_string

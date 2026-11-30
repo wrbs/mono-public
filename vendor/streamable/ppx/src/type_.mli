@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 (** Represents either a [type_declaration] or [core_type], both of which may appear as

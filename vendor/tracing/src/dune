@@ -3,4 +3,4 @@
  (public_name tracing)
  (libraries core core_kernel.iobuf tracing_parser tracing_zero)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

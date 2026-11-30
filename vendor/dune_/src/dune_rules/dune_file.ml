@@ -41,26 +41,26 @@ module Mask = struct
         | Library.T l ->
           (match Library_redirect.Local.of_private_lib l with
            | None -> Drop
-           | Some p -> Convert (Library_redirect.Local.make_stanza p))
+           | Some p -> Convert (Library_redirect.Local.make_stanza p None))
         | _ -> Drop)
   ;;
 
   let of_only_packages_mask mask =
-    match mask with
-    | None -> True
-    | Some visible_pkgs ->
+    match Only_packages.enumerate mask with
+    | `All -> True
+    | `Set visible_pkgs ->
       Fun
         (fun stanza ->
           match Stanzas.stanza_package stanza with
           | None -> true
           | Some package ->
-            let name = Package.name package in
-            Package.Name.Map.mem visible_pkgs name)
+            let name = Package.Id.name package in
+            Package.Name.Set.mem visible_pkgs name)
   ;;
 
   let is_promoted_rule =
     let is_promoted_mode version = function
-      | Rule.Mode.Promote { only = None; lifetime; _ } ->
+      | Rule_mode.Promote { only = None; lifetime; _ } ->
         if version >= (3, 5)
         then (
           match lifetime with
@@ -116,7 +116,8 @@ let parse_stanzas ~file ~(eval : eval) sexps =
         Path.Source.relative eval.dir Source.Dune_file.fname
     in
     let stanza_parser =
-      Dune_project.stanza_parser eval.project |> Warning_emit.Bag.set warnings
+      Dune_project.stanza_parser ~dir:eval.dir eval.project
+      |> Warning_emit.Bag.set warnings
     in
     parse_file_includes ~stanza_parser ~context sexps
   in
@@ -338,7 +339,7 @@ module Script = struct
       Process.run Strict ~display:Quiet ~dir:(Path.source eval.dir) ~env ocaml args
       |> Memo.of_reproducible_fiber
     in
-    if not (Path.Untracked.exists (Path.build generated_dune_file))
+    if not (Fpath.exists (Path.to_string (Path.build generated_dune_file)))
     then
       User_error.raise
         ~loc:(Loc.in_file (Path.source file))
@@ -363,6 +364,7 @@ let check_dynamic_stanza =
     | Install_conf.T { section = loc, Section Bin; _ } ->
       User_error.raise ~loc [ Pp.text "binary section cannot be generated dynamically" ]
     | Coq_stanza.Theory.T { buildable = { Coq_stanza.Buildable.loc; _ }; _ }
+    | Rocq_stanza.Theory.T { buildable = { Rocq_stanza.Buildable.loc; _ }; _ }
     | Library.T { buildable = { loc; _ }; _ }
     | Install_conf.T { section = _, Site { loc; _ }; _ }
     | Executables.T
@@ -420,10 +422,10 @@ module Eval = struct
   ;;
 
   let set_dynamic_stanzas t ~context ~eval ~dynamic_includes =
-    let stanzas =
-      match dynamic_includes with
-      | [] -> Memo.Lazy.of_val t.static_stanzas
-      | _ :: _ ->
+    match dynamic_includes with
+    | [] -> t
+    | _ :: _ ->
+      let stanzas =
         Memo.lazy_
         @@ fun () ->
         let+ stanzas =
@@ -437,43 +439,114 @@ module Eval = struct
         in
         List.iter stanzas ~f:check_dynamic_stanza;
         t.static_stanzas @ stanzas
-    in
-    { t with stanzas }
+      in
+      { t with stanzas }
   ;;
 
-  let eval dune_files mask =
-    let mask = Mask.of_only_packages_mask mask in
+  (* Memoized on the dune file's contents, so that an unchanged dune file
+     evaluates to the same value when anything else in the source tree changes,
+     letting cutoffs further down skip work. *)
+  module Context_independent_input = struct
+    type t =
+      { dir : Path.Source.t
+      ; project : Dune_project.t
+      ; only_packages : Only_packages.t
+      ; dune_file : Source.Dune_file.t
+      }
+
+    let equal_dune_file a b =
+      Option.equal
+        Path.Source.equal
+        (Source.Dune_file.path a)
+        (Source.Dune_file.path b)
+      && Poly.equal (Source.Dune_file.kind a) (Source.Dune_file.kind b)
+      && List.equal
+           Dune_lang.Ast.equal
+           (Source.Dune_file.get_static_sexp a)
+           (Source.Dune_file.get_static_sexp b)
+    ;;
+
+    let equal a b =
+      Path.Source.equal a.dir b.dir
+      && Dune_project.equal a.project b.project
+      && Only_packages.equal a.only_packages b.only_packages
+      && equal_dune_file a.dune_file b.dune_file
+    ;;
+
+    let hash { dir; _ } = Path.Source.hash dir
+    let to_dyn { dir; _ } = Path.Source.to_dyn dir
+  end
+
+  let context_independent_memo =
+    Memo.create
+      "dune-file-context-independent"
+      ~input:(module Context_independent_input)
+      (fun { Context_independent_input.dir; project; only_packages; dune_file } ->
+         let mask =
+           Mask.combine
+             (Mask.of_only_packages_mask only_packages)
+             (Mask.ignore_promote project)
+         in
+         context_independent ~eval:{ dir; project; mask } dune_file)
+  ;;
+
+  module Per_context_input = struct
+    type t = Context_name.t * Context_independent_input.t
+
+    let equal (c1, i1) (c2, i2) =
+      Context_name.equal c1 c2 && Context_independent_input.equal i1 i2
+    ;;
+
+    let hash (c, i) = Poly.hash (Context_name.hash c, Context_independent_input.hash i)
+
+    let to_dyn (c, i) =
+      Dyn.Tuple [ Context_name.to_dyn c; Context_independent_input.to_dyn i ]
+    ;;
+  end
+
+  (* For the dune files whose evaluation depends on the context *)
+  let per_context_memo =
+    Memo.create
+      "dune-file-per-context"
+      ~input:(module Per_context_input)
+      (fun (context, input) ->
+         Memo.exec context_independent_memo input
+         >>= function
+         | Literal (eval, t, dynamic_includes) ->
+           Memo.return (set_dynamic_stanzas t ~context ~eval ~dynamic_includes)
+         | Script script ->
+           let+ dune_file, dynamic_includes =
+             Memo.push_stack_frame
+               ~human_readable_description:(fun () ->
+                 Pp.textf
+                   "- evaluating dune file %S in OCaml syntax"
+                   (Path.Source.to_string script.file))
+               (fun () -> Script.eval_one ~context script)
+           in
+           set_dynamic_stanzas dune_file ~context ~eval:script.eval ~dynamic_includes)
+  ;;
+
+  let eval dune_files only_packages =
     (* CR-someday rgrinberg: all this evaluation complexity is to share
        some work in multi context builds. Is it worth it? *)
-    let+ dune_syntax, ocaml_syntax =
+    let+ static, per_context =
       Appendable_list.to_list_rev dune_files
       |> Memo.parallel_map ~f:(fun (dir, project, dune_file) ->
-        let mask = Mask.combine mask (Mask.ignore_promote project) in
-        let eval = { dir; project; mask } in
-        context_independent ~eval dune_file)
+        let input =
+          { Context_independent_input.dir; project; only_packages; dune_file }
+        in
+        let+ result = Memo.exec context_independent_memo input in
+        input, result)
       >>| List.partition_map ~f:(function
-        | Literal (eval, t, dynamic_includes) -> Left (eval, t, dynamic_includes)
-        | Script s -> Right s)
+        | _, Literal (_, t, []) -> Left t
+        | input, (Literal (_, _, _ :: _) | Script _) -> Right input)
     in
     fun context ->
-      let set_dynamic_stanzas = set_dynamic_stanzas ~context in
-      let+ ocaml_syntax =
-        Memo.parallel_map ocaml_syntax ~f:(fun script ->
-          let+ dune_file, dynamic_includes =
-            Memo.push_stack_frame
-              ~human_readable_description:(fun () ->
-                Pp.textf
-                  "- evaluating dune file %S in OCaml syntax"
-                  (Path.Source.to_string script.file))
-              (fun () -> Script.eval_one ~context script)
-          in
-          set_dynamic_stanzas dune_file ~eval:script.eval ~dynamic_includes)
+      let+ per_context =
+        Memo.parallel_map per_context ~f:(fun input ->
+          Memo.exec per_context_memo (context, input))
       in
-      let dune_syntax =
-        List.rev_map dune_syntax ~f:(fun (eval, t, dynamic_includes) ->
-          set_dynamic_stanzas t ~eval ~dynamic_includes)
-      in
-      List.rev_append dune_syntax ocaml_syntax
+      static @ per_context
   ;;
 end
 

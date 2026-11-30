@@ -7,6 +7,21 @@ module Code_block_style = struct
     | Inline
 end
 
+let inline_code_extension =
+  let open Gen_js_api in
+  lazy
+    (Codemirror.State.Extension.of_list
+       [ Codemirror.View.Editor_view.line_wrapping
+       ; Codemirror.View.Editor_view.theme
+           ~spec:
+             (Ojs.obj
+                [| "&", Ojs.obj [| "backgroundColor", Ojs.string_to_js "inherit" |]
+                 ; ".cm-line", Ojs.obj [| "padding", Ojs.string_to_js "0" |]
+                |])
+           ()
+       ])
+;;
+
 let container_with_rounded_corners contents =
   Skyline_flex_v1.column
     ~attrs:
@@ -44,20 +59,9 @@ let render_code_block ~language ~style document =
     | _ -> Plaintext
   in
   let extension =
-    let open Gen_js_api in
     match (style : Code_block_style.t) with
     | Block -> Codemirror.State.Extension.of_list []
-    | Inline ->
-      Codemirror.State.Extension.of_list
-        [ Codemirror.View.Editor_view.line_wrapping
-        ; Codemirror.View.Editor_view.theme
-            ~spec:
-              (Ojs.obj
-                 [| "&", Ojs.obj [| "backgroundColor", Ojs.string_to_js "inherit" |]
-                  ; ".cm-line", Ojs.obj [| "padding", Ojs.string_to_js "0" |]
-                 |])
-            ()
-        ]
+    | Inline -> force inline_code_extension
   in
   let codemirror =
     Bonsai_web_codemirror_read_only.make

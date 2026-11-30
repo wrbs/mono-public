@@ -17,6 +17,7 @@ end
 module Await = struct
   include Await_kernel.Await
   include Await_sync.Await
+  module Capability = Await_kernel.Capability
 end
 
 module Sync = struct

@@ -1,6 +1,6 @@
 open! Core
 
-type t = string [@@deriving sexp_of, compare]
+type t = string [@@deriving sexp_of, compare ~localize]
 
 let create_exn value =
   let has_double_quotes = String.exists value ~f:(Char.equal '"') in

@@ -182,30 +182,30 @@ module Ieee_nan : sig
 end
 
 module Local : sig
-  val globalize : local_ t -> t
-  val of_float_nan_as_none : local_ float -> local_ t
-  val to_float_none_as_nan : local_ t -> local_ float
-  val is_none : local_ t -> bool
-  val equal : local_ t -> local_ t -> bool
+  val globalize : t @ local -> t
+  val of_float_nan_as_none : float @ local -> t @ local
+  val to_float_none_as_nan : t @ local -> float @ local
+  val is_none : t @ local -> bool
+  val equal : t @ local -> t @ local -> bool
 
   module Infix : sig
     (** Exposes local_ versions of the infix operators. Comments of [Infix] apply here as
         well. *)
 
-    val ( + ) : local_ t -> local_ t -> local_ t
-    val ( - ) : local_ t -> local_ t -> local_ t
-    val ( * ) : local_ t -> local_ t -> local_ t
-    val ( / ) : local_ t -> local_ t -> local_ t
-    val ( = ) : local_ t -> local_ t -> bool
-    val ( <> ) : local_ t -> local_ t -> bool
+    val ( + ) : t @ local -> t @ local -> t @ local
+    val ( - ) : t @ local -> t @ local -> t @ local
+    val ( * ) : t @ local -> t @ local -> t @ local
+    val ( / ) : t @ local -> t @ local -> t @ local
+    val ( = ) : t @ local -> t @ local -> bool
+    val ( <> ) : t @ local -> t @ local -> bool
   end
 
   include module type of Infix
 
   module Optional_syntax : sig
     module Optional_syntax : sig
-      val is_none : local_ t -> bool [@@zero_alloc]
-      val unsafe_value : local_ t -> local_ float [@@zero_alloc]
+      val is_none : t @ local -> bool [@@zero_alloc]
+      val unsafe_value : t @ local -> float @ local [@@zero_alloc]
     end
   end
 end

@@ -4,7 +4,7 @@ type t
 
 (** A loading handler is a component that can be used to determine if some effect is
     currently in-flight (i.e. to display a loading indicator). *)
-val component : local_ Bonsai.graph -> t Bonsai.t
+val component : Bonsai.graph @ local -> t Bonsai.t
 
 (** Handle the effect. While the effect is in-flight [is_loading] will return [true]. *)
 val handle : t -> 'a Bonsai.Effect.t -> 'a Bonsai.Effect.t

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 (** [register_fully_qualified_runtime_module here id] creates a new [@@deriving] name
     based on [id], which is parsed as an OCaml module path. This can be used to create new

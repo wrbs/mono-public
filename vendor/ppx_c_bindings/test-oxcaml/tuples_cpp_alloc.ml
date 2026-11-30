@@ -1,8 +1,3 @@
-[%%c
-  {|
-  extern "C" {
-|}]
-
 (* replicate the alloc test, but now for CPP... *)
 (*$ Ppx_c_bindings_test_oxcaml_cinaps_helpers.include_file ~file:"tuples_alloc.ml" [] *)
 (* just copy the no-alloc tests but do use alloc versions instead ... *)
@@ -577,5 +572,3 @@ let%expect_test "unboxed local tuples" =
 ;;
 
 (*$*)
-
-[%%c {| } /* extern "C" */ |}]

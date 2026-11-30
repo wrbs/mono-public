@@ -45,7 +45,7 @@ This document lists standard JavaScript/Web APIs and their support status in js_
 |-----|------|-----|---------------------|
 | XMLHttpRequest | Yes | No | `XmlHttpRequest` |
 | Fetch API | Yes | Yes | `Fetch` · Brr: `Brr_io.Fetch` |
-| MessageChannel / MessagePort | No | Yes | [#1464](https://github.com/ocsigen/js_of_ocaml/issues/1464) · Brr: `Brr_io.Message` |
+| MessageChannel / MessagePort | Yes | Yes | `MessageChannel` · Brr: `Brr_io.Message` |
 | WebSocket | Yes | Yes | `WebSockets` · Brr: `Brr_io.Websocket` |
 | Server-Sent Events (EventSource) | Yes | No | `EventSource` |
 | Beacon API | No | No | |
@@ -56,14 +56,14 @@ This document lists standard JavaScript/Web APIs and their support status in js_
 |-----|------|-----|---------------------|
 | Web Storage (localStorage/sessionStorage) | Yes | Yes | `Dom_html` (storage) · Brr: `Brr_io.Storage` |
 | IndexedDB | No | No | |
-| Cache API | No | Yes | Brr: `Brr_io.Fetch.Cache` |
+| Cache API | Yes | Yes | `Cache` · Brr: `Brr_io.Fetch.Cache` |
 
 ## Workers
 
 | API | jsoo | Brr | jsoo Module / Notes |
 |-----|------|-----|---------------------|
 | Web Workers | Yes | Yes | `Worker` · Brr: `Brr_webworkers.Worker` |
-| Service Workers | No | Yes | Brr: `Brr_webworkers.Service_worker` |
+| Service Workers | Yes | Yes | `ServiceWorker` · Brr: `Brr_webworkers.Service_worker` |
 | Shared Workers | No | Yes | Brr: `Brr_webworkers.Worker.Shared` |
 
 ## File & Binary Data
@@ -88,7 +88,7 @@ This document lists standard JavaScript/Web APIs and their support status in js_
 |-----|------|-----|---------------------|
 | Canvas 2D | Yes | Yes | `Dom_html` (canvasRenderingContext2D) · Brr: `Brr_canvas.C2d` |
 | WebGL | Yes | Yes | `WebGL` · Brr: `Brr_canvas.Gl` |
-| WebGL2 | No | Yes | [#1226](https://github.com/ocsigen/js_of_ocaml/issues/1226) · Brr: `Brr_canvas.Gl` (WebGL2 by default) |
+| WebGL2 | Yes | Yes | `WebGL2` · Brr: `Brr_canvas.Gl` (WebGL2 by default) |
 
 ## Media
 
@@ -110,7 +110,7 @@ This document lists standard JavaScript/Web APIs and their support status in js_
 | Pointer Events | Yes | Yes | `Dom_html` · Brr: `Brr.Ev.Pointer` |
 | Wheel Events | Yes | Yes | `Dom_html` · Brr: `Brr.Ev.Wheel` |
 | Drag and Drop Events | Yes | Yes | `Dom_html` · Brr: `Brr.Ev.Drag` |
-| Clipboard API | No | Yes | Brr: `Brr_io.Clipboard` |
+| Clipboard API | Yes | Yes | `Clipboard` · Brr: `Brr_io.Clipboard` |
 | Fullscreen API | Yes | Yes | `Dom_html` (`requestFullscreen` / `exitFullscreen`) · Brr: `Brr.El.request_fullscreen`, `Brr.Document.exit_fullscreen` |
 | Gamepad API | No | No | |
 | Pointer Lock API | Yes | Yes | `Dom_html` (`requestPointerLock`) · Brr: `Brr.El.request_pointer_lock` |
@@ -154,8 +154,8 @@ This document lists standard JavaScript/Web APIs and their support status in js_
 | Performance API (now, mark, measure, entries) | Yes | Partial | `Performance` · Brr: `Brr.Performance` |
 | Web Animations API | Yes | No | `Dom_html` (`animate`, `getAnimations`; `animation`, `animationEffect`, `keyframeEffect`, `computedKeyframe`, `animationTimeline`, `documentTimeline`, `optionalEffectTiming`, `computedEffectTiming`, `keyframeAnimationOptions`, `animationPlaybackEvent`) |
 | Web Components (Custom Elements, Shadow DOM) | Partial | No | `Dom_html` (Shadow DOM — `attachShadow`, `shadowRoot`, `assignedSlot`, `slot`); Custom Elements not bound |
-| Web Crypto API | No | Yes | Brr: `Brr_webcrypto` |
-| Notifications API | No | Yes | Brr: `Brr_io.Notification` |
+| Web Crypto API | Yes | Yes | `Crypto` · Brr: `Brr_webcrypto` |
+| Notifications API | Yes | Yes | `Notification` · Brr: `Brr_io.Notification` |
 | Broadcast Channel API | No | Yes | Brr: `Brr_io.Message.Broadcast_channel` |
 | AbortController / AbortSignal | Yes | Yes | `Abort` · Brr: `Brr.Abort` |
 
@@ -170,14 +170,11 @@ other APIs depend on it.
 
 ### Tier 1 — High
 
-| API | Issue | In Brr | Why |
-|-----|-------|--------|-----|
-| Web Crypto API | — | Yes | Required for authentication (JWT, PKCE), token generation, hashing. No safe workaround. |
-| Clipboard API | — | Yes | Copy/paste is a basic UX expectation. The older `document.execCommand` path is deprecated. |
-| Service Workers | — | Yes | Required for PWAs and offline-capable apps. Cache API depends on it. |
-| Cache API | — | Yes | Paired with Service Workers for offline support and network caching strategies. |
-| MessageChannel / MessagePort | [#1464](https://github.com/ocsigen/js_of_ocaml/issues/1464) | Yes | Structured communication between Workers, iframes, and windows. Needed for non-trivial Worker usage. |
-| Notifications API | — | Yes | Common engagement feature in web apps. Small API surface. |
+All previously Tier 1 APIs are now implemented: **Web Crypto** (`Crypto`),
+**Clipboard** (`Clipboard`), **Notifications** (`Notification`), **Service
+Workers** (`ServiceWorker`), the **Cache API** (`Cache`) and **MessageChannel /
+MessagePort** (`MessageChannel`) — together enabling PWAs and structured
+Worker/iframe/window communication.
 
 ### Tier 2 — Medium
 
@@ -197,7 +194,6 @@ other APIs depend on it.
 
 | API | Issue | In Brr | Why |
 |-----|-------|--------|-----|
-| WebGL2 | [#1226](https://github.com/ocsigen/js_of_ocaml/issues/1226) | Yes | 3D graphics. Large API surface, niche audience. |
 | SharedArrayBuffer / Atomics | [#1930](https://github.com/ocsigen/js_of_ocaml/issues/1930) | No | Advanced concurrency. Requires cross-origin isolation headers. |
 | WebRTC | — | No | Peer-to-peer media/data. Very large, complex API. |
 | Web Components — Custom Elements | — | No | Large surface, competes with framework approaches. Shadow DOM portion of Web Components is already bound. |
@@ -209,9 +205,5 @@ other APIs depend on it.
 
 ### Suggested implementation order
 
-1. **Web Crypto API** — security-critical, no safe workaround.
-2. **Clipboard API** — small surface, high user-facing value.
-3. **Service Workers + Cache API** — enables PWAs, the main class of apps jsoo
-   cannot fully support today.
-4. **MessageChannel / Notifications / Broadcast Channel** — small APIs that fill
-   out the remaining communication gaps.
+1. **Broadcast Channel** — small API that fills out the
+   remaining communication gaps.

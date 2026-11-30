@@ -21,8 +21,6 @@ let pp_array elem_fmt fmt arr =
   done;
   fout "@]@,}"
 
-let div_round_up a b = (a / b) + if a mod b = 0 then 0 else 1
-
 let pp_string_words ~wordsize fmt str =
   assert (String.length str * 8 mod wordsize = 0);
   let limbs = String.length str * 8 / wordsize in
@@ -86,8 +84,7 @@ let print_toplevel name wordsize (module P : Mirage_crypto_ec.Dh_dsa) =
 let curves =
   Mirage_crypto_ec.
     [
-      ("p224", (module P224 : Dh_dsa));
-      ("p256", (module P256));
+      ("p256", (module P256 : Dh_dsa));
       ("p384", (module P384));
       ("p521", (module P521));
     ]
@@ -99,7 +96,7 @@ let usage () =
        pp_print_string)
     (List.map fst curves)
 
-let go =
+let () =
   let name, curve, wordsize =
     try
       let name, curve =

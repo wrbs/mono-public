@@ -5,4 +5,4 @@
  (libraries core ppx_css ppx_html_expander ppxlib)
  (ppx_runtime_libraries virtual_dom ppx_html.runtime)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

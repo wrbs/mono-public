@@ -14,6 +14,14 @@ let validate_numeric_range ~max value =
   | Some n -> value, Some (Error.create_s [%message "out of range" (n : int) (max : int)])
 ;;
 
+module Precision = Segmented_input.Fractional_second_precision
+
+let fraction_string precision parts =
+  zero_pad
+    ~width:(Precision.digits precision)
+    (Int.to_string (Precision.of_parts precision parts))
+;;
+
 let hh_config : Segmented_input.Segment_spinbutton.Config.t =
   Segmented_input.Segment_spinbutton.Config.make_numeric
     ~placeholder:"HH"
@@ -44,6 +52,16 @@ let ss_config : Segmented_input.Segment_spinbutton.Config.t =
     ()
 ;;
 
+let frac_config precision : Segmented_input.Segment_spinbutton.Config.t =
+  Segmented_input.Segment_spinbutton.Config.make_numeric
+    ~placeholder:(Precision.placeholder precision)
+    ~aria_label:(Precision.aria_label precision)
+    ~min:0
+    ~max:(Precision.max_value precision)
+    ~step:(Precision.step precision)
+    ()
+;;
+
 type hh_mm =
   hh:Segmented_input.Segment_spinbutton.t * mm:Segmented_input.Segment_spinbutton.t
 
@@ -52,27 +70,45 @@ type hh_mm_ss =
   * mm:Segmented_input.Segment_spinbutton.t
   * ss:Segmented_input.Segment_spinbutton.t
 
+type hh_mm_ss_frac =
+  hh:Segmented_input.Segment_spinbutton.t
+  * mm:Segmented_input.Segment_spinbutton.t
+  * ss:Segmented_input.Segment_spinbutton.t
+  * frac:Segmented_input.Segment_spinbutton.t
+
 module Format = struct
   type _ gadt =
     | HH_MM : hh_mm gadt
     | HH_MM_SS : hh_mm_ss gadt
+    | HH_MM_SS_ms : hh_mm_ss_frac gadt
+    | HH_MM_SS_us : hh_mm_ss_frac gadt
+    | HH_MM_SS_ns : hh_mm_ss_frac gadt
 
   type packed = T : _ gadt -> packed
 
   type t =
     | HH_MM
     | HH_MM_SS
+    | HH_MM_SS_ms
+    | HH_MM_SS_us
+    | HH_MM_SS_ns
   [@@deriving sexp_of, equal]
 
   let to_packed = function
     | HH_MM -> T HH_MM
     | HH_MM_SS -> T HH_MM_SS
+    | HH_MM_SS_ms -> T HH_MM_SS_ms
+    | HH_MM_SS_us -> T HH_MM_SS_us
+    | HH_MM_SS_ns -> T HH_MM_SS_ns
   ;;
 
   let of_gadt (type s) (gadt : s gadt) : t =
     match gadt with
     | HH_MM -> HH_MM
     | HH_MM_SS -> HH_MM_SS
+    | HH_MM_SS_ms -> HH_MM_SS_ms
+    | HH_MM_SS_us -> HH_MM_SS_us
+    | HH_MM_SS_ns -> HH_MM_SS_ns
   ;;
 end
 
@@ -86,10 +122,10 @@ module Style = struct
         width: 100%;
         border-width: 1px;
         border-style: solid;
-        background-color: %{Skyline_tokens_v2.Colors.Background.input#Css_gen.Color};
-        color: %{Skyline_tokens_v2.Colors.Text.default#Css_gen.Color};
+        background-color: %{Skyline_tokens_v2.Colors.Css_values.Background.input};
+        color: %{Skyline_tokens_v2.Colors.Css_values.Text.default};
         cursor: text;
-        font-family: %{Skyline_tokens_v2.Font.Family.monospace#Skyline_tokens_v2.Font.Family};
+        font-family: #{Skyline_tokens_v2.Font.Family.monospace#Skyline_tokens_v2.Font.Family};
       |}
     in
     let container_size size =
@@ -105,10 +141,10 @@ module Style = struct
     let focus_color (intent : Skyline_field_v2.Intent.t) =
       let border, shadow =
         match intent with
-        | `Primary -> Colors.Border.primary, Colors.Shadow.primary
-        | `Danger -> Colors.Border.danger, Colors.Shadow.danger
-        | `Success -> Colors.Border.success, Colors.Shadow.success
-        | `Warning -> Colors.Border.warning, Colors.Shadow.warning
+        | `Primary -> Colors.Css_values.Border.primary, Colors.Css_values.Shadow.primary
+        | `Danger -> Colors.Css_values.Border.danger, Colors.Css_values.Shadow.danger
+        | `Success -> Colors.Css_values.Border.success, Colors.Css_values.Shadow.success
+        | `Warning -> Colors.Css_values.Border.warning, Colors.Css_values.Shadow.warning
       in
       {%css|
         &:focus-within,
@@ -116,8 +152,8 @@ module Style = struct
           @media not (prefers-reduced-motion: reduce) {
             transition: box-shadow 150ms ease-in-out;
           }
-          border-color: %{border#Css_gen.Color};
-          box-shadow: 0 0 0 3px %{shadow#Css_gen.Color};
+          border-color: %{border};
+          box-shadow: 0 0 0 3px %{shadow};
         }
       |}
     in
@@ -125,9 +161,9 @@ module Style = struct
       if disabled
       then
         {%css|
-          background-color: %{Colors.Background.input_disabled#Css_gen.Color};
-          color: %{Colors.Text.disabled#Css_gen.Color};
-          border-color: %{Colors.Border.default#Css_gen.Color};
+          background-color: %{Colors.Css_values.Background.input_disabled};
+          color: %{Colors.Css_values.Text.disabled};
+          border-color: %{Colors.Css_values.Border.default};
         |}
       else (
         match intent with
@@ -158,30 +194,30 @@ module Style = struct
       let background, text, hover_background =
         match intent with
         | `Primary ->
-          ( Colors.Background.primary
-          , Colors.Text.on_filled_primary
-          , Colors.Background.primary_ghost_hover )
+          ( Colors.Css_values.Background.primary
+          , Colors.Css_values.Text.on_filled_primary
+          , Colors.Css_values.Background.primary_ghost_hover )
         | `Danger ->
-          ( Colors.Background.danger
-          , Colors.Text.on_filled_danger
-          , Colors.Background.danger_ghost_hover )
+          ( Colors.Css_values.Background.danger
+          , Colors.Css_values.Text.on_filled_danger
+          , Colors.Css_values.Background.danger_ghost_hover )
         | `Success ->
-          ( Colors.Background.success
-          , Colors.Text.on_filled_success
-          , Colors.Background.success_ghost_hover )
+          ( Colors.Css_values.Background.success
+          , Colors.Css_values.Text.on_filled_success
+          , Colors.Css_values.Background.success_ghost_hover )
         | `Warning ->
-          ( Colors.Background.warning
-          , Colors.Text.on_filled_warning
-          , Colors.Background.warning_ghost_hover )
+          ( Colors.Css_values.Background.warning
+          , Colors.Css_values.Text.on_filled_warning
+          , Colors.Css_values.Background.warning_ghost_hover )
       in
       {%css|
         &:hover,
         &.for-testing--force-hover {
-          background-color: %{hover_background#Css_gen.Color};
+          background-color: %{hover_background};
         }
         &:focus {
-          background-color: %{background#Css_gen.Color};
-          color: %{text#Css_gen.Color};
+          background-color: %{background};
+          color: %{text};
         }
       |}
     in
@@ -193,16 +229,14 @@ module Style = struct
          | `Md -> Classes.[ px 0.5; rounded_xs ]
          | `Lg -> Classes.[ px 0.5; rounded_sm ])
     in
-    let part_invalid = {%css|color: %{Colors.Text.danger#Css_gen.Color};|} in
-    let part_placeholder =
-      {%css|color: %{Colors.Text.input_placeholder#Css_gen.Color};|}
-    in
+    let part_invalid = {%css|color: %{Colors.Css_values.Text.danger};|} in
+    let part_placeholder = {%css|color: %{Colors.Css_values.Text.input_placeholder};|} in
     Attr.many
       [ part_base
       ; part_size size
       ; (if disabled then Attr.empty else part_color intent)
       ; (if is_valid then Attr.empty else part_invalid)
-      ; (if is_placeholder then part_placeholder else Attr.empty)
+      ; (if is_placeholder && not disabled then part_placeholder else Attr.empty)
       ]
   ;;
 
@@ -210,7 +244,7 @@ module Style = struct
     let clock_icon_base =
       Attr.many
         [ {%css|
-            color: %{Colors.Text.secondary#Css_gen.Color};
+            color: %{Colors.Css_values.Text.secondary};
             display: inline-flex;
             align-self: center;
             cursor: pointer;
@@ -253,13 +287,21 @@ let set_spinbutton (sb : Segmented_input.Segment_spinbutton.t) v =
   sb.apply_action (Segmented_input.Segment_state.Action.Set_value (fun _ -> v))
 ;;
 
-let time_to_clipboard_string ~show_seconds time =
-  if show_seconds
-  then Time_ns.Ofday.to_sec_string time
-  else Time_ns.Ofday.to_string_trimmed time
+let time_to_string ~format time =
+  let { Time_ns.Span.Parts.hr; min; _ } = Time_ns.Ofday.to_parts time in
+  let hh_mm =
+    [%string
+      "%{zero_pad ~width:2 (Int.to_string hr)}:%{zero_pad ~width:2 (Int.to_string min)}"]
+  in
+  match (format : Format.t) with
+  | HH_MM -> hh_mm
+  | HH_MM_SS -> Time_ns.Ofday.to_sec_string time
+  | HH_MM_SS_ms -> Time_ns.Ofday.to_millisecond_string time
+  | HH_MM_SS_us -> Time_ns.Ofday.to_microsecond_string time
+  | HH_MM_SS_ns -> Time_ns.Ofday.to_nanosecond_string time
 ;;
 
-let copy ~show_seconds ~set_clipboard_value ~prevent_default value =
+let copy ~format ~set_clipboard_value ~prevent_default value =
   let is_selection_empty =
     (let open Js_of_ocaml in
      let%bind.Option window = Browser_expert.Global.window () in
@@ -269,7 +311,7 @@ let copy ~show_seconds ~set_clipboard_value ~prevent_default value =
   in
   match is_selection_empty, value with
   | true, Some v ->
-    set_clipboard_value (time_to_clipboard_string ~show_seconds v);
+    set_clipboard_value (time_to_string ~format v);
     prevent_default ();
     true
   | false, _ | _, None ->
@@ -278,11 +320,11 @@ let copy ~show_seconds ~set_clipboard_value ~prevent_default value =
     false
 ;;
 
-let cut ~disabled ~show_seconds ~set_clipboard_value ~prevent_default value =
+let cut ~disabled ~format ~set_clipboard_value ~prevent_default value =
   if disabled
   then None
   else (
-    match copy ~show_seconds ~set_clipboard_value ~prevent_default value with
+    match copy ~format ~set_clipboard_value ~prevent_default value with
     | true -> Some None
     | false -> None)
 ;;
@@ -322,9 +364,11 @@ let view_with_error
   ?(size = `Md)
   ?(intent = `Primary)
   ?(disabled = false)
+  ~(format : Format.t)
   ~(hh : Segmented_input.Segment_spinbutton.t)
   ~(mm : Segmented_input.Segment_spinbutton.t)
   ~(ss : Segmented_input.Segment_spinbutton.t option)
+  ~(frac : (Segmented_input.Segment_spinbutton.t * Precision.t) option)
   ~id
   ~(value : Time_ns.Ofday.t option)
   ()
@@ -353,9 +397,15 @@ let view_with_error
         | None -> Effect.return None
         | Some ss -> set_spinbutton ss None
       in
+      let%bind.Effect (_ : string option) =
+        match frac with
+        | None -> Effect.return None
+        | Some (frac, (_ : Precision.t)) -> set_spinbutton frac None
+      in
       Effect.Ignore
     | Some time ->
-      let { Time_ns.Span.Parts.hr; min; sec; _ } = Time_ns.Ofday.to_parts time in
+      let parts = Time_ns.Ofday.to_parts time in
+      let { Time_ns.Span.Parts.hr; min; sec; _ } = parts in
       let%bind.Effect (_ : string option) = set_spinbutton hh (Some (Int.to_string hr)) in
       let%bind.Effect (_ : string option) =
         set_spinbutton mm (Some (Int.to_string min))
@@ -365,66 +415,100 @@ let view_with_error
         | None -> Effect.return None
         | Some ss -> set_spinbutton ss (Some (Int.to_string sec))
       in
+      let%bind.Effect (_ : string option) =
+        match frac with
+        | None -> Effect.return None
+        | Some (frac, precision) ->
+          set_spinbutton frac (Some (fraction_string precision parts))
+      in
       Effect.Ignore
   in
   let hidden_input =
-    let extra_attrs =
-      [ {%css|
-          visibility: hidden;
-          padding: 0;
-          margin: 0;
-          border: none;
-          height: 0;
-          width: 0;
-          user-select: none;
-          /* High-DPI screenshot test fix: Reverting font metrics forces this hidden
-          input to use system defaults. By default, <input> doesn't inherit these
-          properties but some of our entrypoints override this behavior and then we get
-          font metrics leaking into the shadow DOM. We disable that here.
+    match format with
+    | HH_MM_SS_us | HH_MM_SS_ns ->
+      (* We hide the hidden input for greater-than-millisecond precisions because
+         current-generation browsers only support millisecond precision in the native
+         picker, and supporting greater precision while the native <input> does not
+         creates awkward interactions. *)
+      None
+    | HH_MM | HH_MM_SS | HH_MM_SS_ms ->
+      let extra_attrs =
+        [ {%css|
+            visibility: hidden;
+            padding: 0;
+            margin: 0;
+            border: none;
+            height: 0;
+            width: 0;
+            user-select: none;
+            /* High-DPI screenshot test fix: Reverting font metrics forces this hidden
+            input to use system defaults. By default, <input> doesn't inherit these
+            properties but some of our entrypoints override this behavior and then we get
+            font metrics leaking into the shadow DOM. We disable that here.
 
-          The problem is probably that because this input has zero width/height,
-          inheriting font metrics causes Chrome to cache glyphs at compressed subpixel
-          offsets, polluting the global cache and microscopically shifting the rendering
-          of nearby visible text.
+            The problem is probably that because this input has zero width/height,
+            inheriting font metrics causes Chrome to cache glyphs at compressed subpixel
+            offsets, polluting the global cache and microscopically shifting the rendering
+            of nearby visible text.
 
-          There's no single cr-bug about this, but it appears the Chrome team just
-          straight up disables subpixel hinting in their own integration tests:
-          https://issues.chromium.org/issues/339041663#comment8
-          Likely because subpixel rendering is so susceptible to cache pollution bugs
-          like this.
-          */
-          font-family: revert;
-          font-size: revert;
-          line-height: revert;
+            There's no single cr-bug about this, but it appears the Chrome team just
+            straight up disables subpixel hinting in their own integration tests:
+            https://issues.chromium.org/issues/339041663#comment8
+            Likely because subpixel rendering is so susceptible to cache pollution bugs
+            like this.
+            */
+            font-family: revert;
+            font-size: revert;
+            line-height: revert;
+          |}
+        ; Attr.id id
+        ; Attr.tabindex (-1)
+        ; (* [step] is measured in seconds. Sub-millisecond formats intentionally omit the
+             native picker because its value cannot represent their full precision. *)
+          (match format with
+           | Format.HH_MM -> Attr.empty
+           | HH_MM_SS -> Attr.create "step" "1"
+           | HH_MM_SS_ms -> Attr.create "step" "0.001"
+           | HH_MM_SS_us | HH_MM_SS_ns -> Attr.empty)
+        ]
+      in
+      let value_string = Option.value_map value ~default:"" ~f:(time_to_string ~format) in
+      let on_input =
+        Attr.on_input_js_of_ocaml (fun _event input_value ->
+          let time =
+            if String.is_empty input_value
+            then None
+            else Option.try_with (fun () -> Time_ns.Ofday.of_string input_value)
+          in
+          set_all_spinbuttons time)
+      in
+      Some
+        {%html|
+          <input
+            type="time"
+            *{extra_attrs}
+            %{Attr.value value_string}
+            %{on_input}
+            ?{if disabled then Some Attr.disabled else None}
+          />
         |}
-      ; Attr.id id
-      ; Attr.tabindex (-1)
-      ]
-    in
-    let value_string =
-      Option.value_map value ~default:"" ~f:Time_ns.Ofday.to_millisecond_string
-    in
-    let on_input =
-      Attr.on_input (fun _event input_value ->
-        let time =
-          if String.is_empty input_value
-          then None
-          else Option.try_with (fun () -> Time_ns.Ofday.of_string input_value)
-        in
-        set_all_spinbuttons time)
-    in
-    {%html|
-      <input
-        type="time"
-        *{extra_attrs}
-        %{Attr.value value_string}
-        %{on_input}
-        ?{if disabled then Some Attr.disabled else None}
-      />
-    |}
   in
   let on_activate = open_native_picker ~id in
-  let show_seconds = Option.is_some ss in
+  let action_element, hidden_element =
+    (* Browsers raise a [SecurityError] if [showPicker] is called from a cross-origin
+       iframe (e.g. an app embedded in a VSCode webview), so we hide the picker button
+       (and the hidden input backing it) there. Typing into the segments still works. *)
+    match hidden_input with
+    | Some hidden_input when not (Private_skyline_dom.Window.is_in_cross_origin_iframe ())
+      ->
+      ( Some
+          (Segmented_input.Action_element.content
+             ~on_activate
+             ~attrs:[ Style.clock_icon ~disabled ~size ~intent ]
+             [ clock_icon ])
+      , Some (Segmented_input.Hidden_element.content [ hidden_input ]) )
+    | Some (_ : Vdom.Node.t) | None -> None, None
+  in
   let handle_copy (event : Js_of_ocaml.Dom_html.clipboardEvent Js_of_ocaml.Js.t) =
     Js_of_ocaml.Js.Opt.case event##.clipboardData const_ignore (fun clipboard_data ->
       let set_clipboard_value v =
@@ -432,7 +516,7 @@ let view_with_error
         clipboard_data##setData (Js.string "text/plain") (Js.string v)
       in
       let prevent_default () = event##preventDefault in
-      let (_ : bool) = copy ~show_seconds ~set_clipboard_value ~prevent_default value in
+      let (_ : bool) = copy ~format ~set_clipboard_value ~prevent_default value in
       Effect.Ignore)
   in
   let handle_cut (event : Js_of_ocaml.Dom_html.clipboardEvent Js_of_ocaml.Js.t) =
@@ -442,7 +526,7 @@ let view_with_error
         clipboard_data##setData (Js.string "text/plain") (Js.string v)
       in
       let prevent_default () = event##preventDefault in
-      match cut ~disabled ~show_seconds ~set_clipboard_value ~prevent_default value with
+      match cut ~disabled ~format ~set_clipboard_value ~prevent_default value with
       | Some o -> set_all_spinbuttons o
       | None -> Effect.Ignore)
   in
@@ -460,28 +544,7 @@ let view_with_error
       | Some o -> set_all_spinbuttons o
       | None -> Effect.Ignore)
   in
-  let handle_keydown (event : Js_of_ocaml.Dom_html.keyboardEvent Js_of_ocaml.Js.t) =
-    match
-      Vdom_keyboard.Keyboard_event.(
-        ( match_modifiers ~ctrl:true ~alt:false ~shift:false ~meta:false event
-        , Keyboard_code.of_event event ))
-    with
-    | true, KeyA ->
-      let open Js_of_ocaml in
-      (let%bind.Option current_target = event##.currentTarget |> Js.Opt.to_option in
-       let%bind.Option window = Browser_expert.Global.window () in
-       let%bind.Option node =
-         Browser_expert.coerce ~to_:window##._Node_t current_target
-       in
-       let%map.Option selection = window##.document##getSelection |> Js.Opt.to_option in
-       node, selection)
-      |> Option.iter ~f:(fun (node, selection) ->
-        selection##selectAllChildren ~node;
-        event##preventDefault;
-        event##stopPropagation);
-      Effect.Ignore
-    | _, _ -> Effect.Ignore
-  in
+  let handle_keydown = Segmented_input.handle_select_all_keydown in
   let maybe_disabled_style =
     if disabled
     then
@@ -499,7 +562,7 @@ let view_with_error
       Option.is_none error
   in
   let on_click_prevent_default =
-    Attr.on_click (fun event ->
+    Attr.on_click_js_of_ocaml (fun event ->
       event##preventDefault;
       Effect.Ignore)
   in
@@ -511,32 +574,47 @@ let view_with_error
       ; Segmented_input.Content.segment ~attrs:[ part_style ~max:59 ss ] ~segment:ss ()
       ]
   in
+  let frac_segments =
+    match frac with
+    | None -> []
+    | Some (frac, precision) ->
+      let max = Precision.max_value precision in
+      [ Segmented_input.Content.delimiter ~char:'.' ()
+      ; Segmented_input.Content.segment ~attrs:[ part_style ~max frac ] ~segment:frac ()
+      ]
+  in
+  let label_forwarding_target =
+    (* Segments are [role="spinbutton"] <span>s, which native label forwarding ignores, so
+       opt into [Skyline_field_v2]'s custom forwarding: clicking the field's label focuses
+       this container, whose [on_focus] redirects to the first segment. *)
+    if disabled
+    then Attr.empty
+    else Skyline_field_v2.Content.Expert.label_forwarding_target
+  in
   let view =
     Segmented_input.view
       ?test_selector
       ~attrs:
         [ Classes.data_skyline_component "time-input"
         ; maybe_disabled_style
+        ; label_forwarding_target
         ; Style.container ~disabled ~size ~intent
         ; Attr.many attrs
         ; on_click_prevent_default
-        ; Attr.on_copy handle_copy
-        ; Attr.on_cut handle_cut
-        ; Attr.on_paste handle_paste
-        ; Attr.on_keydown handle_keydown
+        ; Attr.on_copy_js_of_ocaml handle_copy
+        ; Attr.on_cut_js_of_ocaml handle_cut
+        ; Attr.on_paste_js_of_ocaml handle_paste
+        ; Attr.on_keydown_js_of_ocaml handle_keydown
         ]
       ~disabled
-      ~action_element:
-        (Segmented_input.Action_element.content
-           ~on_activate
-           ~attrs:[ Style.clock_icon ~disabled ~size ~intent ]
-           [ clock_icon ])
-      ~hidden_element:(Segmented_input.Hidden_element.content [ hidden_input ])
+      ?action_element
+      ?hidden_element
       ([ Segmented_input.Content.segment ~attrs:[ part_style ~max:23 hh ] ~segment:hh ()
        ; Segmented_input.Content.delimiter ~char:':' ()
        ; Segmented_input.Content.segment ~attrs:[ part_style ~max:59 mm ] ~segment:mm ()
        ]
-       @ ss_segments)
+       @ ss_segments
+       @ frac_segments)
   in
   let error =
     let invalid_parts =
@@ -546,6 +624,11 @@ let view_with_error
         ; (match ss with
            | Some ss when not (is_segment_valid ~max:59 ss) -> Some "seconds"
            | _ -> None)
+        ; (match frac with
+           | Some (frac, precision)
+             when not (is_segment_valid ~max:(Precision.max_value precision) frac) ->
+             Some (Precision.aria_label precision)
+           | _ -> None)
         ]
     in
     match invalid_parts with
@@ -553,6 +636,15 @@ let view_with_error
     | parts -> Or_error.error_s [%message "Invalid time" (parts : string list)]
   in
   view, error
+;;
+
+let create_frac_spinbuttons precision (local_ graph) : hh_mm_ss_frac Bonsai.t =
+  let hh = Segmented_input.Segment_spinbutton.create hh_config graph in
+  let mm = Segmented_input.Segment_spinbutton.create mm_config graph in
+  let ss = Segmented_input.Segment_spinbutton.create ss_config graph in
+  let frac = Segmented_input.Segment_spinbutton.create (frac_config precision) graph in
+  let%arr hh and mm and ss and frac in
+  ~hh, ~mm, ~ss, ~frac
 ;;
 
 let create_spinbuttons (type s) (format : s Format.gadt) (local_ graph) : s Bonsai.t =
@@ -568,29 +660,86 @@ let create_spinbuttons (type s) (format : s Format.gadt) (local_ graph) : s Bons
     let ss = Segmented_input.Segment_spinbutton.create ss_config graph in
     let%arr hh and mm and ss in
     ~hh, ~mm, ~ss
+  | HH_MM_SS_ms -> create_frac_spinbuttons Precision.Ms graph
+  | HH_MM_SS_us -> create_frac_spinbuttons Precision.Us graph
+  | HH_MM_SS_ns -> create_frac_spinbuttons Precision.Ns graph
+;;
+
+let parse_raw ?frac ~hh_raw ~mm_raw ~ss_raw () =
+  let hh = zero_pad ~width:2 hh_raw in
+  let mm = zero_pad ~width:2 mm_raw in
+  let ss = zero_pad ~width:2 ss_raw in
+  let frac_suffix =
+    match frac with
+    | None -> ""
+    | Some frac -> [%string ".%{frac}"]
+  in
+  try Some (Time_ns.Ofday.of_string [%string "%{hh}:%{mm}:%{ss}%{frac_suffix}"]) with
+  | _ -> None
+;;
+
+let parse_frac_time precision (spinbuttons : hh_mm_ss_frac) : Time_ns.Ofday.t option =
+  let ~hh, ~mm, ~ss, ~frac = spinbuttons in
+  match hh.state.value, mm.state.value, ss.state.value, frac.state.value with
+  | Some hh_raw, Some mm_raw, Some ss_raw, Some frac_raw ->
+    (* [Time_ns.Ofday.of_string] interprets the fraction as a decimal, so an out-of-range
+       value like 1000 in a millisecond segment would otherwise silently parse as one
+       second. Reject out-of-range fractions instead. *)
+    let%bind.Option frac_value = Int.of_string_opt frac_raw in
+    if frac_value < 0 || frac_value > Precision.max_value precision
+    then None
+    else (
+      let frac =
+        zero_pad ~width:(Precision.digits precision) (Int.to_string frac_value)
+      in
+      parse_raw ~frac ~hh_raw ~mm_raw ~ss_raw ())
+  | _ -> None
 ;;
 
 let parse_time (type s) (format : s Format.gadt) (spinbuttons : s)
   : Time_ns.Ofday.t option
   =
-  let parse_raw ~hh_raw ~mm_raw ~ss_raw =
-    let hh = zero_pad ~width:2 hh_raw in
-    let mm = zero_pad ~width:2 mm_raw in
-    let ss = zero_pad ~width:2 ss_raw in
-    try Some (Time_ns.Ofday.of_string [%string "%{hh}:%{mm}:%{ss}"]) with
-    | _ -> None
-  in
   match format with
   | HH_MM ->
     let ~hh, ~mm = spinbuttons in
     (match hh.state.value, mm.state.value with
-     | Some hh_raw, Some mm_raw -> parse_raw ~hh_raw ~mm_raw ~ss_raw:"0"
+     | Some hh_raw, Some mm_raw -> parse_raw ~hh_raw ~mm_raw ~ss_raw:"0" ()
      | _ -> None)
   | HH_MM_SS ->
     let ~hh, ~mm, ~ss = spinbuttons in
     (match hh.state.value, mm.state.value, ss.state.value with
-     | Some hh_raw, Some mm_raw, Some ss_raw -> parse_raw ~hh_raw ~mm_raw ~ss_raw
+     | Some hh_raw, Some mm_raw, Some ss_raw -> parse_raw ~hh_raw ~mm_raw ~ss_raw ()
      | _ -> None)
+  | HH_MM_SS_ms -> parse_frac_time Precision.Ms spinbuttons
+  | HH_MM_SS_us -> parse_frac_time Precision.Us spinbuttons
+  | HH_MM_SS_ns -> parse_frac_time Precision.Ns spinbuttons
+;;
+
+let unparse_frac_time
+  precision
+  (spinbuttons : hh_mm_ss_frac)
+  (value : Time_ns.Ofday.t option)
+  : unit Effect.t
+  =
+  let ~hh, ~mm, ~ss, ~frac = spinbuttons in
+  let set_all values =
+    let hh_value, mm_value, ss_value, frac_value = values in
+    let%bind.Effect (_ : string option) = set_spinbutton hh hh_value in
+    let%bind.Effect (_ : string option) = set_spinbutton mm mm_value in
+    let%bind.Effect (_ : string option) = set_spinbutton ss ss_value in
+    let%bind.Effect (_ : string option) = set_spinbutton frac frac_value in
+    Effect.Ignore
+  in
+  match value with
+  | None -> set_all (None, None, None, None)
+  | Some time ->
+    let parts = Time_ns.Ofday.to_parts time in
+    let { Time_ns.Span.Parts.hr; min; sec; _ } = parts in
+    set_all
+      ( Some (Int.to_string hr)
+      , Some (Int.to_string min)
+      , Some (Int.to_string sec)
+      , Some (fraction_string precision parts) )
 ;;
 
 let unparse_time
@@ -632,16 +781,28 @@ let unparse_time
          set_spinbutton ss (Some (Int.to_string sec))
        in
        Effect.Ignore)
+  | HH_MM_SS_ms -> unparse_frac_time Precision.Ms spinbuttons value
+  | HH_MM_SS_us -> unparse_frac_time Precision.Us spinbuttons value
+  | HH_MM_SS_ns -> unparse_frac_time Precision.Ns spinbuttons value
 ;;
 
-let extract_hh_mm_ss (type s) (format : s Format.gadt) (spinbuttons : s) =
+let extract_hh_mm_ss_frac (type s) (format : s Format.gadt) (spinbuttons : s) =
   match format with
   | HH_MM ->
     let ~hh, ~mm = spinbuttons in
-    hh, mm, None
+    hh, mm, None, None
   | HH_MM_SS ->
     let ~hh, ~mm, ~ss = spinbuttons in
-    hh, mm, Some ss
+    hh, mm, Some ss, None
+  | HH_MM_SS_ms ->
+    let ~hh, ~mm, ~ss, ~frac = spinbuttons in
+    hh, mm, Some ss, Some (frac, Precision.Ms)
+  | HH_MM_SS_us ->
+    let ~hh, ~mm, ~ss, ~frac = spinbuttons in
+    hh, mm, Some ss, Some (frac, Precision.Us)
+  | HH_MM_SS_ns ->
+    let ~hh, ~mm, ~ss, ~frac = spinbuttons in
+    hh, mm, Some ss, Some (frac, Precision.Ns)
 ;;
 
 module Controller = struct
@@ -686,7 +847,7 @@ end
 
 let content ?test_selector ?attrs ~controller () =
   let (Controller.T { format; segmented_state; id }) = controller in
-  let hh, mm, ss = extract_hh_mm_ss format segmented_state.spinbuttons in
+  let hh, mm, ss, frac = extract_hh_mm_ss_frac format segmented_state.spinbuttons in
   let value = segmented_state.value in
   Skyline_field_v2.Content.make' (fun ~size ~intent ~disabled ->
     view_with_error
@@ -695,9 +856,11 @@ let content ?test_selector ?attrs ~controller () =
       ~size
       ~intent
       ~disabled
+      ~format:(Format.of_gadt format)
       ~hh
       ~mm
       ~ss
+      ~frac
       ~id
       ~value
       ())

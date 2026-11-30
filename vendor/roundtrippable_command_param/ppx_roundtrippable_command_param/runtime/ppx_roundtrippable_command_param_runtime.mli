@@ -41,6 +41,9 @@ module Time_ns : sig
       include Core.Time_ns
     end
     with module Span := Core.Time_ns.Span
+     and module Zone := Core.Time_ns.Zone
+
+  val roundtrippable_arg_type : Core.Time_ns.t Roundtrippable_arg_type.t
 
   module Span : sig
     include module type of struct
@@ -48,6 +51,14 @@ module Time_ns : sig
     end
 
     val roundtrippable_arg_type : Core.Time_ns.Span.t Roundtrippable_arg_type.t
+  end
+
+  module Zone : sig
+    include module type of struct
+      include Core.Time_ns.Zone
+    end
+
+    val roundtrippable_arg_type : Core.Time_ns.Zone.t Roundtrippable_arg_type.t
   end
 end
 

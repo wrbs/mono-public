@@ -25,7 +25,9 @@ let dropdown ~constants ~input_attr ~container_attr ~title ~on_change ~options =
   generic_input ~constants ~input_attr ~container_attr ~title (fun attr ->
     Vdom.Node.select
       ~attrs:
-        [ Vdom.Attr.many [ attr; Vdom.Attr.on_change (fun _ value -> on_change value) ] ]
+        [ Vdom.Attr.many
+            [ attr; Vdom.Attr.on_change_js_of_ocaml (fun _ value -> on_change value) ]
+        ]
       (List.map options ~f:(fun (value, selected, view) ->
          Vdom.Node.option
            ~attrs:
@@ -34,7 +36,7 @@ let dropdown ~constants ~input_attr ~container_attr ~title ~on_change ~options =
 ;;
 
 let extend ~input_attr ~on_change =
-  Vdom.Attr.many [ input_attr; Vdom.Attr.on_input (fun _ s -> on_change s) ]
+  Vdom.Attr.many [ input_attr; Vdom.Attr.on_input_js_of_ocaml (fun _ s -> on_change s) ]
 ;;
 
 let textbox ~constants ~input_attr ~container_attr ~title ~on_change ~value =
@@ -69,7 +71,7 @@ let generic_button_box ~constants ~input_attr ~container_attr ~label ~on_change 
     Vdom.Attr.many
       [ input_attr
       ; Vdom.Attr.bool_property "checked" checked
-      ; Vdom.Attr.on_change (fun evt _ ->
+      ; Vdom.Attr.on_change_js_of_ocaml (fun evt _ ->
           let open Js_of_ocaml in
           match Js.Opt.to_option (Js.Opt.bind evt##.target Dom_html.CoerceTo.input) with
           | Some target -> on_change (Js.to_bool target##.checked)

@@ -24,6 +24,7 @@ type 'ret common_start_args :=
   -> ?optimize:bool
   -> ?target_frames_per_second:float
   -> ?for_mocking:Notty_async.For_mocking.t
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> 'ret
 
 val start : (common_app_fn -> unit Deferred.Or_error.t) common_start_args
@@ -60,6 +61,7 @@ module For_testing : sig
     -> for_mocking:Notty_async.For_mocking.t option
     -> optimize:bool option
     -> target_frames_per_second:float option
+    -> instrumentation:Bonsai_driver.Instrumentation.Packed.t option
     -> get_view_and_handler:('result -> View.With_handler.t)
     -> handle_incoming:('result -> 'incoming -> unit Effect.t)
     -> ('result, 'exit) app_with_exit_fn
@@ -85,6 +87,7 @@ module For_other_bonsais : sig
     -> ?time_source:Async.Time_source.t
     -> ?optimize:bool
     -> ?target_frames_per_second:float
+    -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
     -> get_view_and_handler:('result -> View.With_handler.t)
     -> handle_incoming:('result -> 'incoming -> unit Ui_effect.t)
     -> (exit:('exit -> unit Ui_effect.t)

@@ -1,5 +1,3 @@
-open! Base
-
 (** [Capitalization] is a helper library for renaming strings according to case
     conventions. *)
 
@@ -23,7 +21,8 @@ type t =
   | Alternating_sentence_case (* aLtErNaTiNg sEnTeNcE CaSe *)
 [@@deriving equal ~localize, enumerate, sexp_of, compare ~localize]
 
-include Stringable.S with type t := t
+val to_string : t -> string
+val of_string : string -> t
 
 (** Re-capitalizes the input string according the convention in [t].
 
@@ -50,8 +49,8 @@ module Single_word : sig
     | Alternating (* aLtErNaTiNg *)
   [@@deriving equal ~localize, enumerate, sexp_of, compare ~localize]
 
-  include Stringable.S with type t := t
-
+  val to_string : t -> string
+  val of_string : string -> t
   val apply_to_word : t -> string -> string
 end
 

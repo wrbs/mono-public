@@ -1,9 +1,11 @@
+@@ portable
+
 (* This interface is based on [lib/core/src/tuple_intf.ml] and added to ad-hoc. It is to
    be deleted once non-values are supported in tuples. *)
 
 module%template T2 : sig
   [@@@kind.default ka = value]
-  [@@@kind.default kb = (value, float64, immediate64)]
+  [@@@kind.default kb = (value, float64, bits64, immediate64)]
 
   type ('a : ka, 'b : kb) t =
     { fst : 'a
@@ -23,7 +25,7 @@ end
 module%template T3 : sig
   [@@@kind.default ka = value]
   [@@@kind.default kb = value]
-  [@@@kind.default kc = (value, float64, immediate64)]
+  [@@@kind.default kc = (value, float64, bits64, immediate64)]
 
   type ('a : ka, 'b : kb, 'c : kc) t =
     { fst : 'a

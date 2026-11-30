@@ -44,6 +44,7 @@ val native_dir : 'path t -> 'path
 (** The private compiled byte file directories, and all cmi *)
 val byte_dir : 'path t -> 'path
 
+val is_jsoo_dirname : string -> bool
 val jsoo_dir : 'path t -> 'path
 
 (** The private compiled melange file directories, and all cmi *)
@@ -74,7 +75,13 @@ val make_external_no_private : dir:Path.t -> Path.t t
 
 val encode : Path.t t -> Dune_lang.t list
 val decode : dir:Path.t -> Path.t t Dune_lang.Decoder.t
-val convert_to_external : Path.Build.t t -> dir:Path.t -> Path.t t
+
+val convert_to_external
+  :  Path.Build.t t
+  -> dir:Path.t
+  -> has_private_modules:bool
+  -> Path.t t
+
 val cm_dir : 'path t -> Lib_mode.Cm_kind.t -> Visibility.t -> 'path
 val to_dyn : _ t -> Dyn.t
 val make_exe : dir:Path.Build.t -> name:string -> Path.Build.t t
@@ -104,7 +111,20 @@ module Module : sig
     -> cm_kind:Lib_mode.Cm_kind.t
     -> 'path option
 
-  val obj_file : 'path t -> Module.t -> kind:Lib_mode.Cm_kind.t -> ext:string -> 'path
+  val obj_file_of_name
+    :  'path t
+    -> Module_name.Unique.t
+    -> kind:Lib_mode.Cm_kind.t
+    -> ext:Filename.Extension.t
+    -> visibility:Visibility.t
+    -> 'path
+
+  val obj_file
+    :  'path t
+    -> Module.t
+    -> kind:Lib_mode.Cm_kind.t
+    -> ext:Filename.Extension.t
+    -> 'path
 
   (** Same as [cm_file] but raises if [cm_kind] is [Cmo] or [Cmx] and the module
       has no implementation.*)
@@ -116,6 +136,13 @@ module Module : sig
 
   (** Either the .cmti, or .cmt if the module has no interface *)
   val cmti_file : 'path t -> Module.t -> cm_kind:Lib_mode.Cm_kind.t -> 'path
+
+  val cms_file
+    :  'path t
+    -> Module.t
+    -> ml_kind:Ml_kind.t
+    -> cm_kind:Lib_mode.Cm_kind.t
+    -> 'path option
 
   val odoc : 'path t -> Module.t -> 'path
 
@@ -130,5 +157,5 @@ module Module : sig
       | Transitive of Module.t * Ml_kind.t
   end
 
-  val dep : Path.Build.t t -> Dep.t -> Path.Build.t option
+  val dep : Path.Build.t t -> Dep.t -> for_:Compilation_mode.t -> Path.Build.t option
 end

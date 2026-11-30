@@ -34,6 +34,19 @@ exception Incompatible
 
 (* All the following wrapper functions revert to the original level,
    even in case of exception. *)
+val with_local_level_generalize:
+    before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+val with_local_level_generalize_if:
+        bool -> before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+val with_local_level_generalize_structure:
+    before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+val with_local_level_generalize_structure_if:
+        bool -> before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+val with_local_level_generalize_structure_if_principal:
+    before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+val with_local_level_generalize_for_class:
+    before_generalize:('a -> unit) -> (unit -> 'a) -> 'a
+
 val with_local_level: ?post:('a -> unit) -> (unit -> 'a) -> 'a
         (* [with_local_level (fun () -> cmd) ~post] evaluates [cmd] at a
            raised level.
@@ -79,7 +92,7 @@ val set_levels: levels -> unit
 
 val create_scope : unit -> int
 
-val mark_toplevel_in_quotations : Env.t -> Env.t
+val mark_persistent_in_quotations : Env.t -> Env.t
 
 val newty: type_desc -> type_expr
 val new_scoped_ty: int -> type_desc -> type_expr
@@ -143,12 +156,13 @@ val merge_row_fields:
 val filter_row_fields:
         bool -> (label * row_field) list -> (label * row_field) list
 
-val contains_toplevel_splice: int -> type_expr -> bool
+val contains_initial_stage_splice: int -> type_expr -> bool
 val iter_type_expr_with_stages:
-        (Env.t -> type_expr -> unit) -> Env.t -> type_expr -> unit
+        (Env.t -> type_expr -> unit) -> Env.t -> (Mode.Alloc.lr -> unit)
+        -> type_expr -> unit
 
 val generalize: type_expr -> unit
-        (* Generalize in-place the given type *)
+(* Generalize in-place the given type *)
 val lower_contravariant: Env.t -> type_expr -> unit
         (* Lower level of type variables inside contravariant branches;
            to be used before generalize for expansive expressions *)
@@ -159,20 +173,18 @@ val enforce_current_level: Env.t -> type_expr -> unit
 val generalize_structure: type_expr -> unit
         (* Generalize the structure of a type, lowering variables
            to !current_level *)
-val generalize_class_type : class_type -> unit
-        (* Generalize the components of a class type *)
-val generalize_class_type_structure : class_type -> unit
-       (* Generalize the structure of the components of a class type *)
-val generalize_class_signature_spine : Env.t -> class_signature -> unit
+val generalize_class_signature_spine: class_signature -> unit
        (* Special function to generalize methods during inference *)
-val correct_levels: type_expr -> type_expr
-        (* Returns a copy with decreasing levels *)
-val limited_generalize: type_expr -> type_expr -> unit
+val generalize_class_type_structure: class_type -> unit
+        (* Generalize the structure of a class type *)
+val limited_generalize: type_expr -> inside:type_expr -> unit
         (* Only generalize some part of the type
            Make the remaining of the type non-generalizable *)
-val limited_generalize_class_type: type_expr -> class_type -> unit
+val limited_generalize_class_type: type_expr -> inside:class_type -> unit
         (* Same, but for class types *)
 
+val duplicate_type: type_expr -> type_expr
+        (* Returns a copy with non-variable nodes at generic level *)
 val fully_generic: type_expr -> bool
 
 val check_scope_escape : Env.t -> int -> type_expr -> unit
@@ -201,30 +213,34 @@ module Pattern_env : sig
     { mutable env : Env.t;
       equations_scope : int;
       (* scope for local type declarations *)
-      allow_recursive_equations : bool;
+      in_counterexample : bool;
       (* true iff checking counter examples *)
-      mutable env_alloc_mode : Mode.Alloc.r option;
+      mutable env_alloc_mode : Mode.Locality.r option;
       (** [Some m] if the pattern is under [let poly_], where [m] is the
          allocation mode of the captured environment *)
     }
-  val make: ?env_alloc_mode:Mode.Alloc.r -> Env.t -> equations_scope:int
-    -> allow_recursive_equations:bool -> t
+  val make:
+    ?env_alloc_mode:Mode.Locality.r
+    -> Env.t -> equations_scope:int
+    -> in_counterexample:bool -> t
   val copy: ?equations_scope:int -> t -> t
   val set_env: t -> Env.t -> unit
-  val set_env_alloc_mode : t -> Mode.Alloc.r option -> unit
+  val set_env_alloc_mode : t -> Mode.Locality.r option -> unit
 end
 
 type existential_treatment =
   | Keep_existentials_flexible
   | Make_existentials_abstract of Pattern_env.t
 
-val instance_constructor: existential_treatment ->
-        constructor_description ->
-        Types.constructor_argument list * type_expr
-          * (type_expr * Types.jkind_lr) list
-        (* Same, for a constructor. The third component pairs each existential
-           with its declared jkind (read from the original, not the copy, so it
-           is unaffected by later unification). *)
+val instance_constructor:
+  existential_treatment ->
+  Data_types.constructor_description ->
+  Types.constructor_argument list * type_expr
+    * (type_expr * Types.jkind_lr) list
+(* Same, for a constructor. The third component pairs each existential
+   with its declared jkind (read from the original, not the copy, so it
+   is unaffected by later unification). *)
+
 val instance_parameterized_type:
         ?keep_names:bool ->
         type_expr list -> type_expr -> type_expr list * type_expr
@@ -245,14 +261,15 @@ val instance_poly_fixed:
            checking that an expression matches this scheme. *)
 
 val polyfy: Env.t -> type_expr -> type_expr list -> type_expr * bool
+
 val instance_label:
         fixed:bool ->
-        _ gen_label_description -> type_expr list * type_expr * type_expr
+        _ Data_types.gen_label_description -> type_expr list * type_expr * type_expr
         (* Same, for a label *)
 val instance_labels:
         fixed:bool ->
-        representative:_ gen_label_description ->
-        _ gen_label_description array ->
+        representative:_ Data_types.gen_label_description ->
+        _ Data_types.gen_label_description array ->
         (type_expr list * type_expr) array * type_expr
         (* Same, for a whole list of labels *)
 val instance_label_declarations:
@@ -263,7 +280,8 @@ val instance_label_declarations:
         (* Same, but for label declarations and the type parameters from the
            type declaration *)
 val prim_mode :
-        (Mode.allowed * 'r) Mode.Locality.t option -> (Primitive.mode * Primitive.native_repr)
+        (Mode.allowed * 'r) Mode.Locality.t option ->
+        (Primitive.mode * Primitive.native_repr) -> level:int
         -> (Mode.allowed * 'r) Mode.Locality.t
 val instance_prim:
         Env.t ->
@@ -272,10 +290,23 @@ val instance_prim:
         Mode.Locality.lr option * (Mode.Forkable.lr * Mode.Yielding.lr) option *
         Jkind.Sort.t option
 
+val create_yielding_mode_l : Mode.Yielding.l -> Mode.Yielding.l
+
+(** The join of the yielding modes of the first [arity] parameters of a
+    primitive of type [ty]; [Yielding.max] if [ty] has fewer arrows. *)
+val prim_params_yielding:
+        Env.t -> type_expr -> arity:int -> Mode.Yielding.l
+
 (** Given (a @ m1 -> b -> c) @ m0, where [m0] and [m1] are modes expressed by
     user-syntax, [curry_mode m0 m1] gives the mode we implicitly interpret b->c
     to have. *)
-val curry_mode : Alloc.Const.t -> Alloc.Const.t -> Alloc.Const.t
+val curry_mode_const : Alloc.Const.t -> Alloc.Const.t -> Alloc.Const.t
+
+(** Applies the same logic as [curry_mode_const] over
+    the comonadic mode for [m0] and the lr mode [m1] *)
+val curry_mode :
+  (allowed * 'r) Alloc.Comonadic.t -> Alloc.lr ->
+  Alloc.Comonadic.l
 
 val apply:
         ?use_current_level:bool ->
@@ -287,10 +318,11 @@ val apply:
            set to true.
            Exception [Cannot_apply] is raised in case of failure. *)
 
-val reduce_head: expand_eval:bool -> Env.t -> type_expr -> type_expr
-(** Exhaustively beta-reduce head-position quotes, splices and quote-evals.
-    If [expand_eval] is true, expands [Predef]'s [eval]s into [Tquote_eval]
-    enabling further reductions. *)
+val reduce_head:
+  expand_reducible_abbrevs:bool -> Env.t -> type_expr -> type_expr
+(** Exhaustively beta-reduce head-position quotes, splices, quote-evals, and
+    boxes. If [expand_reducible_abbrevs] is true, expands [Predef]'s [eval]s and
+    [box]es into [Tquote_eval] and [Tbox], enabling further reductions. *)
 
 val try_expand_once_opt: Env.t -> type_expr -> type_expr
 val try_expand_safe_opt: Env.t -> type_expr -> type_expr
@@ -329,13 +361,19 @@ type typedecl_extraction_result =
 val extract_concrete_typedecl:
         Env.t -> type_expr -> typedecl_extraction_result
 
+val get_new_abstract_name : Env.t -> string -> string
+
 val unify: Env.t -> type_expr -> type_expr -> unit
         (* Unify the two types given. Raise [Unify] if not possible. *)
 val unify_gadt:
-        Pattern_env.t -> type_expr -> type_expr -> Btype.TypePairs.t
-        (* Unify the two types given and update the environment with the
-           local constraints. Raise [Unify] if not possible.
-           Returns the pairs of types that have been equated.  *)
+    Pattern_env.t -> pat:type_expr -> expected:type_expr -> Btype.TypePairs.t
+        (* [unify_gadt penv ~pat:ty1 ~expected:ty2] unifies [ty1] and [ty2]
+           in [Pattern] mode, possible adding local constraints to the
+           environment in [penv]. Raises [Unify] if not possible.
+           Returns the pairs of types that have been equated.
+           Type variables in [ty1] are always assumed to be non-leaking
+           (safely reifiable); if [penv.in_counterexample = true]
+           then both [ty1] and [ty2] are assumed to be non-leaking. *)
 val unify_var: Env.t -> type_expr -> type_expr -> unit
         (* Same as [unify], but allow free univars when first type
            is a variable. *)
@@ -371,12 +409,7 @@ val filter_method: Env.t -> string -> type_expr -> type_expr
         (* A special case of unification (with {m : 'a; 'b}).  Raises
            [Filter_method_failed] instead of [Unify]. *)
 val occur_in: Env.t -> type_expr -> type_expr -> bool
-val deep_occur_list: type_expr -> type_expr list -> bool
-        (* Check whether a type occurs structurally within any type from
-           a list of types. *)
-val deep_occur: type_expr -> type_expr -> bool
-        (* Check whether a type occurs structurally within another. *)
-val moregeneral: Env.t -> bool ->
+val moregeneral: self_check:bool -> Env.t -> bool ->
   Jkind_types.Sort.var list -> Jkind_types.Sort.var list ->
   type_expr -> type_expr -> Jkind_types.Sort.t option list
         (* Check if the first type scheme is more general than the second.
@@ -385,6 +418,11 @@ val moregeneral: Env.t -> bool ->
            Returns, for each pattern sort variable (in order), the sort it was
            constrained to during the check, or [None] if unconstrained. Sorts
            in the result may contain subject sort variables. *)
+val deep_occur: type_expr -> type_expr -> bool
+        (* Check whether a type occurs structurally within another. *)
+val deep_occur_list: type_expr -> type_expr list -> bool
+        (* Check whether a type occurs structurally within any type from
+           a list of types. *)
 val is_moregeneral: Env.t -> bool -> type_expr -> type_expr -> bool
 val all_distinct_vars: Env.t -> type_expr list -> bool
         (* Check those types are all distinct type variables *)
@@ -571,11 +609,13 @@ val nondep_jkind_declaration:
 val is_contractive: Env.t -> Path.t -> bool
 val normalize_type: type_expr -> unit
 
-val remove_mode_and_jkind_variables: type_expr -> unit
+val remove_mode_and_jkind_variables:
+  zap_scope:Alloc.zap_scope -> type_expr -> unit
         (* Ensure mode and jkind variables are fully determined *)
 
-val nongen_vars_in_schema: Env.t -> type_expr -> Btype.TypeSet.t option
-        (* Return any non-generic variables in the type scheme. Also ensures
+val nongen_vars_in_schema:
+  zap_scope:Alloc.zap_scope -> Env.t -> type_expr -> Btype.TypeSet.t option
+        (* Return any non-generic variables in the type scheme.  Also ensures
            mode variables are fully determined. *)
 
 val nongen_vars_in_class_declaration:class_declaration -> Btype.TypeSet.t option
@@ -592,23 +632,27 @@ type closed_class_failure = {
 val free_variables: ?env:Env.t -> type_expr -> type_expr list
         (* If env present, then check for incomplete definitions too;
            returns both normal variables and row variables*)
+val free_variables_list: ?env:Env.t -> type_expr list -> type_expr list
+        (* If env present, then check for incomplete definitions too *)
 val free_non_row_variables_of_list: type_expr list -> type_expr list
         (* gets only non-row variables *)
 val free_variable_set_of_list: Env.t -> type_expr list -> Btype.TypeSet.t
         (* post-condition: all elements in the set are Tvars *)
-
 val exists_free_variable : (type_expr -> jkind_lr -> bool) -> type_expr -> bool
         (* Check if there exists a free variable that satisfies the
            given predicate. *)
-
 val closed_type_expr: ?env:Env.t -> type_expr -> bool
         (* If env present, expand abbreviations to see if expansion
            eliminates the variable *)
 
-val closed_type_decl: type_declaration -> type_expr option
-val closed_extension_constructor: extension_constructor -> type_expr option
+val closed_type_decl:
+  zap_scope:Alloc.zap_scope ->
+  type_declaration -> type_expr option
+val closed_extension_constructor:
+  zap_scope:Alloc.zap_scope ->
+  extension_constructor -> type_expr option
 val closed_class:
-        type_expr list -> class_signature ->
+        zap_scope:Alloc.zap_scope -> type_expr list -> class_signature ->
         closed_class_failure option
         (* Check whether all type variables are bound *)
 
@@ -621,12 +665,12 @@ val collapse_conj_params: Env.t -> type_expr list -> unit
         (* Collapse conjunctive types in class parameters *)
 
 val get_current_level: unit -> int
-val wrap_trace_gadt_instances: Env.t -> ('a -> 'b) -> 'a -> 'b
+val wrap_trace_gadt_instances: ?force:bool -> Env.t -> ('a -> 'b) -> 'a -> 'b
 
 (* Stubs *)
 val package_subtype :
-    (Env.t -> Path.t -> (Longident.t * type_expr) list ->
-      Path.t -> (Longident.t * type_expr) list -> bool) ref
+    (Env.t -> package -> package ->
+     (unit,Errortrace.first_class_module) Result.t) ref
 
 (* Raises [Incompatible] *)
 val mcomp : Env.t -> type_expr -> type_expr -> unit
@@ -637,10 +681,10 @@ val mcomp : Env.t -> type_expr -> type_expr -> unit
 type unwrapped_type_expr =
   { ty : type_expr
   ; modality : Mode.Modality.Const.t
-  ; or_null : (type_declaration * unwrapped_type_expr) option;
-    (* We store the declaration rather than a bool to avoid re-writing the
-       with-bounds of [or_null], and to be more robust for the future where we
-       have user-defined [or_null]-like types
+  ; or_null : unwrapped_or_null option;
+    (* We store the declaration and arguments rather than a bool to avoid
+       re-writing the with-bounds of [or_null], and to be more robust for the
+       future where we have user-defined [or_null]-like types
 
        Note [unwrapped_type_expr backtracking for or_null]:
 
@@ -661,6 +705,8 @@ type unwrapped_type_expr =
        [estimate_type_jkind] to fix another bug.
     *)
   }
+
+and unwrapped_or_null
 
 val get_unboxed_type_representation :
   Env.t ->
@@ -729,9 +775,9 @@ val type_jkind_and_sort :
    but correct: they are used to implement the module inclusion check, where
    we can be sure that the l-jkind has no undetermined variables. *)
 val check_decl_jkind :
-  Env.t -> type_declaration -> jkind_l -> (unit, Jkind.Violation.t) result
+  Env.t -> type_declaration -> jkind_l -> (unit, Ikind.subjkind_error) result
 val constrain_decl_jkind :
-  Env.t -> type_declaration -> jkind_l -> (unit, Jkind.Violation.t) result
+  Env.t -> type_declaration -> jkind_l -> (unit, Ikind.subjkind_error) result
 
 (* Compare two types for equality, with no renaming. This is useful for
    the [type_equal] function that must be passed to certain jkind functions. *)
@@ -753,8 +799,8 @@ val check_type_externality :
 val is_always_gc_ignorable : Env.t -> type_expr -> bool
 
 (* Check whether a type's nullability is less than some target.
-   Uses get_nullability which is potentially cheaper than calling type_jkind
-   if all with-bounds are irrelevant. *)
+   Potentially cheaper than just calling [type_jkind], because this can stop
+   expansion once it succeeds. *)
 val check_type_nullability :
   Env.t -> type_expr -> Jkind_axis.Nullability.t -> bool
 

@@ -30,7 +30,7 @@ let%expect_test "copy file chmod" =
   Io.write_file src "foobarbaz";
   Io.copy_file ~chmod:(fun _ -> 428) ~src ~dst ();
   print_endline (Io.read_file dst);
-  Printf.printf "permissions: %d\n" (Path.stat_exn dst).st_perm;
+  Printf.printf "permissions: %d\n" (Unix.stat (Path.to_string dst)).st_perm;
   [%expect
     {|
     foobarbaz
@@ -78,16 +78,4 @@ let%expect_test "copy file - dst is a directory" =
     in
     print_endline s;
     [%expect {| $DIR: Is a directory |}]
-;;
-
-let%expect_test "making a directory for an existing file" =
-  let dir = temp_dir () in
-  let fn = Path.relative dir "foo" in
-  Io.write_file fn "";
-  (* This does not error, but it will if it ends with a "/" on MacOS *)
-  ignore (Fpath.mkdir (Path.to_string fn));
-  [%expect {| |}];
-  Path.mkdir_p fn;
-  (* This in turn does not error *)
-  [%expect {| |}]
 ;;

@@ -57,7 +57,7 @@ let create
   ~instrumentation
   ~time_source
   ~bind_to_element_with_id
-  (computation : local_ Bonsai.graph -> r Bonsai.t)
+  (computation : Bonsai.graph @ local -> r Bonsai.t)
   =
   let { Debug_logging.Flags.should_debug; should_profile }, action_logging =
     Debug_logging.init_app
@@ -130,12 +130,22 @@ let start
             run_writes ()
           in
           let elt = Vdom.Node.to_dom vdom in
-          let elem = Dom_html.getElementById_exn bind_to_element_with_id in
+          let window = Browser_expert.Global.window_exn () in
+          let elem =
+            window##.document##getElementById
+              ~elementId:(Js.string bind_to_element_with_id)
+            |> Js.Opt.to_option
+            |> Option.value_exn
+          in
           let parent = Option.value_exn (Js.Opt.to_option elem##.parentNode) in
-          Dom.replaceChild parent elt elem;
+          let (_ : Browser_types.node Js.t) =
+            parent##replaceChild
+              ~node:(elt :> Browser_types.node Js.t)
+              ~child:(elem :> Browser_types.node Js.t)
+          in
           elt)
       in
-      vdom, elt)
+      vdom, Browser_extra.Coercion.to_dom_html_element elt)
   in
   let prev_vdom = ref vdom in
   let prev_elt = ref elt in
@@ -220,7 +230,9 @@ let recompute
         =
         run_writes ()
       in
-      let elt = Vdom.Node.Patch.apply patch !prev_elt in
+      let elt =
+        Vdom.Node.Patch.apply patch (Browser_extra.Coercion.of_dom_html_element !prev_elt)
+      in
       (* [!prev_elt] should almost always refer to the current app root element, and be
          connected. The exceptions are if something external has mutated DOM, which we
          can't control, and if a patch changes the tag of the root element, forcing it to
@@ -229,11 +241,11 @@ let recompute
          To protect against the latter case, we update the [prev_elt] ref immediately
          after patching, before any [on_mount] handlers or lifecycles run. *)
       prev_vdom := vdom;
-      prev_elt := elt));
+      prev_elt := Browser_extra.Coercion.to_dom_html_element elt));
   timer On_display_handlers ~f:(fun () ->
     on_display_for_marking_started ();
     Bonsai_driver.trigger_lifecycles bonsai_driver);
-  For_introspection.Profiling.log_all_computation_watcher_nodes_in_javascript_console ();
+  For_introspection.Profiling.Computation_watcher.log_all_nodes_in_javascript_console ();
   if should_debug () then Console.console##debug (Js.string "-------");
   (* Restoring focus from the [<body />] to the app root should mostly be handled by the
      [blur] listener above, but we additionally run this check every frame because:
@@ -262,7 +274,9 @@ let destroy (T { on_stop; _ }) = on_stop ()
 let destroy_dom (T { prev_vdom; prev_elt; _ }) =
   let empty = Vdom.Node.none in
   let patch = Vdom.Node.Patch.create ~previous:!prev_vdom ~current:empty in
-  let (_ : Dom_html.element Js.t) = Vdom.Node.Patch.apply patch !prev_elt in
+  let (_ : Browser_types.html_element Js.t) =
+    Vdom.Node.Patch.apply patch (Browser_extra.Coercion.of_jsoo_html_element !prev_elt)
+  in
   ()
 ;;
 

@@ -1,9 +1,8 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 let known_zero_arity_core_primitives =
-  Set.of_list
-    (module String)
+  String.Set.of_list
     [ "bool"
     ; "bytes"
     ; "char"
@@ -21,7 +20,8 @@ let primitive ~core_type =
   match core_type.ptyp_desc with
   | Ptyp_constr (longident_loc, []) ->
     (match longident_loc.txt with
-     | Lident lident when Set.mem known_zero_arity_core_primitives lident -> Some lident
+     | Lident lident when String.Set.mem known_zero_arity_core_primitives lident ->
+       Some lident
      | Lident _ | Ldot (_, _) | Lapply (_, _) -> None)
   | _ -> None
 ;;

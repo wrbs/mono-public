@@ -15,7 +15,6 @@ depends: [
   "core"
   "expect_test_helpers_base"
   "ppx_jane"
-  "sexp_pretty"
   "dune"                     {>= "3.17.0"}
   "re"                       {>= "1.8.0"}
 ]

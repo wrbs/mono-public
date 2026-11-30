@@ -6,10 +6,10 @@ open! Bonsai_web
 
     This component provides positioning controls ([position] and [alignment]), focus
     management on open ([focus_on_show]), autoclose behavior on outside click/right-click
-    ([close_on_click_outside]) and on Escape (always enabled), and sizing options ([width]
-    via [Content]/[Fixed]/[Max]). Two APIs are available: [component] wraps content in a
-    Skyline card surface, while [component'] leaves content unwrapped so it can appear to
-    "float".
+    ([close_on_click_outside]) and on Escape (always enabled), and sizing relative to the
+    anchor ([match_anchor_side_length]). Two APIs are available: [component] wraps content
+    in a Skyline card surface, while [component'] leaves content unwrapped so it can
+    appear to "float".
 
     Common use cases include contextual menus, dropdowns, pickers, small inline forms, and
     detail popovers that should not disturb surrounding layout.
@@ -26,7 +26,7 @@ open! Bonsai_web
         (fun ~hide:_ (Bonsai.local_ _graph) ->
             Bonsai.return
               %{%html|
-                <div style="text-align: center">
+                <div css="text-align: center">
                   <h1>Hello world!</h1>
                   <p>Some interactive content here.</p>
                 </div>
@@ -36,11 +36,12 @@ open! Bonsai_web
 
 module Position : sig
   (** Determines the position of the popover relative to the anchor element. [Auto]
-      chooses the placement with the most avialable space, while the other options prefer
-      to place the popover at the given position (falling back to a different position if
-      the popover would otherwise overflow the page). *)
+      chooses the placement with the most available space, and [Auto_vertical] does the
+      same while only considering [Top] and [Bottom]. The other options prefer the given
+      position and fall back to the opposite side when necessary. *)
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -66,6 +67,22 @@ module Match_anchor_side : sig
   [@@deriving sexp_of]
 end
 
+module Close_on_click_outside : sig
+  open Js_of_ocaml
+
+  (** Controls whether an outside click closes the popover. *)
+  type t = Bonsai_web_toplayer.Close_on_click_outside.t =
+    | Yes
+    | Yes_unless_target_is_popover
+    (** Close unless the click target is inside a different popover. *)
+    | No
+    | Custom of (target:Dom_html.element Js.t Js.opt -> [ `Close | `Don't_close ])
+    (** Decide based on the outside click's target, which may be absent. *)
+
+  (** Returns whether [target] is inside a popover. *)
+  val is_target_inside_a_popover : target:Dom_html.element Js.t Js.opt -> bool
+end
+
 module Controller : sig
   (** Owns everything about a popover that requires [graph]: the open/close state and the
       outside-click/right-click/Escape autoclose behavior. Autoclose needs graph-time
@@ -81,12 +98,12 @@ module Controller : sig
       one for each call to {!attr}. *)
   type t
 
-  (** - [?close_on_click_outside] - close the popover when the user clicks (or
-        right-clicks) outside it (default [true]). Escape always closes.
+  (** - [?close_on_click_outside] - control whether clicks and right-clicks outside the
+        popover close it (default [Close_on_click_outside.Yes]). Escape always closes.
       - [?state] - supply external [(is_open, set_is_open)] state to control visibility
         from the outside. If omitted, internal state is created (initially closed). *)
   val component
-    :  ?close_on_click_outside:bool Bonsai.t
+    :  ?close_on_click_outside:Close_on_click_outside.t Bonsai.t
     -> ?state:bool Bonsai.t * (bool -> unit Effect.t) Bonsai.t
     -> Bonsai.graph @ local
     -> t Bonsai.t
@@ -169,8 +186,11 @@ type t = private
     - [?match_anchor_side_length] How to size the popover relative to the anchor. Default:
       [None].
 
-    - [?close_on_click_outside] Close the popover when the user clicks (or right-clicks)
-      outside the popover. Default: [true]. The Escape key always closes the popover.
+    - [?close_on_click_outside] Controls both clicks and right-clicks outside the popover.
+      [Yes] closes it, [Yes_unless_target_is_popover] keeps it open when the target is
+      inside a different popover, [No] disables outside-click closing, and [Custom]
+      decides from the target (which may be absent). Default:
+      [Close_on_click_outside.Yes]. The Escape key always closes the popover.
 
     Returns: a [t Bonsai.t] containing [anchor], [is_open], and [set_is_open].
 
@@ -188,7 +208,7 @@ val component
   -> ?alignment:Alignment.t Bonsai.t
   -> ?match_anchor_side_length:Match_anchor_side.t Bonsai.t
   -> ?focus_on_show:bool Bonsai.t
-  -> ?close_on_click_outside:bool Bonsai.t
+  -> ?close_on_click_outside:Close_on_click_outside.t Bonsai.t
   -> ?state:bool Bonsai.t * (bool -> unit Effect.t) Bonsai.t
   -> (hide:unit Effect.t Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> Bonsai.graph @ local
@@ -196,14 +216,14 @@ val component
 
 (** Like [component], but does not wrap [contents] in a card. This lets you render content
     with no surface (so it appears to "float"). For the meaning, defaults, and interaction
-    of all parameters (position, alignment, focus_on_show, close_on_click_outside, width,
-    state, contents), see the documentation on [component]. *)
+    of all parameters (position, alignment, focus_on_show, close_on_click_outside,
+    match_anchor_side_length, state, contents), see the documentation on [component]. *)
 val component'
   :  ?position:Position.t Bonsai.t
   -> ?alignment:Alignment.t Bonsai.t
   -> ?match_anchor_side_length:Match_anchor_side.t Bonsai.t
   -> ?focus_on_show:bool Bonsai.t
-  -> ?close_on_click_outside:bool Bonsai.t
+  -> ?close_on_click_outside:Close_on_click_outside.t Bonsai.t
   -> ?state:bool Bonsai.t * (bool -> unit Effect.t) Bonsai.t
   -> (hide:unit Effect.t Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> Bonsai.graph @ local

@@ -1,6 +1,36 @@
 open! Core
 open! Private_skyline_prelude
 
+(** The combobox-style popover contents: the suggestions list in a listbox container. *)
+let popover_contents
+  ?(popover_size = `Sm)
+  ?render_popover_contents
+  ?render_suggestion
+  controller
+  =
+  {%html|
+    <Typeahead_suggestions.listbox_container>
+      <Typeahead_suggestions.suggestions_list
+        ~controller
+        ?render_popover_contents
+        ?render_suggestion
+        ~size:%{popover_size}
+      />
+    </>
+  |}
+;;
+
+let anchor_attr ?popover_size ?render_popover_contents ?render_suggestion controller =
+  Typeahead_controller.Private.for_combobox_anchor
+    controller
+    ~contents:
+      (popover_contents
+         ?popover_size
+         ?render_popover_contents
+         ?render_suggestion
+         controller)
+;;
+
 type ('a, 'selection) render_selection =
   | Render_multi :
       { on_backspace : unit Effect.t
@@ -32,26 +62,30 @@ let content
   ?test_selector
   ?(attrs = [])
   ?(input_attrs = [])
+  ?popover_size
+  ?render_popover_contents
   ?(render_selection : (a, selection) render_selection option)
+  ?render_suggestion
   ?(tab_selects_current_item = false)
   ~placeholder
   ~(controller : (a, selection) Typeahead_controller.t)
   ()
   =
+  let anchor_attr =
+    anchor_attr ?popover_size ?render_popover_contents ?render_suggestion controller
+  in
   let (T selection_mode) = Typeahead_controller.Private.selection_mode controller in
   let state = Typeahead_controller.Private.combobox_input_state controller in
   match selection_mode with
   | Single_ux _ | Effect_only ->
     {%html|
-      <Skyline_text_input_v2.Composite.content
-        %{Typeahead_controller.Private.for_combobox_anchor controller}
-        *{attrs}
-      >
+      <Skyline_text_input_v2.Composite.content %{anchor_attr} *{attrs}>
         <Skyline_text_input_v2.Composite.input
           ?test_selector
           *{input_attrs}
           %{Typeahead_controller.Private.for_combobox_input
-              ~on_backspace_when_empty:(Typeahead_controller.Private.deselect_last controller)
+              ~on_backspace_when_empty:
+                (Typeahead_controller.Private.deselect_last controller)
               ~tab_selects_current_item
               controller}
           ~placeholder
@@ -59,7 +93,8 @@ let content
         />
         <Skyline_text_input_v2.Composite.icon
           ~icon:%{Lucide.chevron_down}
-          ~color:%{fun ~disabled:_ -> Colors.Text.input_placeholder}
+          ~color:%{fun ~disabled ->
+            if disabled then Colors.Text.disabled else Colors.Text.input_placeholder}
         />
       </>
     |}
@@ -94,11 +129,22 @@ let content
            let chip_nodes =
              match custom_render with
              | Some render ->
-               [ {%html|<div %{Skyline_field_v2.Content.Expert.exclude_from_label_forwarding}>%{render selected}</div>|}
+               [ {%html|
+                  <div
+                    %{Skyline_field_v2.Content.Expert.exclude_from_label_forwarding}
+                  >
+                    %{render selected}
+                  </div>
+                 |}
                ]
              | None ->
                List.mapi selected ~f:(fun chip_index item ->
                  let label = to_string item in
+                 (* Selected values need more contrast on the focused input surface; leave
+                    disabled chips unchanged. *)
+                 let label_color =
+                   if disabled then Attr.empty else Classes.text_default
+                 in
                  let dismiss_button =
                    if disabled
                    then Node.none
@@ -140,51 +186,51 @@ let content
                      (* We can't implement this with <button> because that would interfere
                         with label forwarding for :hover. *)
                      {%html|
-                       <div
-                         %{Attr.tabindex 0}
-                         role="button"
-                         %{Attr.create chip_owner_data_attr path_id}
-                         %{Attr.create chip_index_data_attr (Int.to_string chip_index)}
-                         style="
-                           display: inline-flex;
-                           align-items: center;
-                           justify-content: center;
-                           cursor: pointer;
-                           padding: 0;
-                           margin: 0;
-                           margin-left: 2px;
-                           color: inherit;
-                           opacity: 0.6;
+                      <div
+                        %{Attr.tabindex 0}
+                        role="button"
+                        %{Classes.text_default}
+                        %{Attr.create chip_owner_data_attr path_id}
+                        %{Attr.create chip_index_data_attr (Int.to_string chip_index)}
+                        css="
+                          display: inline-flex;
+                          align-items: center;
+                          justify-content: center;
+                          cursor: pointer;
+                          padding: 0;
+                          margin: 0;
+                          margin-left: 2px;
+                          opacity: 0.6;
 
-                           &:hover {
-                             opacity: 1;
-                           }
-                         "
-                         %{Attr.on_click (fun _ -> on_click_dismiss)}
-                         %{Attr.on_keydown on_keydown}
-                         %{Attr.on_mousedown (fun evt ->
-                           (* Prevent focus moving from the input to the dismiss target *)
-                           evt##preventDefault;
-                           Effect.Ignore)}
-                       >
-                         <Bonsai_web_icon.view ~size:%{`Px 12} ~icon:%{Lucide.x} />
-                       </div>
+                          &:hover {
+                            opacity: 1;
+                          }
+                        "
+                        %{Attr.on_click_js_of_ocaml (fun _ -> on_click_dismiss)}
+                        %{Attr.on_keydown_js_of_ocaml on_keydown}
+                        %{Attr.on_mousedown_js_of_ocaml (fun evt ->
+                            (* Prevent focus moving from the input to the dismiss target *)
+                            evt##preventDefault;
+                            Effect.Ignore)}
+                      >
+                        <Bonsai_web_icon.view ~size:%{`Px 12} ~icon:%{Lucide.x} />
+                      </div>
                      |})
                  in
                  {%html|
-                   <div
-                     %{Skyline_field_v2.Content.Expert.exclude_from_label_forwarding}
-                     style="line-height: 0"
-                     ~key:%{label}
-                   >
-                     <Skyline_chip_v2.view
-                       ~size:%{chip_size}
-                       ~variant:%{Skyline_chip_v2.Variant.Soft}
-                     >
-                       <span>#{label}</span>
-                       %{dismiss_button}
-                     </>
-                   </div>
+                  <div
+                    %{Skyline_field_v2.Content.Expert.exclude_from_label_forwarding}
+                    css="line-height: 0"
+                    ~key:%{label}
+                  >
+                    <Skyline_chip_v2.view
+                      ~size:%{chip_size}
+                      ~variant:%{Skyline_chip_v2.Variant.Soft}
+                    >
+                      <span %{label_color}>#{label}</span>
+                      %{dismiss_button}
+                    </>
+                  </div>
                  |})
            in
            let value, set_value = state in
@@ -205,48 +251,55 @@ let content
               never want them on separate lines. *)
            let input_with_icon =
              {%html|
-               <div
-                 ~key:%{"input-with-icon"}
-                 style="
-                   display: inline-flex;
-                   align-items: center;
-                   gap: %{Classes.spacing 1.#Css_gen.Length};
-                   flex: 1;
-                   min-width: 100px;
-                 "
-               >
-                 <input
-                   %{Test_selector.attr_of_opt test_selector}
-                   *{input_attrs}
-                   %{Typeahead_controller.Private.for_combobox_input
-                       ~on_backspace_when_empty
-                       ?on_arrow_left_at_start
-                       ~tab_selects_current_item
-                       controller}
-                   %{text_size}
-                   %{maybe_disabled_attr}
-                   style="
-                     border: none;
-                     color: inherit;
-                     flex: 1;
-                     min-width: 0;
-                     outline: none;
+              <div
+                ~key:%{"input-with-icon"}
+                css="
+                  display: inline-flex;
+                  align-items: center;
+                  gap: #{Classes.spacing 1.#Css_gen.Length};
+                  flex: 1;
+                  min-width: 100px;
+                "
+              >
+                <input
+                  %{Test_selector.attr_of_opt test_selector}
+                  *{input_attrs}
+                  %{Typeahead_controller.Private.for_combobox_input
+                      ~on_backspace_when_empty
+                      ?on_arrow_left_at_start
+                      ~tab_selects_current_item
+                      controller}
+                  %{text_size}
+                  %{maybe_disabled_attr}
+                  css="
+                    border: none;
+                    color: inherit;
+                    flex: 1;
+                    min-width: 0;
+                    outline: none;
 
-                     &::placeholder {
-                       color: %{Colors.Text.input_placeholder#Css_gen.Color};
-                     }
-                   "
-                   placeholder=%{placeholder}
-                   type="text"
-                   %{Attr.value value}
-                   on_input=%{fun _ new_value -> set_value new_value}
-                 />
-                 <Bonsai_web_icon.view
-                   ~size:%{icon_size}
-                   ~color:%{Colors.Text.input_placeholder}
-                   ~icon:%{Lucide.chevron_down}
-                 />
-               </div>
+                    &::placeholder {
+                      color: %{Colors.Css_values.Text.input_placeholder};
+                      opacity: 1;
+                    }
+                    &:disabled::placeholder {
+                      color: %{Colors.Css_values.Text.disabled};
+                    }
+                  "
+                  placeholder=%{placeholder}
+                  type="text"
+                  %{Attr.value value}
+                  on_input_js_of_ocaml=%{fun _ new_value -> set_value new_value}
+                />
+                <Bonsai_web_icon.view
+                  ~size:%{icon_size}
+                  ~color:%{
+                    if disabled
+                    then Colors.Text.disabled
+                    else Colors.Text.input_placeholder}
+                  ~icon:%{Lucide.chevron_down}
+                />
+              </div>
              |}
            in
            let padding =
@@ -256,29 +309,28 @@ let content
              | `Lg -> {%css|padding-block: 4px;|}
            in
            {%html|
-             <div
-               %{padding}
-               style="
-                 display: flex;
-                 flex-wrap: wrap;
-                 align-items: center;
-                 gap: 2px;
-                 flex: 1;
-                 max-width: 100%;
-               "
-             >
-               *{chip_nodes} %{input_with_icon}
-             </div>
+            <div
+              %{padding}
+              css="
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 2px;
+                flex: 1;
+                max-width: 100%;
+              "
+            >
+              *{chip_nodes} %{input_with_icon}
+            </div>
            |})
     in
-    let attrs =
-      [ Typeahead_controller.Private.for_combobox_anchor controller
-      ; {%css|min-width: 200px;|}
-      ]
-      @ attrs
-    in
+    let attrs = [ anchor_attr; {%css|min-width: 200px;|} ] @ attrs in
     Skyline_text_input_v2.Composite.content ~attrs [ multi_content ]
 ;;
+
+module Private = struct
+  let popover_contents = popover_contents
+end
 
 module For_testing = struct
   let chip_owner_data_attr = chip_owner_data_attr

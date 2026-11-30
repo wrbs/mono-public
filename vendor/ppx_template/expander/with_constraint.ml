@@ -5,7 +5,7 @@ open Import.Result.Let_syntax
 module Path = struct
   type t =
     | No_prefix
-    | Prefix of Longident.t
+    | Prefix of Astlib.Longident.t
 
   let dot t str =
     match t with

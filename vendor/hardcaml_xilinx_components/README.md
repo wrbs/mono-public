@@ -1,5 +1,4 @@
-"Unisim and XPM Component Interfaces"
-=====================================
+# Unisim and XPM Component Interfaces
 
 `hardcaml_xilinx_components` contains an incomplete VHDL parser that
 is able to parse the component definitions for the Xilinx Unisim and

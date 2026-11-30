@@ -3,4 +3,4 @@
  (libraries base core expect_test_helpers_core hardcaml ppx_hardcaml0_test
    stdio)
  (preprocess
-  (pps ppx_jane ppx_hardcaml)))
+  (pps ppx_jane -compare-require-explicit-locality ppx_hardcaml)))

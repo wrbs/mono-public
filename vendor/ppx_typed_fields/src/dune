@@ -4,7 +4,7 @@
  (kind ppx_rewriter)
  (ppx_runtime_libraries base ppx_typed_fields.typed_fields_lib
    ppx_typed_fields.typed_variants_lib sexplib)
- (libraries base compiler-libs.common ppxlib ppxlib_jane)
+ (libraries compiler-libs.common ppx_helpers ppxlib ppxlib_jane)
  (preprocess
   (pps ppxlib.metaquot ppx_base -compare-require-explicit-locality
     -require-template-extension ppx_pipebang ppx_string)))

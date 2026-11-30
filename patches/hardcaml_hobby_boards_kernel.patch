@@ -1,8 +1,52 @@
+diff --git a/src/board_info.ml b/src/board_info.ml
+index ab73e3d..58dc1ed 100644
+--- a/src/board_info.ml
++++ b/src/board_info.ml
+@@ -142,8 +142,8 @@ let nexys_a7_100t_dot_sexp =
+   \   ((name SD9)                (loc A1)  (iostandard LVCMOS33))\n\
+   \   ((name SD10)               (loc E2)  (iostandard LVCMOS33))\n\
+   \   ; ps2\n\
+-  \   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33))\n\
+-  \   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33))\n\
++  \   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33) (pullup))\n\
++  \   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33) (pullup))\n\
+   \   ; usb uart\n\
+   \   ((name usb_uart_rxd)       (loc C4)  (iostandard LVCMOS33))\n\
+   \   ((name usb_uart_txd)       (loc D4)  (iostandard LVCMOS33))\n\
+diff --git a/src/ethernet.ml b/src/ethernet.ml
+index 1b884cc..f3ae2a2 100644
+--- a/src/ethernet.ml
++++ b/src/ethernet.ml
+@@ -255,8 +255,7 @@ module Tx = struct
+         Fifo.create
+           ~scope
+           ~capacity:(max_packets * average_packet_words)
+-          ~clock:clocking.clock
+-          ~clear:clocking.clear
++          ~clocking:{ Clocking.clock = clocking.clock; clear = clocking.clear }
+           ~wr:(data_stream.tvalid &: ready.value)
+           ~d:
+             (data_stream_errorr
+diff --git a/src/nexys-a7-100t.sexp b/src/nexys-a7-100t.sexp
+index 3a733d2..c423f08 100644
+--- a/src/nexys-a7-100t.sexp
++++ b/src/nexys-a7-100t.sexp
+@@ -141,8 +141,8 @@
+    ((name SD9)                (loc A1)  (iostandard LVCMOS33))
+    ((name SD10)               (loc E2)  (iostandard LVCMOS33))
+    ; ps2
+-   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33))
+-   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33))
++   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33) (pullup))
++   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33) (pullup))
+    ; usb uart
+    ((name usb_uart_rxd)       (loc C4)  (iostandard LVCMOS33))
+    ((name usb_uart_txd)       (loc D4)  (iostandard LVCMOS33))
 diff --git a/src/nexys_a7_100t.ml b/src/nexys_a7_100t.ml
-index 6dc45e1..a674865 100644
+index e4d0536..e6545b6 100644
 --- a/src/nexys_a7_100t.ml
 +++ b/src/nexys_a7_100t.ml
-@@ -298,3 +298,11 @@ let generate_top ?dir board =
+@@ -390,3 +390,11 @@ let generate_top ?dir board =
      ~custom_constraints
      board
  ;;
@@ -15,20 +59,55 @@ index 6dc45e1..a674865 100644
 +    board
 +;;
 diff --git a/src/nexys_a7_100t_intf.ml b/src/nexys_a7_100t_intf.ml
-index b628d80..4be6d9d 100644
+index b25bb2e..4e45132 100644
 --- a/src/nexys_a7_100t_intf.ml
 +++ b/src/nexys_a7_100t_intf.ml
-@@ -190,4 +190,5 @@ module type Nexys_a7_100t = sig
+@@ -262,4 +262,5 @@ module type Nexys_a7_100t = sig
    end
  
    val generate_top : ?dir:string -> Board.t -> unit
 +  val generate_files : Board.t -> name:string -> verilog:string * xdc:string
  end
+diff --git a/src/pin.ml b/src/pin.ml
+index 01c7e93..7d94171 100644
+--- a/src/pin.ml
++++ b/src/pin.ml
+@@ -4,5 +4,6 @@ type t =
+   { name : string
+   ; loc : string
+   ; iostandard : Iostandard.t
++  ; pullup : bool [@sexp.bool] (** enable the pad's weak pull-up (e.g. open-drain buses) *)
+   }
+ [@@deriving sexp]
+diff --git a/src/pin.mli b/src/pin.mli
+index 01c7e93..7d94171 100644
+--- a/src/pin.mli
++++ b/src/pin.mli
+@@ -4,5 +4,6 @@ type t =
+   { name : string
+   ; loc : string
+   ; iostandard : Iostandard.t
++  ; pullup : bool [@sexp.bool] (** enable the pad's weak pull-up (e.g. open-drain buses) *)
+   }
+ [@@deriving sexp]
 diff --git a/src/xilinx_top.ml b/src/xilinx_top.ml
-index 510b49c..e00a65f 100644
+index 510b49c..cdab36c 100644
 --- a/src/xilinx_top.ml
 +++ b/src/xilinx_top.ml
-@@ -100,7 +100,7 @@ let generate_xdc_pins (pins : Pin.t list) board =
+@@ -82,9 +82,11 @@ let generate_xdc_pins (pins : Pin.t list) board =
+     | Some pin -> pin
+   in
+   let pin_to_xdc (pin : Pin.t) =
++    let pullup = if pin.pullup then " PULLUP TRUE" else "" in
+     [%rope
+       "set_property -dict { PACKAGE_PIN %{pin.loc#String} IOSTANDARD \
+-       %{pin.iostandard#Iostandard} } [ get_ports { %{pin.name#String} } ];\n"]
++       %{pin.iostandard#Iostandard}%{pullup#String} } [ get_ports { %{pin.name#String} \
++       } ];\n"]
+   in
+   let port_to_xdc p =
+     let width = Signal.width p in
+@@ -100,7 +102,7 @@ let generate_xdc_pins (pins : Pin.t list) board =
    Rope.concat [ Rope.concat i; Rope.concat o; Rope.concat t ]
  ;;
  
@@ -37,7 +116,7 @@ index 510b49c..e00a65f 100644
    let subsystems = Board.subsystems board in
    Hashtbl.iteri subsystems ~f:(fun ~key:subsystem ~data ->
      if not data.complete then raise_s [%message "Not completed" (subsystem : string)]);
-@@ -112,6 +112,17 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
+@@ -112,6 +114,17 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
      | None -> xdc_pin_constraints
      | Some custom -> Rope.concat [ xdc_pin_constraints; custom ]
    in
@@ -55,7 +134,7 @@ index 510b49c..e00a65f 100644
    let tcl = Vivado_scripts.build_tcl ~name ~part in
    let flash_tcl = Vivado_scripts.flash_tcl ~name in
    let run_vivado_remotely_script = Vivado_scripts.run_vivado_remotely_sh ~name in
-@@ -125,12 +136,7 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
+@@ -125,12 +138,7 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
      Stdio.Out_channel.write_all file_path ~data:(data |> Rope.to_string);
      if set_executable then Core_unix.chmod ~perm:0o755 file_path
    in
@@ -69,7 +148,7 @@ index 510b49c..e00a65f 100644
    write_rope_to_file ~filename:(name ^ ".xdc") xdc_constraints;
    write_rope_to_file ~filename:(name ^ ".tcl") tcl;
    write_rope_to_file ~filename:"flash.tcl" flash_tcl;
-@@ -140,6 +146,11 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
+@@ -140,6 +148,11 @@ let generate ?custom_constraints ?dir ~name ~part ~pins board =
      run_vivado_remotely_script
  ;;
  
@@ -99,3 +178,17 @@ index e263657..2826464 100644
  module For_testing : sig
    val rtl_of_hardcaml_circuit : Board.t -> String.t
  end
+diff --git a/src/xml_pins.ml b/src/xml_pins.ml
+index 04489a8..f705e97 100644
+--- a/src/xml_pins.ml
++++ b/src/xml_pins.ml
+@@ -21,6 +21,9 @@ let pin_of_attributes attributes =
+   { Pin.name = find "name"
+   ; loc = find "loc"
+   ; iostandard = find "iostandard" |> Iostandard.of_string
++  ; pullup =
++      List.exists attributes ~f:(fun { ns = _; key; value } ->
++        String.equal key "pullup" && String.equal value "true")
+   }
+ ;;
+ 

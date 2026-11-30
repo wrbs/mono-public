@@ -10,18 +10,18 @@ open! Core
     This is exposed via dynamic scope, similar to {!Cursor.set_cursor_position}. *)
 
 val set_mouse_reporting
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (Mouse_reporting_config.t -> unit Ui_effect.t) Bonsai.t
 
 val register
   :  _ Term.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 module For_mock_tests : sig
   val register
-    :  (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    :  (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end

@@ -2,7 +2,7 @@ open! Base
 open! Import
 
 type 'a t =
-  { queue : 'a aliased_many Portable_mpmc_queue.t
+  { queue : 'a Portable_mpmc_queue.t
   ; awaitable : int Awaitable.t
   }
 
@@ -13,7 +13,7 @@ let create ?padded () =
 ;;
 
 let push t a =
-  Portable_mpmc_queue.push t.queue { aliased_many = a };
+  Portable_mpmc_queue.push t.queue a;
   Awaitable.incr t.awaitable;
   Awaitable.signal t.awaitable
 ;;
@@ -43,7 +43,7 @@ let pop await (t @ local) =
           | Terminated -> raise Await.Terminated
           | Signaled -> loop Signaled))
   in
-  (loop Never_awaited).aliased_many
+  loop Never_awaited [@nontail]
 ;;
 
 let pop_or_cancel await c t : _ Or_canceled.t =
@@ -70,23 +70,11 @@ let pop_or_cancel await c t : _ Or_canceled.t =
           | Canceled -> Canceled
           | Signaled -> loop Signaled))
   in
-  match loop Never_awaited with
-  | Completed { aliased_many } -> Completed aliased_many
-  | Canceled -> Canceled
+  loop Never_awaited [@nontail]
 ;;
 
-let pop_nonblocking t =
-  match Portable_mpmc_queue.pop t.queue with
-  | This { aliased_many } -> This aliased_many
-  | Null -> Null
-;;
-
-let peek t =
-  match Portable_mpmc_queue.peek t.queue with
-  | This { aliased_many } -> This aliased_many
-  | Null -> Null
-;;
-
+let pop_nonblocking t = Portable_mpmc_queue.pop t.queue
+let peek t = Portable_mpmc_queue.peek t.queue
 let[@inline] length t = Portable_mpmc_queue.length t.queue
 
 module For_testing = struct

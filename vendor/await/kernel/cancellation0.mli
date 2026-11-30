@@ -5,7 +5,9 @@
     This module provides the fundamental cancellation token functionality that both
     {!Cancellation} and {!Terminator} build upon. Should not be used directly. *)
 
-type t : value mod contended non_float portable unyielding
+open! Base
+
+type t : value mod aliased contended non_float portable unyielding
 
 val is_canceled : t @ local -> bool
 val same : t @ local -> t @ local -> bool

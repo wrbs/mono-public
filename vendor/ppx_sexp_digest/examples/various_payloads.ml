@@ -1,4 +1,4 @@
-open! Base
+open Base
 
 (* Ptyp_tuples *)
 let%expect_test "(float * int)" =

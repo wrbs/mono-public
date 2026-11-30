@@ -15,9 +15,10 @@ val with_jobs
   : ('a : value mod portable) 'b.
   t @ local
   -> 'a Thunk.t @ local once
-  -> ('b * 'l) Hlist.Gen(Thunk).t @ contended once portable
+  -> ('b -> 'l) Hlist.Make(Thunk).t @ contended once portable
   -> Parallel_kernel1.t @ local
-  -> 'a Result.t * ('b * 'l) Hlist.Gen(Result.Capsule).t @ forkable local portable unique
+  -> 'a Result.t * ('b -> 'l) Hlist.Make(Result.Capsule).t
+     @ forkable local portable unique
 
 module For_testing : sig
   val create : unit -> t @ local
@@ -25,7 +26,7 @@ module For_testing : sig
 
   val with_jobs
     :  t @ local
-    -> ('l * 'll) Hlist.Gen(Thunk).t @ once portable
+    -> ('l -> 'll) Hlist.Make(Thunk).t @ once portable
     -> f:(t @ local -> unit) @ local
     -> unit
 

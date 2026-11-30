@@ -1,14 +1,19 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type 'extra core_kind =
   | Any
   | Var of Var.t
-  | Tuple of 'extra core list
+  | Tuple of 'extra tuple_element list
   | Constr of 'extra constr
   | Polymorphic_variant of 'extra polymorphic_variant
 
 and 'extra core = 'extra core_kind * 'extra
+
+and 'extra tuple_element =
+  { label : string option
+  ; type_ : 'extra core
+  }
 
 and 'extra constr =
   { params : 'extra core list
@@ -51,7 +56,9 @@ let rec core_to_ppx (core : unit core) ~builder =
   match core_kind with
   | Any -> ptyp_any
   | Var v -> Var.core_type v ~builder
-  | Tuple l -> ptyp_tuple (List.map l ~f:(core_to_ppx ~builder))
+  | Tuple l ->
+    Jane_ast.ptyp_tuple
+      (List.map l ~f:(fun { label; type_ } -> label, core_to_ppx type_ ~builder))
   | Constr { params; module_; type_name } ->
     let lident_helper =
       module_
@@ -117,7 +124,9 @@ let rec fold_core (type extra) core ~init ~f =
   match core with
   | Any -> init
   | Var (_ : Var.t) -> init
-  | Tuple l -> List.fold l ~init ~f:(fun acc core -> fold_core core ~init:acc ~f)
+  | Tuple l ->
+    List.fold l ~init ~f:(fun acc { label = (_ : string option); type_ = core } ->
+      fold_core core ~init:acc ~f)
   | Constr
       { params
       ; module_ = (_ : Module_name.t Longident_helper.t option)
@@ -199,7 +208,8 @@ and map_core_kind kind ~f =
   match kind with
   | Any -> Any
   | Var var -> Var var
-  | Tuple l -> Tuple (List.map l ~f:map_core)
+  | Tuple l ->
+    Tuple (List.map l ~f:(fun { label; type_ } -> { label; type_ = map_core type_ }))
   | Constr { params; module_; type_name } ->
     Constr { params = List.map params ~f:map_core; module_; type_name }
   | Polymorphic_variant l ->
@@ -260,10 +270,10 @@ let rec create_core core_type ~builder : How_to_diff.t core =
   let kind : How_to_diff.t core_kind =
     match Ppxlib_jane.Shim.Core_type_desc.of_parsetree core_type.ptyp_desc with
     | Ptyp_var (var, _) -> Var (Var.of_string var)
-    | Ptyp_tuple labeled_types ->
-      (match Ppxlib_jane.as_unlabeled_tuple labeled_types with
-       | Some types -> Tuple (List.map types ~f:(create_core ~builder))
-       | None -> not_supported builder "Labeled tuples")
+    | Ptyp_tuple types ->
+      Tuple
+        (List.map types ~f:(fun (label, type_) ->
+           { label; type_ = create_core type_ ~builder }))
     | Ptyp_constr (id, core_types) ->
       let open (val builder : Builder.S) in
       let longident_helper = Longident_helper.of_longident id.txt ~builder in
@@ -334,7 +344,7 @@ let create_record fields ~builder =
     let modalities, field = Ppxlib_jane.Shim.Label_declaration.extract_modalities field in
     let global =
       List.exists modalities ~f:(function
-        | { txt = Modality "global"; _ } -> true
+        | { txt = Ppxlib_jane.Shim.Modality.Modality "global"; _ } -> true
         | { txt = Modality _; _ } -> false)
     in
     let { pld_name; pld_mutable; pld_type; pld_loc = _; pld_attributes = _; _ } = field in

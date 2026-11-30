@@ -16,11 +16,14 @@ let action
   let exe =
     let ext =
       match mode with
-      | Native | Best -> ".exe"
+      | Native | Best -> Filename.Extension.exe
       | Jsoo mode -> Js_of_ocaml.Ext.exe ~mode
-      | Byte -> ".bc"
+      | Byte -> Filename.Extension.bc
     in
-    Path.build (Path.Build.relative inline_test_dir (runner_name ^ ext))
+    Path.build
+      (Path.Build.relative
+         inline_test_dir
+         (runner_name ^ Filename.Extension.to_string ext))
   in
   let open Action_builder.O in
   let+ action =
@@ -57,7 +60,9 @@ let action
     match mode with
     | Native | Best | Byte | Jsoo JS -> Action_builder.return ()
     | Jsoo Wasm ->
-      Path.Build.relative inline_test_dir (runner_name ^ Js_of_ocaml.Ext.wasm_dir)
+      Path.Build.relative
+        inline_test_dir
+        (runner_name ^ Filename.Extension.to_string Js_of_ocaml.Ext.wasm_dir)
       |> Path.build
       |> Action_builder.path
   in
@@ -186,6 +191,7 @@ include Sub_system.Register_end_point (struct
           ; scope
           ; source_modules
           ; compile_info = _
+          ; for_
           }
           ~expander
           ~(info : Info.t)
@@ -198,8 +204,8 @@ include Sub_system.Register_end_point (struct
       in
       let runner_name = Inline_tests_info.inline_test_runner in
       let main_module =
-        let name = Module_name.of_string "main" in
-        Module.generated ~kind:Impl ~src_dir:inline_test_dir [ name ]
+        let name = Module_name.of_checked_string "main" in
+        Module.generated ~kind:Impl ~for_ ~src_dir:inline_test_dir [ name ]
       in
       (* Generate the runner file *)
       let js_of_ocaml =
@@ -235,6 +241,7 @@ include Sub_system.Register_end_point (struct
                  Option.map backend.info.generate_runner ~f:(fun (loc, action) ->
                    Action_unexpanded.expand_no_targets
                      action
+                     Sandbox_config.no_special_requirements
                      ~loc
                      ~expander
                      ~chdir:dir
@@ -264,14 +271,30 @@ include Sub_system.Register_end_point (struct
             Resolve.Memo.List.concat_map backends ~f:(fun (backend : Backend.t) ->
               backend.runner_libraries)
           in
-          let* lib = Lib.DB.resolve lib_db (loc, Library.best_name lib) in
+          let* arguments =
+            Resolve.Memo.lift_memo
+            @@ Memo.List.map info.arguments ~f:(fun (loc, dep) ->
+              let open Memo.O in
+              let+ dep = Lib.DB.resolve lib_db (loc, dep) in
+              loc, dep)
+          in
+          let* lib =
+            let* lib = Lib.DB.resolve lib_db (loc, Library.best_name lib) in
+            Resolve.Memo.lift
+            @@ Lib.Parameterised.instantiate
+                 ~from:`inline_tests
+                 ~loc
+                 lib
+                 arguments
+                 ~parent_parameters:[]
+          in
           let* more_libs =
             Resolve.Memo.List.map info.libraries ~f:(Lib.DB.resolve lib_db)
           in
-          Lib.closure ~linking:true ((lib :: libs) @ more_libs)
+          Lib.closure ~linking:true ((lib :: libs) @ more_libs) ~for_
         in
         Compilation_context.create
-          ()
+          for_
           ~super_context:sctx
           ~scope
           ~obj_dir
@@ -315,7 +338,7 @@ include Sub_system.Register_end_point (struct
             match mode with
             | Native -> Exe.Linkage.native
             | Best -> Exe.Linkage.native_or_custom ocaml
-            | Byte -> Exe.Linkage.custom_with_ext ~ext:".bc" ocaml.version
+            | Byte -> Exe.Linkage.custom_with_ext ~ext:Filename.Extension.bc ocaml.version
             | Jsoo JS -> Exe.Linkage.js
             | Jsoo Wasm -> Exe.Linkage.wasm)
         in
@@ -345,7 +368,7 @@ include Sub_system.Register_end_point (struct
           then Sandbox_config.no_special_requirements
           else Sandbox_config.needs_sandboxing
         in
-        Dep_conf_eval.unnamed ~sandbox info.deps ~expander
+        Dep_conf_eval.unnamed sandbox info.deps ~expander
       in
       let action = action sctx ~deps ~loc ~dir ~inline_test_dir ~runner_name in
       Memo.parallel_iter modes ~f:(fun (mode : Mode_conf.t) ->
@@ -406,7 +429,7 @@ include Sub_system.Register_end_point (struct
                List.map source_files ~f:(fun fn ->
                  Path.as_in_build_dir_exn fn
                  |> Path.Build.extend_basename ~suffix:".corrected"
-                 |> Promote.Diff_action.diff ~optional:true fn)
+                 |> Action.diff ~optional:true fn)
                |> Action.concurrent
              in
              Action.Full.make ~sandbox @@ Action.progn [ run_tests; diffs ]))

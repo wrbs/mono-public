@@ -22,7 +22,7 @@ let override_theme ((module M) : Theme.t) ~(f : t -> t) : Theme.t =
   end)
 ;;
 
-module Set_dark_class_on_html = Vdom.Attr.Hooks.Make (struct
+module Set_dark_class_on_html = Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     open Js_of_ocaml
     module State = Unit
 
@@ -159,7 +159,7 @@ let default_theme =
             | _ -> Sexp.to_string_hum sexp
 
           method button ~attrs ~disabled ~intent ~tooltip ~on_click content =
-            let on_click_attr = Vdom.Attr.on_click (fun _ -> on_click) in
+            let on_click_attr = Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click) in
             let disabled_attr =
               if disabled then Vdom.Attr.disabled else Vdom.Attr.empty
             in
@@ -212,7 +212,7 @@ let default_theme =
               | Some on_dismiss ->
                 Vdom.Node.span
                   ~attrs:
-                    [ Vdom.Attr.on_click (fun _ -> on_dismiss)
+                    [ Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_dismiss)
                     ; [%css
                         {|
                           cursor: pointer;
@@ -253,7 +253,8 @@ let default_theme =
                          [ Css_gen.border_bottom ~width:(`Px 1) ~color ~style:`Solid ()
                          ; Css_gen.opacity 0.6
                          ])
-                  ; Vdom.Attr.on_click (fun _ -> on_change ~from:active ~to_:i)
+                  ; Vdom.Attr.on_click_js_of_ocaml (fun _ ->
+                      on_change ~from:active ~to_:i)
                   ]
               in
               List.map tabs ~f:(fun (i, tab) ->
@@ -319,6 +320,7 @@ let default_theme =
               ~position:
                 (match position with
                  | Auto -> Auto
+                 | Auto_vertical -> Auto_vertical
                  | Top -> Top
                  | Bottom -> Bottom
                  | Left -> Left
@@ -423,8 +425,6 @@ let default_theme =
               ; lengths = Bonsai_web_partial_render_table_styling.Params.Lengths.default
               ; fonts = Bonsai_web_partial_render_table_styling.Params.Fonts.default
               }
-
-          method changelog_styling = For_changelog.default self#constants
 
           (* toplayer *)
           method toplayer_tooltip_arrow ~intent =
@@ -546,7 +546,7 @@ let default_theme =
               f
                 ~attrs:
                   [ Vdom.Attr.many container_attrs
-                  ; Vdom.Attr.on_click (fun _ -> on_click)
+                  ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
                   ; vars
                   ; extra_container_attr
                   ]

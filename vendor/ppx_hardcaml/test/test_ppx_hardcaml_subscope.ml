@@ -15,14 +15,14 @@ module%test Top_level_functions = struct
   let%subscope my_outer_function arg1 scope arg2 = my_function arg1 scope arg2
 
   let%expect_test "top-level function" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result = my_function 10 scope 20 in
     print_s [%message (Signal.names result : string list)];
     [%expect {| ("Signal.names result" (my_function$result)) |}]
   ;;
 
   let%expect_test "calling function twice" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result0 = my_function 10 scope 20 in
     print_s [%message (Signal.names result0 : string list)];
     [%expect {| ("Signal.names result0" (my_function$result)) |}];
@@ -34,7 +34,7 @@ module%test Top_level_functions = struct
   ;;
 
   let%expect_test "nested top-level functions" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result = my_outer_function 10 scope 20 in
     print_s [%message (Signal.names result : string list)];
     [%expect {| ("Signal.names result" (my_outer_function$my_function$result)) |}]
@@ -46,7 +46,7 @@ module%test Top_level_functions = struct
   ;;
 
   let%expect_test "with type annotations and named arguments" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result = typed_and_name_arguments 5 scope ~arg2:10 in
     print_s [%message (Signal.names result : string list)];
     [%expect {| ("Signal.names result" (typed_and_name_arguments$result)) |}]
@@ -55,7 +55,7 @@ end
 
 module%test Inline_functions = struct
   let%expect_test "inline function captures scope from context" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let scope = Scope.sub_scope scope "outer" in
     let%subscope helper x =
       let%hw result = Signal.of_int_trunc ~width:8 x in
@@ -67,7 +67,7 @@ module%test Inline_functions = struct
   ;;
 
   let%expect_test "inline function captures scope from passed scope value" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let%subscope helper scope ~x =
       let%hw result = Signal.of_int_trunc ~width:8 x in
       result
@@ -86,7 +86,7 @@ module%test Inline_functions = struct
   ;;
 
   let%expect_test "inline function in top-level function" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result = my_function 10 scope 20 in
     print_s [%message (Signal.names result : string list)];
     [%expect {| ("Signal.names result" (my_function$helper$result)) |}]
@@ -104,14 +104,14 @@ module%test Cases_functions = struct
   ;;
 
   let%expect_test "top-level function" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let result = my_function 10 scope 20 `a in
     print_s [%message (Signal.names result : string list)];
     [%expect {| ("Signal.names result" (my_function$result_a)) |}]
   ;;
 
   let%expect_test "inline function" =
-    let scope = Scope.create ~naming_scheme:Full_path () in
+    let scope = Scope.create ~flatten_design:true () in
     let scope = Scope.sub_scope scope "outer" in
     let%subscope helper _arg1 _arg2 = function
       | `a ->

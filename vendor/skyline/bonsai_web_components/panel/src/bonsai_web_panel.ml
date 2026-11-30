@@ -1,6 +1,7 @@
 open! Core
 open! Import
 module Logic = Logic
+module Collapse_control = Ui.Collapse_control
 module Config = Bonsai_web_panel_config
 module Ui = Ui
 module Layout_options = Layout_options
@@ -27,12 +28,12 @@ module Default_theme = struct
       [%css
         {|
           gap: 0.4em;
-          background-color: %{Colors.panel_background};
-          color: %{Colors.panel_text};
+          background-color: #{Colors.panel_background};
+          color: #{Colors.panel_text};
           cursor: pointer;
 
           &:hover {
-            background-color: %{Colors.panel_hover};
+            background-color: #{Colors.panel_hover};
           }
         |}]
     in
@@ -62,7 +63,7 @@ module Default_theme = struct
         {|
           &:not(:first-of-type) {
             padding: 0 0.4em;
-            border-left: 2px solid %{Colors.tab_separator};
+            border-left: 2px solid #{Colors.tab_separator};
             align-self: stretch;
           }
         |}]
@@ -95,12 +96,13 @@ module Default_theme = struct
          | `Static ->
            [%css
              {|
-               transition: grid-template-rows %{transition_duration} ease-in-out,
-                 grid-template-columns %{transition_duration} ease-in-out;
+               transition:
+                 grid-template-rows #{transition_duration} ease-in-out,
+                 grid-template-columns #{transition_duration} ease-in-out;
              |}])
       ; [%css
           {|
-            padding: %{padding};
+            padding: #{padding};
             align-items: stretch;
             gap: 2px;
           |}]
@@ -135,13 +137,21 @@ let default_style =
 
 let component
   ?(style_config = Bonsai.return default_style)
+  ?collapse_control
   ?open_config_editor
   ?custom_header
   ~logic
   ~(content : 'a Ui.Content.t)
   (local_ graph)
   =
-  Ui.component ?open_config_editor ?custom_header ~style_config ~logic ~content graph
+  Ui.component
+    ?collapse_control
+    ?open_config_editor
+    ?custom_header
+    ~style_config
+    ~logic
+    ~content
+    graph
 ;;
 
 let layout_options_component

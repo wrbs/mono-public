@@ -48,7 +48,13 @@ let%expect_test "char filters" =
   [%expect {| (a) |}];
   print_s
     [%sexp (Common.run (Unstring.char (Not Digit) |> Unstring.capture) "3" : string list)];
-  [%expect {| () |}]
+  [%expect {| () |}];
+  List.iter ("" :: List.map Char.all ~f:Char.to_string) ~f:(fun input_string ->
+    print_s
+      [%sexp
+        (Common.run (Unstring.char (Not Any) |> Unstring.capture) input_string
+         : string list)];
+    [%expect {| () |}])
 ;;
 
 let%expect_test "char - Fun filter" =
@@ -351,6 +357,36 @@ let%expect_test "list - with bounds" =
   [%expect {| () |}]
 ;;
 
+let%expect_test "nonempty_list" =
+  let parser =
+    Unstring.nonempty_list
+      ~sep:(Unstring.lit ",")
+      (Unstring.char Alpha |> Unstring.capture)
+  in
+  print_s [%sexp (Common.run parser "" : string Nonempty_list.t list)];
+  [%expect {| () |}];
+  print_s [%sexp (Common.run parser "a" : string Nonempty_list.t list)];
+  [%expect {| ((a)) |}];
+  print_s [%sexp (Common.run parser "a,b,c" : string Nonempty_list.t list)];
+  [%expect {| ((a b c)) |}]
+;;
+
+let%expect_test "nonempty_list - lower bound is raised to at least one" =
+  let parser =
+    Unstring.nonempty_list
+      ~bounds:(Incl 0, Incl 2)
+      (Unstring.char (Char 'x') |> Unstring.capture)
+  in
+  print_s [%sexp (Common.run parser "" : string Nonempty_list.t list)];
+  [%expect {| () |}];
+  print_s [%sexp (Common.run parser "x" : string Nonempty_list.t list)];
+  [%expect {| ((x)) |}];
+  print_s [%sexp (Common.run parser "xx" : string Nonempty_list.t list)];
+  [%expect {| ((x x)) |}];
+  print_s [%sexp (Common.run parser "xxx" : string Nonempty_list.t list)];
+  [%expect {| () |}]
+;;
+
 let%expect_test "fold" =
   let parser =
     Unstring.fold
@@ -483,9 +519,7 @@ let%expect_test "run_unambiguous - error when f raises" =
 
 let%expect_test "map_hlist" =
   let parser =
-    Unstring.map_hlist
-      Unstring.[ int; lit ","; int ]
-      ~f:(fun Heterogeneous_list.[ a; (); b ] -> a + b)
+    Unstring.map_hlist Unstring.[ int; lit ","; int ] ~f:(fun Hlist.[ a; (); b ] -> a + b)
   in
   print_s [%sexp (Common.run parser "1,2" : int list)];
   [%expect {| (3) |}]

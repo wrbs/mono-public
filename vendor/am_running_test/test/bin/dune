@@ -1,0 +1,6 @@
+(executables
+ (modes byte exe)
+ (names print_am_running_test)
+ (libraries am_running_test base stdio)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

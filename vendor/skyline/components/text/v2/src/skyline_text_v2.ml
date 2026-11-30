@@ -80,7 +80,7 @@ module Color = struct
        | `Danger -> Classes.text_danger
        | `Success -> Classes.text_success
        | `Warning -> Classes.text_warning)
-    | #Css_gen.Color.t as color -> {%css|color: %{color#Css_gen.Color};|}
+    | #Css_gen.Color.t as color -> {%css|color: #{color#Css_gen.Color};|}
   ;;
 
   let link_focus_outline (t : t) =
@@ -105,7 +105,7 @@ module Color = struct
       {%css|
         &:focus-visible,
         &.for-testing--force-focus-visible {
-          outline-color: %{color#Css_gen.Color};
+          outline-color: #{color#Css_gen.Color};
         }
       |}
   ;;
@@ -120,7 +120,9 @@ module Style = struct
       outline-offset: 2px;
 
       @media not (prefers-reduced-motion: reduce) {
-        transition: color 0.2s ease, text-decoration-color 0.2s ease;
+        transition:
+          color 0.2s ease,
+          text-decoration-color 0.2s ease;
       }
       cursor: pointer;
       &.for-testing--force-hover,
@@ -143,8 +145,8 @@ module Style = struct
           line-height: 1.25em;
           padding: .125em;
           border-radius: .25em;
-          background-color: %{Colors.Background.code#Css_gen.Color};
-          border: 1px solid %{Colors.Border.default#Css_gen.Color};
+          background-color: %{Colors.Css_values.Background.code};
+          border: 1px solid %{Colors.Css_values.Border.default};
           white-space: pre-wrap;
           overflow-wrap: anywhere;
           margin: 0;
@@ -184,8 +186,9 @@ let view
         %{Layout.to_attr layout}
         %{Test_selector.attr_of_opt test_selector}
         %{Classes.data_skyline_component "text"}
-        >*{children}</span
       >
+        *{children}
+      </span>
     |}]
 ;;
 
@@ -209,8 +212,9 @@ let monospace
         %{Test_selector.attr_of_opt test_selector}
         %{Classes.font_monospace}
         %{Classes.data_skyline_component "text"}
-        >*{children}</span
       >
+        *{children}
+      </span>
     |}]
 ;;
 
@@ -219,7 +223,11 @@ let target_to_icon = function
     Some
       {%html|
         <Bonsai_web_icon.view
-          style="display: inline; margin-left: 0.2em; vertical-align: baseline"
+          css="
+            display: inline;
+            margin-left: 0.2em;
+            vertical-align: baseline;
+          "
           ~size:%{`Em_float 0.75}
           ~icon:%{Lucide.external_link}
         />
@@ -248,7 +256,7 @@ let link
       , if show_external_link_icon then target_to_icon target else None )
     | _ ->
       (* Without href, ensure focusability for keyboard users. *)
-      [ Attr.tabindex 0; Attr.on_click (fun _ -> on_click) ], None
+      [ Attr.tabindex 0; Attr.on_click_js_of_ocaml (fun _ -> on_click) ], None
   in
   {%html|
     <a
@@ -261,7 +269,8 @@ let link
       %{Color.link_focus_outline color}
       %{Test_selector.attr_of_opt test_selector}
     >
-      *{children}?{maybe_external_icon}
+      *{children}
+      ?{maybe_external_icon}
     </a>
   |}
 ;;
@@ -382,8 +391,9 @@ let inline_code
         %{Classes.data_skyline_component "text"}
         %{Classes.font_monospace}
         %{Style.code}
-        >*{children}</code
       >
+        *{children}
+      </code>
     |}]
 ;;
 

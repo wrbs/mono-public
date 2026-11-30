@@ -524,3 +524,29 @@ let%expect_test "" =
   (* $MDX part-end *)
   ()
 ;;
+
+let%expect_test "pulling out invariant fields" =
+  let test animal_name group age =
+    [%sexp { animal_name : string; group : Group.t; age : int }]
+  in
+  (* $MDX part-begin=pull_out_invariant_fields *)
+  [ test "capybara" Mammal 10; test "dog" Mammal 7; test "cat" Mammal 9 ]
+  |> Expectable.print ~pull_out_invariant_fields:true;
+  [%expect
+    {|
+    ┌─────────────────┬────────────────┐
+    │ invariant_field │ constant_value │
+    ├─────────────────┼────────────────┤
+    │ group           │ Mammal         │
+    └─────────────────┴────────────────┘
+
+    ┌─────────────┬─────┐
+    │ animal_name │ age │
+    ├─────────────┼─────┤
+    │ capybara    │ 10  │
+    │ dog         │  7  │
+    │ cat         │  9  │
+    └─────────────┴─────┘
+    |}]
+;;
+(* $MDX part-end *)

@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ppx_html_syntax
 open! Model
 open! Ppxlib
@@ -43,38 +43,25 @@ let class_code ~loc ~html_syntax_module ~runtime_kind = function
     [%expr [%e Shared.attr_fn ~loc ~html_syntax_module ~primitive:false "classes"] [%e e]]
 ;;
 
-let style_code ~loc ~html_syntax_module ~runtime_kind = function
+let css_code ~loc = function
   | Model.Attr.Value.Expr e ->
-    [%expr
-      [%e Shared.attr_fn ~loc ~html_syntax_module ~primitive:false "style"]
-        [%e Expr_code_gen.expr ~html_syntax_module ~runtime_kind e]]
+    Location.raise_errorf
+      ~loc:e.loc
+      "The css attribute does not support whole-value interpolation."
   | Literal css ->
-    (match runtime_kind with
-     | Js_of_ocaml ->
-       Expr_code_gen.with_immediate_quote css ~f:(fun css ->
-         let css_string_expression =
-           C.pexp_constant
-             ~loc:css.loc
-             (* [prettier] truncates trailing semicolons if the style attribute is a
-                single line. There's no way to change this in prettier. This is considered
-                an error in the new parser, so we have to always append a trailing
-                semicolon to the end of the style block before passing it to [ppx_css].
-                This should always be fine, as extraneous semicolons are parsed and
-                ignored.
-             *)
-             (Pconst_string (Model.Quote.to_source css ^ ";", css.loc, None))
-         in
-         [%expr [%css [%e css_string_expression]]])
-     | Kernel ->
-       Expr_code_gen.with_immediate_quote css ~f:(fun css ->
-         let css_string_expression =
-           C.pexp_constant
-             ~loc:css.loc
-             (Pconst_string (Model.Quote.to_source css, css.loc, None))
-         in
-         [%expr
-           [%e Shared.attr_fn ~loc ~html_syntax_module ~primitive:false "style"]
-             [%e css_string_expression]]))
+    Expr_code_gen.with_immediate_quote css ~f:(fun css ->
+      let css_string_expression =
+        C.pexp_constant
+          ~loc:css.loc
+          (* [prettier] truncates trailing semicolons if the css attribute is a single
+             line. There's no way to change this in prettier. This is considered an error
+             in the new parser, so we have to always append a trailing semicolon to the
+             end of the CSS block before passing it to [ppx_css]. This should always be
+             fine, as extraneous semicolons are parsed and ignored.
+          *)
+          (Pconst_string (Model.Quote.to_source css ^ ";", css.loc, None))
+      in
+      [%expr [%css [%e css_string_expression]]])
 ;;
 
 let tailwind_code ~loc = function
@@ -102,15 +89,20 @@ let code
   =
   match name.txt, runtime_kind with
   | "class", Js_of_ocaml -> class_code ~html_syntax_module ~runtime_kind ~loc value
-  | "style", Js_of_ocaml -> style_code ~html_syntax_module ~runtime_kind ~loc value
+  | "css", Js_of_ocaml -> css_code ~loc value
+  | "style", Js_of_ocaml ->
+    Location.raise_errorf
+      ~loc:name.loc
+      "The [style] attribute is not supported by ppx_html. Use [css] instead."
   | "tailwind", Js_of_ocaml -> tailwind_code ~loc value
-  | txt, (Js_of_ocaml | Kernel) when String.is_prefix ~prefix:"data-" txt ->
+  | txt, (Js_of_ocaml | Kernel)
+    when String.is_prefix ~prefix:"data-" txt || String.is_prefix ~prefix:"aria-" txt ->
     generic_code ~runtime_kind ~use_create:true ~loc ~html_syntax_module name value
   | txt, (Js_of_ocaml | Kernel) when String.mem txt '-' ->
     Location.raise_errorf
       ~loc:name.loc
-      "ppx_html attribute keys cannot have hyphens (with the exception of data-* \
-       attributes)"
+      "ppx_html attribute keys cannot have hyphens (with the exception of data-* and \
+       aria-* attributes)"
   | txt, (Js_of_ocaml | Kernel) when Ppxlib.Keyword.is_keyword txt ->
     generic_code
       ~runtime_kind

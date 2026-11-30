@@ -1,3 +1,5 @@
+@@ portable
+
 (** Type that can be matched on in order to narrow the kind of its parameter.
 
     One can use e.g. [Kind_witness.float64] or the templated version

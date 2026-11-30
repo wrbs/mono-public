@@ -93,6 +93,14 @@ module Type = struct
                 [ { mut = false; typ = Value I32 }; { mut = false; typ = Value I32 } ]
           })
 
+ let large_int_type =
+    register_type "ocaml_large_int" (fun () ->
+        return
+          { supertype = None
+          ; final = true
+          ; typ = W.Struct [ { mut = false; typ = Value I64 } ]
+          })
+
   let serialize_type =
     register_type "serialize" (fun () ->
         return
@@ -682,6 +690,207 @@ module Value = struct
   let int_asr = Arith.( asr )
 end
 
+module Value64 = struct
+  open Value
+
+  let val_int i =
+    let* e = i in
+    match e with
+    | W.Const (I64 n) ->
+        if Int64.compare n (Lazy.force Typing.Integer.min_i31s) >= 0
+           && Int64.compare n (Lazy.force Typing.Integer.max_i31s) <= 0
+        then return (W.RefI31 (Const (I32 (Int64.to_int32 n))))
+        else
+          let* ty = Type.large_int_type in
+          return (W.StructNew (ty, [ Const (I64 n) ]))
+    | _ ->
+        let* ty = Type.large_int_type in
+        let v = Code.Var.fresh () in
+        seq
+          (store ~typ:I64 v (return e))
+          (if_expr
+             Type.value
+             (* Branch-free range check:
+                [v in [min_i31s, max_i31s]  <=>  (v - min_i31s) <u (max_i31s - min_i31s + 1)]
+
+                Note: [<u] is "unsigned less than", this handles out-of-range negatives:
+                If [v < min_i31s], then [v + 2^30] is still negative:
+                - If the check was signed then the comparison would return true
+                  and we wouldn't catch the larger int.
+                - With the unsigned check, the negative reinterprets as a big u64
+                  number and fails the check as we expect. *)
+             (Arith64.ult_i32
+                (Arith64.( + ) (load v) (
+                   Arith64.const (Int64.neg (Lazy.force Typing.Integer.min_i31s))))
+                (Arith64.const Int64.(add (sub (Lazy.force Typing.Integer.max_i31s) (Lazy.force Typing.Integer.min_i31s)) 1L)))
+             (load v >>| fun e -> W.RefI31 (I32WrapI64 e))
+             (load v >>| fun e -> W.StructNew (ty, [ e ])))
+
+  let int_val i =
+    let* e = i in
+    match e with
+    | W.RefI31 (Const (I32 n)) -> return (W.Const (I64 (Int64.of_int32 n)))
+    | W.RefI31 e' -> return (W.I64ExtendI32 (S, e'))
+    | _ ->
+        let* ty = Type.large_int_type in
+        let v = Code.Var.fresh () in
+        seq
+          (store v (return e))
+          (if_expr
+             I64
+             (load v >>| fun e -> W.RefTest ({ nullable = false; typ = I31 }, e))
+             (load v
+             >>| fun e ->
+             W.I64ExtendI32 (S, I31Get (S, RefCast ({ nullable = false; typ = I31 }, e))))
+             (load v
+             >>| fun e ->
+             W.StructGet (None, ty, 0, RefCast ({ nullable = false; typ = Type ty }, e))))
+
+  (* We can assume that 0 is gonna be an i31 as we canonicalize i31-fitting values in an unboxed int *)
+  let check_is_not_zero i =
+    let* i = i in
+    return (W.UnOp (I32 Eqz, RefEq (i, W.RefI31 (Const (I32 0l)))))
+
+  let check_is_int i =
+    let* i = i in
+    let* ty = Type.large_int_type in
+    return
+      (W.BinOp
+         ( I32 Or
+         , RefTest ({ nullable = false; typ = I31 }, i)
+         , RefTest ({ nullable = false; typ = Type ty }, i) ))
+
+
+  let not i = Arith64.eqz_i32 i
+
+  let lt = Arith64.( < )
+
+  let le = Arith64.( <= )
+
+  let ref_eq i i' =
+    let* i = i in
+    let* i' = i' in
+    return (W.RefEq (i, i'))
+
+  let ref ty = { W.nullable = false; typ = Type ty }
+
+  let ref_test (typ : W.ref_type) e =
+    let* e = e in
+    match e with
+    | W.RefI31 _ -> (
+        match typ.typ with
+        | W.I31 | Eq | Any -> return (W.Const (I32 1l))
+        | Struct | Array | Type _ | None_ | Func | Extern -> return (W.Const (I32 0l)))
+    | GlobalGet nm -> (
+        let* init = get_global nm in
+        match init with
+        | Some (W.ArrayNewFixed (t, _) | W.StructNew (t, _)) ->
+            let* b = heap_type_sub (Type t) typ.typ in
+            if b then return (W.Const (I32 1l)) else return (W.Const (I32 0l))
+        | _ -> return (W.RefTest (typ, e)))
+    | _ -> return (W.RefTest (typ, e))
+
+  let caml_js_strict_equals x y =
+    let* x = x in
+    let* y = y in
+    let* f =
+      register_import
+        ~name:"caml_js_strict_equals"
+        ~import_module:"env"
+        (Fun { params = [ Type.value; Type.value ]; result = [ Type.value ] })
+    in
+    return (W.Call (f, [ x; y ]))
+
+  let map f x =
+    let* x = x in
+    return (f x)
+
+  let ( >>| ) x f = map f x
+
+  let ref_test_both ~ty a b =
+    (* We mimic an "and" on the two conditions, but in a way that is nicer to the
+       binaryen optimizer. *)
+    (if_expr
+       I32
+       (ref_test (ref ty) (load a))
+       (ref_test (ref ty) (load b))
+       (Arith.const 0l))
+  ;;
+
+  let phys_eq_unboxing_i64_refs xv yv =
+    let* ty = Type.large_int_type in
+    let large e =
+      let* e = e in
+      return
+        (W.StructGet (None, ty, 0, RefCast ({ nullable = false; typ = Type ty }, e)))
+    in
+    if_expr
+      I32
+      (ref_eq (load xv) (load yv))
+      (Arith.const 1l)
+      (if_expr
+         I32
+         (ref_test_both ~ty xv yv)
+         (Arith64.eq_i32 (large (load xv)) (large (load yv)))
+         (Arith.const 0l))
+
+  let js_eqeqeq ~negate x y =
+    let xv = Code.Var.fresh () in
+    let yv = Code.Var.fresh () in
+    let* js = Type.js_type in
+    let n =
+      if_expr
+        I32
+        (ref_test_both ~ty:js xv yv)
+        (caml_js_strict_equals (load xv) (load yv)
+        >>| (fun e -> W.I31Get (S, RefCast ({ nullable = false; typ = I31 }, e))))
+        (phys_eq_unboxing_i64_refs xv yv)
+    in
+    seq
+      (let* () = store xv x in
+       let* () = store yv y in
+       return ())
+      (if negate then Arith.eqz n else n)
+
+  let phys_eq x y =
+    let xv = Code.Var.fresh () in
+    let yv = Code.Var.fresh () in
+    seq
+      (let* () = store xv x in
+       let* () = store yv y in
+       return ())
+      (phys_eq_unboxing_i64_refs xv yv)
+
+  let phys_neq x y = Arith.eqz (phys_eq x y)
+
+
+  let ult = Arith64.ult
+
+  let int_add = Arith64.( + )
+
+  let int_sub = Arith64.( - )
+
+  let int_mul = Arith64.( * )
+
+  let int_div = Arith64.( / )
+
+  let int_mod = Arith64.( mod )
+
+  let int_neg i = Arith64.(const 0L - i)
+
+  let int_or = Arith64.( lor )
+
+  let int_and = Arith64.( land )
+
+  let int_xor = Arith64.( lxor )
+
+  let int_lsl = Arith64.( lsl )
+
+  let int_lsr i i' = Arith64.((i land const 0x7fff_ffff_ffff_ffffL) lsr i')
+
+  let int_asr = Arith64.( asr )
+end
+
 module Memory = struct
   let wasm_cast ty e =
     let* e = e in
@@ -1003,11 +1212,14 @@ module Memory = struct
     let* ty = Type.int32_type in
     wasm_struct_get ty (wasm_cast ty e) 1
 
-  let make_int64 e =
+  let make_int64 ~kind e =
     let* custom_operations = Type.custom_operations_type in
     let* int64_ops =
       register_import
-        ~name:"int64_ops"
+         ~name:
+          (match kind with
+          | `Int64 -> "int64_ops"
+          | `Nativeint -> "nativeint_ops")
         (Global
            { mut = false; typ = Ref { nullable = false; typ = Type custom_operations } })
     in
@@ -1015,17 +1227,26 @@ module Memory = struct
     let* e = e in
     return (W.StructNew (ty, [ GlobalGet int64_ops; e ]))
 
-  let box_int64 e = make_int64 e
+  let box_int64 e = make_int64 ~kind:`Int64 e
 
   let unbox_int64 e =
     let* ty = Type.int64_type in
     wasm_struct_get ty (wasm_cast ty e) 1
 
-  let box_nativeint e = make_int32 ~kind:`Nativeint e
+  let box_nativeint e =
+    if Config.Flag.portable_int ()
+    then make_int64 ~kind:`Nativeint e
+    else make_int32 ~kind:`Nativeint e
 
   let unbox_nativeint e =
+    if Config.Flag.portable_int ()
+    then (
+      let* ty = Type.int64_type in
+      wasm_struct_get ty (wasm_cast ty e) 1)
+    else (
     let* ty = Type.int32_type in
     wasm_struct_get ty (wasm_cast ty e) 1
+    )
 end
 
 module Constant = struct
@@ -1054,7 +1275,10 @@ module Constant = struct
 
   let rec translate_rec c =
     match c with
-    | Code.Int i -> return (Const, W.RefI31 (Const (I32 (Targetint.to_int32 i))))
+    | Code.Int i when Config.Flag.portable_int () && not (Targetint.is_within_i31s i) ->
+      let* ty = Type.large_int_type in
+      return (Const, (W.StructNew (ty, [ Const (I64 (Targetint.to_int64 i)) ])))
+    | Int i -> return (Const, W.RefI31 (Const (I32 (Targetint.to_int32 i))))
     | Tuple (tag, a, _) ->
         let* ty = Type.block_type in
         let* l =
@@ -1121,23 +1345,66 @@ module Constant = struct
           (Const_named ("str_" ^ s), W.StructNew (ty, [ AnyConvertExtern (GlobalGet x) ]))
     | String s ->
         let* ty = Type.string_type in
-        if String.length s >= string_length_threshold
-        then
-          let name = Code.Var.fresh_n "string" in
-          let* () = register_data_segment name s in
-          return
-            ( Mutated
-            , W.ArrayNewData
-                (ty, name, Const (I32 0l), Const (I32 (Int32.of_int (String.length s))))
-            )
-        else
-          let l =
-            String.fold_right
-              ~f:(fun c r -> W.Const (I32 (Int32.of_int (Char.code c))) :: r)
-              s
-              ~init:[]
-          in
-          return (Const_named ("str_" ^ s), W.ArrayNewFixed (ty, l))
+        (* Equal string constants are interned. *)
+        let* interned = lookup_string_global s in
+        let fixed_or_data, mutated_or_const = 
+         (* For [String.length s > threshold] strings, since [array.new_data] is not a 
+            constant expression, the global is mutable at the Wasm level and 
+            written once by initialization code; it is nonetheless registered as 
+            constant. 
+
+            This is sound as long as string constants are never mutated, which they 
+            shouldn't be in OCaml code due to strings being immutable in OCaml. *)
+          match String.length s >= string_length_threshold with
+          | true -> `Data, Mutated
+          | false -> `Fixed, Const
+        in 
+        (match interned with
+         | Some x -> return (mutated_or_const, W.GlobalGet x)
+         | None ->
+           let* x =
+             match fixed_or_data with 
+             | `Data ->
+               let segment = Code.Var.fresh_n "string" in
+               let* () = register_data_segment segment s in
+               let x = Code.Var.fresh_n "string" in
+               let* () = 
+                 register_global
+                   ~constant:true
+                   x
+                   { mut = true; typ = Type.value }
+                   (W.RefI31 (Const (I32 0l)))
+               in
+               let* () =
+                 register_init_code
+                   (instr
+                      (W.GlobalSet
+                         ( x
+                         , W.ArrayNewData
+                             ( ty
+                             , segment
+                             , Const (I32 0l)
+                             , Const (I32 (Int32.of_int (String.length s))) ) )))
+               in
+               return x
+             | `Fixed ->
+               let l =
+                 String.fold_right
+                   ~f:(fun c r -> W.Const (I32 (Int32.of_int (Char.code c))) :: r)
+                   s
+                   ~init:[]
+               in
+               let x = Code.Var.fresh_n ("str_" ^ s) in
+               let* () =
+                 register_global
+                   x
+                   { mut = false; typ = Type.value }
+                   (W.ArrayNewFixed (ty, l))
+               in
+               return x
+           in 
+           let* () = register_string_global s x in
+           return (mutated_or_const, W.GlobalGet x))
     | Float f ->
         let* ty = Type.float_type in
         return (Const, W.StructNew (ty, [ Const (F64 (Int64.float_of_bits f)) ]))
@@ -1153,14 +1420,20 @@ module Constant = struct
           , W.ArrayNewFixed
               (ty, List.map ~f:(fun f -> W.Const (F64 (Int64.float_of_bits f))) l) )
     | Int64 i ->
-        let* e = Memory.make_int64 (return (W.Const (I64 i))) in
+        let* e = Memory.make_int64 ~kind:`Int64 (return (W.Const (I64 i))) in
         return (Const, e)
     | Int32 i ->
         let* e = Memory.make_int32 ~kind:`Int32 (return (W.Const (I32 i))) in
         return (Const, e)
     | NativeInt i ->
-        let* e = Memory.make_int32 ~kind:`Nativeint (return (W.Const (I32 i))) in
+        if Config.Flag.portable_int ()
+        then (
+          let* e = Memory.make_int64 ~kind:`Nativeint (return (W.Const (I64 (Targetnativeint.to_int64 i)))) in
+          return (Const, e))
+        else  (
+        let* e = Memory.make_int32 ~kind:`Nativeint (return (W.Const (I32 (Targetnativeint.to_int32 i)))) in
         return (Const, e)
+        )
     | Null_ ->
         let* var =
           register_import ~name:"null" (Global { mut = false; typ = Type.value })
@@ -1169,20 +1442,34 @@ module Constant = struct
 
   let translate ~unboxed c =
     match c with
-    | Code.Int i -> return (W.Const (I32 (Targetint.to_int32 i)))
+    | Code.Int i ->
+      (match Typing.Integer.kind_of_targetint i with
+      | Small_normalized | Small_unnormalized | Ref -> return (W.Const (I32 (Targetint.to_int32 i)))
+      | Large_normalized | Large_unnormalized -> return (W.Const (I64 (Targetint.to_int64 i))))
     | Float f when unboxed -> return (W.Const (F64 (Int64.float_of_bits f)))
     | ((Float32 f) [@if oxcaml]) when unboxed ->
         return (W.Const (F32 (Int64.float_of_bits f)))
     | Int64 i when unboxed -> return (W.Const (I64 i))
-    | (Int32 i | NativeInt i) when unboxed -> return (W.Const (I32 i))
+    | Int32 i when unboxed -> return (W.Const (I32 i))
+    | NativeInt i when unboxed && Config.Flag.portable_int () ->
+      return (W.Const (I64 (Targetnativeint.to_int64 i)))
+    | NativeInt i when unboxed -> return (W.Const (I32 (Targetnativeint.to_int32 i)))
     | _ -> (
         let* const, c = translate_rec c in
-        match const with
-        | Const ->
+        let* already_stored_in_const_global = 
+          match c with
+          | W.GlobalGet var -> global_is_constant var
+          | _ -> return false
+        in 
+        if already_stored_in_const_global 
+        then return c
+          else (
+          match const with
+          | Const -> 
             let* b = is_small_constant c in
             if b then return c else store_in_global c
-        | Const_named name -> store_in_global ~name c
-        | Mutated ->
+          | Const_named name -> store_in_global ~name c
+          | Mutated ->
             let name = Code.Var.fresh_n "const" in
             let* () =
               register_global
@@ -1192,7 +1479,7 @@ module Constant = struct
                 (W.RefI31 (Const (I32 0l)))
             in
             let* () = register_init_code (instr (W.GlobalSet (name, c))) in
-            return (W.GlobalGet name))
+            return (W.GlobalGet name)))
 end
 
 module Closure = struct
@@ -1442,8 +1729,8 @@ module Math = struct
   let unary name x =
     let* f =
       register_import
-        ~allow_tail_call:false
-        ~import_module:"Math"
+        ~allow_tail_call:(Config.Flag.wasi ())
+        ~import_module:(if Config.Flag.wasi () then "env" else "Math")
         ~name
         (Fun (float_func_type 1))
     in
@@ -1491,8 +1778,8 @@ module Math = struct
   let binary name x y =
     let* f =
       register_import
-        ~allow_tail_call:false
-        ~import_module:"Math"
+        ~allow_tail_call:(Config.Flag.wasi ())
+        ~import_module:(if Config.Flag.wasi () then "env" else "Math")
         ~name
         (Fun (float_func_type 2))
     in
@@ -1519,7 +1806,19 @@ module Bigarray = struct
       (Memory.wasm_struct_get ty (Memory.wasm_cast ty a) 3)
       (Arith.const (Int32.of_int n))
 
-  let get_at_offset ~(kind : Typing.Bigarray.kind) a i =
+  let little_endian () =
+    if Config.Flag.wasi ()
+    then Arith.(const 1l)
+    else
+      let* le =
+        register_import
+          ~import_module:"bindings"
+          ~name:"littleEndian"
+          (Global { mut = false; typ = I32 })
+      in
+      return (W.GlobalGet le)
+
+  let get_at_offset ~(kind : Optimization_hint.Bigarray.kind) a i =
     let name, (typ : Wasm_ast.value_type), size, box =
       match kind with
       | Float32 ->
@@ -1536,8 +1835,10 @@ module Bigarray = struct
       | Int16_signed -> "dv_get_i16", I32, 1, Fun.id
       | Int16_unsigned -> "dv_get_ui16", I32, 1, Fun.id
       | Int32 -> "dv_get_i32", I32, 2, Fun.id
+      | Nativeint when Config.Flag.portable_int () -> "dv_get_i64", I64, 3, Fun.id
       | Nativeint -> "dv_get_i32", I32, 2, Fun.id
       | Int64 -> "dv_get_i64", I64, 3, Fun.id
+      | Int when Config.Flag.portable_int () -> "dv_get_i64", I64, 3, Fun.id
       | Int -> "dv_get_i32", I32, 2, Fun.id
       | Float16 ->
           ( "dv_get_i16"
@@ -1546,7 +1847,7 @@ module Bigarray = struct
           , fun x ->
               let* conv =
                 register_import
-                  ~name:"caml_float16_to_double"
+                  ~name:"caml_double_of_float16"
                   (Fun { W.params = [ I32 ]; result = [ F64 ] })
               in
               let* x = x in
@@ -1560,19 +1861,14 @@ module Bigarray = struct
               return (W.F64PromoteF32 x) )
       | Complex64 -> "dv_get_f64", F64, 4, Fun.id
     in
-    let* little_endian =
-      register_import
-        ~import_module:"bindings"
-        ~name:"littleEndian"
-        (Global { mut = false; typ = I32 })
-    in
+    let* little_endian = little_endian () in
     let* f =
       register_import
-        ~import_module:"bindings"
+        ~import_module:(if Config.Flag.wasi () then "env" else "bindings")
         ~name
         (Fun
            { W.params =
-               Ref { nullable = true; typ = Extern }
+               Ref { nullable = not (Config.Flag.wasi ()); typ = Extern }
                :: I32
                :: (if size = 0 then [] else [ I32 ])
            ; result = [ typ ]
@@ -1595,20 +1891,18 @@ module Bigarray = struct
     | Nativeint
     | Float16 ->
         box
-          (return
-             (W.Call
-                (f, ta :: ofs :: (if size = 0 then [] else [ W.GlobalGet little_endian ]))))
+          (return (W.Call (f, ta :: ofs :: (if size = 0 then [] else [ little_endian ]))))
     | Complex32 | Complex64 ->
         let delta = Int32.shift_left 1l (size - 1) in
         let* ofs' = Arith.(return ofs + const delta) in
-        let* x = box (return (W.Call (f, [ ta; ofs; W.GlobalGet little_endian ]))) in
-        let* y = box (return (W.Call (f, [ ta; ofs'; W.GlobalGet little_endian ]))) in
+        let* x = box (return (W.Call (f, [ ta; ofs; little_endian ]))) in
+        let* y = box (return (W.Call (f, [ ta; ofs'; little_endian ]))) in
         let* ty = Type.float_array_type in
         return (W.ArrayNewFixed (ty, [ x; y ]))
 
   let set_at_offset ~kind a i v =
     let name, (typ : Wasm_ast.value_type), size, unbox =
-      match (kind : Typing.Bigarray.kind) with
+      match (kind : Optimization_hint.Bigarray.kind) with
       | Float32 ->
           ( "dv_set_f32"
           , F32
@@ -1621,8 +1915,10 @@ module Bigarray = struct
       | Int8_signed | Int8_unsigned -> "dv_set_i8", I32, 0, Fun.id
       | Int16_signed | Int16_unsigned -> "dv_set_i16", I32, 1, Fun.id
       | Int32 -> "dv_set_i32", I32, 2, Fun.id
+      | Nativeint when Config.Flag.portable_int () -> "dv_set_i64", I64, 3, Fun.id
       | Nativeint -> "dv_set_i32", I32, 2, Fun.id
       | Int64 -> "dv_set_i64", I64, 3, Fun.id
+      | Int when Config.Flag.portable_int () -> "dv_set_i64", I64, 3, Fun.id
       | Int -> "dv_set_i32", I32, 2, Fun.id
       | Float16 ->
           ( "dv_set_i16"
@@ -1648,19 +1944,14 @@ module Bigarray = struct
     let* ty = Type.bigarray_type in
     let* ta = Memory.wasm_struct_get ty (Memory.wasm_cast ty a) 2 in
     let* ofs = Arith.(i lsl const (Int32.of_int size)) in
-    let* little_endian =
-      register_import
-        ~import_module:"bindings"
-        ~name:"littleEndian"
-        (Global { mut = false; typ = I32 })
-    in
+    let* little_endian = little_endian () in
     let* f =
       register_import
-        ~import_module:"bindings"
+        ~import_module:(if Config.Flag.wasi () then "env" else "bindings")
         ~name
         (Fun
            { W.params =
-               Ref { nullable = true; typ = Extern }
+               Ref { nullable = not (Config.Flag.wasi ()); typ = Extern }
                :: I32
                :: typ
                :: (if size = 0 then [] else [ I32 ])
@@ -1682,20 +1973,22 @@ module Bigarray = struct
     | Float16 ->
         let* v = unbox v in
         instr
-          (W.CallInstr
-             ( f
-             , ta :: ofs :: v :: (if size = 0 then [] else [ W.GlobalGet little_endian ])
-             ))
+          (W.CallInstr (f, ta :: ofs :: v :: (if size = 0 then [] else [ little_endian ])))
     | Complex32 | Complex64 ->
         let delta = Int32.shift_left 1l (size - 1) in
         let* ofs' = Arith.(return ofs + const delta) in
         let ty = Type.float_array_type in
         let* x = unbox (Memory.wasm_array_get ~ty v (Arith.const 0l)) in
-        let* () = instr (W.CallInstr (f, [ ta; ofs; x; W.GlobalGet little_endian ])) in
+        let* () = instr (W.CallInstr (f, [ ta; ofs; x; little_endian ])) in
         let* y = unbox (Memory.wasm_array_get ~ty v (Arith.const 1l)) in
-        instr (W.CallInstr (f, [ ta; ofs'; y; W.GlobalGet little_endian ]))
+        instr (W.CallInstr (f, [ ta; ofs'; y; little_endian ]))
 
-  let offset ~bound_error_index ~(layout : Typing.Bigarray.layout) ta ~indices =
+  let offset
+      ~bound_error_index
+      ~unsafe
+      ~(layout : Optimization_hint.Bigarray.layout)
+      ta
+      ~indices =
     let l =
       List.mapi
         ~f:(fun pos i ->
@@ -1708,8 +2001,11 @@ module Bigarray = struct
           let dim = Code.Var.fresh () in
           ( (let* () = store ~typ:I32 i' i in
              let* () = store ~typ:I32 dim (dimension pos ta) in
-             let* cond = Arith.uge (load i') (load dim) in
-             instr (W.Br_if (bound_error_index, cond)))
+             if unsafe
+             then return ()
+             else
+               let* cond = Arith.uge (load i') (load dim) in
+               instr (W.Br_if (bound_error_index, cond)))
           , i'
           , dim ))
         indices
@@ -1732,12 +2028,12 @@ module Bigarray = struct
           rem
     | [] -> return (), Arith.const 0l
 
-  let get ~bound_error_index ~kind ~layout ta ~indices =
-    let instrs, ofs = offset ~bound_error_index ~layout ta ~indices in
+  let get ~bound_error_index ~unsafe ~kind ~layout ta ~indices =
+    let instrs, ofs = offset ~bound_error_index ~unsafe ~layout ta ~indices in
     seq instrs (get_at_offset ~kind ta ofs)
 
-  let set ~bound_error_index ~kind ~layout ta ~indices v =
-    let instrs, ofs = offset ~bound_error_index ~layout ta ~indices in
+  let set ~bound_error_index ~unsafe ~kind ~layout ta ~indices v =
+    let instrs, ofs = offset ~bound_error_index ~unsafe ~layout ta ~indices in
     seq
       (let* () = instrs in
        set_at_offset ~kind ta ofs v)
@@ -2084,21 +2380,34 @@ let handle_exceptions ~result_typ ~fall_through ~context body x exn_handler =
          x
          (block_expr
             { params = []; result = [ Type.value ] }
-            (let* exn =
-               block_expr
-                 { params = []; result = [ externref ] }
-                 (let* e =
-                    try_expr
-                      { params = []; result = [ externref ] }
-                      (body
-                         ~result_typ:[ externref ]
-                         ~fall_through:`Skip
-                         ~context:(`Skip :: `Skip :: `Catch :: context))
-                      [ ocaml_tag, 1, Type.value; js_tag, 0, externref ]
-                  in
-                  instr (W.Push e))
-             in
-             instr (W.CallInstr (f, [ exn ]))))
+            (if Config.Flag.wasi ()
+             then
+               let* e =
+                 try_expr
+                   { params = []; result = [ Type.value ] }
+                   (body
+                      ~result_typ:[ Type.value ]
+                      ~fall_through:`Skip
+                      ~context:(`Skip :: `Catch :: context))
+                   [ ocaml_tag, 0, Type.value ]
+               in
+               instr (W.Push e)
+             else
+               let* exn =
+                 block_expr
+                   { params = []; result = [ externref ] }
+                   (let* e =
+                      try_expr
+                        { params = []; result = [ externref ] }
+                        (body
+                           ~result_typ:[ externref ]
+                           ~fall_through:`Skip
+                           ~context:(`Skip :: `Skip :: `Catch :: context))
+                        [ ocaml_tag, 1, Type.value; js_tag, 0, externref ]
+                    in
+                    instr (W.Push e))
+               in
+               instr (W.CallInstr (f, [ exn ]))))
      in
      let* () = no_event in
      exn_handler ~result_typ ~fall_through ~context)

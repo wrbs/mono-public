@@ -1,5 +1,9 @@
 (data_only_dirs _monorepo-solver.lock)
 
+; cargo's build output
+
+(dirs :standard \ target)
+
 (alias
  (name tooling)
  (deps
@@ -8,4 +12,5 @@
   (package patdiff)
   (package ocamlformat)
   (package janestreet_csv)
-  (package cinaps)))
+  (package cinaps)
+  (package dune)))

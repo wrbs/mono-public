@@ -29,8 +29,8 @@ module Style = struct
       {|
         cursor: pointer;
         &:hover {
-          color: %{Skyline_theme_v1.background#Css_gen.Color} !important;
-          background-color: %{intent#Css_gen.Color} !important;
+          color: #{Skyline_theme_v1.background#Css_gen.Color} !important;
+          background-color: #{intent#Css_gen.Color} !important;
         }
       |}]
   ;;

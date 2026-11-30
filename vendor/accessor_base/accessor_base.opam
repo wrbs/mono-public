@@ -14,10 +14,9 @@ depends: [
   "ocaml" {>= "5.1.0"}
   "accessor"
   "base"
-  "higher_kinded"
   "ppx_accessor"
   "ppx_jane"
-  "dune"          {>= "3.17.0"}
+  "dune"         {>= "3.17.0"}
 ]
 available: arch != "x86_32"
 conflicts: [

@@ -43,7 +43,7 @@ let app ~dimensions (local_ graph) =
     let time_of_day = render_time_of_day time_of_day in
     View.center ~within:{ width; height } (View.hcat [ date; View.text " "; time_of_day ])
   in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -51,5 +51,5 @@ let command =
   Async.Command.async_or_error
     ~summary:{|A bonsai_term demo showcasing clock!|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

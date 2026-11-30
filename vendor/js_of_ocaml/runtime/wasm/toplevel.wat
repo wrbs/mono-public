@@ -16,6 +16,13 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
+   (@if $portable-int
+   (@then
+      (import "portableint" "int_val_32_exn"
+         (func $int_val_32_exn (param (ref eq)) (param (ref eq)) (result i32)))
+   ))
+(@if (not $wasi)
+(@then
    (import "stdlib" "caml_global_data"
       (global $caml_global_data (mut (ref $block))))
    (import "stdlib" "link_info"
@@ -46,6 +53,8 @@
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
 
+   (@string $realloc_global "Toplevel.realloc_global")
+
    (func (export "caml_terminfo_rows")
       (param (ref eq)) (result (ref eq))
       (ref.i31 (i32.const 0)))
@@ -60,7 +69,13 @@
       (local $new (ref $block))
       (local.set $new_len
          (i32.add
+            (@if $portable-int
+            (@then
+               (call $int_val_32_exn (local.get $len)
+                  (global.get $realloc_global)))
+            (@else
             (i31.get_u (ref.cast (ref i31) (local.get $len)))
+            ))
             (i32.const 2)))
       (if (i32.gt_u (local.get $new_len)
                      (array.len (global.get $caml_global_data)))
@@ -96,7 +111,7 @@
    ;; In OCaml < 5.2, code is a block (array) of bytes values that are
    ;; concatenated into a single string.
 
-(@if (>= ocaml_version (5 2 0))
+(@if (>= $ocaml_version (5 2 0))
 (@then
    (func (export "caml_reify_bytecode")
       (param $code (ref eq)) (param $debug (ref eq)) (param $digest (ref eq))
@@ -201,7 +216,22 @@
             (br $loop)))
       (local.get $acc))
 
-(@if (< ocaml_version (5 3 0))
+   ;; Return the bytecode sections record, or fail like the JS runtime
+   ;; when the program was not compiled with --toplevel (the field is
+   ;; left as the integer 0 instead of a record block).
+   (func $get_sections (result (ref $block))
+      (local $s (ref eq))
+      (local.set $s
+         (array.get $block (global.get $link_info)
+            (global.get $LINK_INFO_SECTIONS)))
+      (if (ref.test (ref i31) (local.get $s))
+         (then
+            (call $caml_failwith
+               (@string "Program not compiled with --toplevel"))
+            (unreachable)))
+      (ref.cast (ref $block) (local.get $s)))
+
+(@if (< $ocaml_version (5 3 0))
 (@then
    (func (export "caml_get_section_table")
       (param (ref eq)) (result (ref eq))
@@ -210,8 +240,7 @@
       (local $crcs (ref eq))
       (local $prim (ref eq))
       (local $dlpt (ref eq))
-      (local.set $sections
-         (ref.cast (ref $block) (array.get $block (global.get $link_info) (global.get $LINK_INFO_SECTIONS))))
+      (local.set $sections (call $get_sections))
       (local.set $symb (array.get $block (local.get $sections) (i32.const 1)))
       (local.set $crcs  (array.get $block (local.get $sections) (i32.const 2)))
       (local.set $prim
@@ -253,11 +282,11 @@
    ;; { symb: GlobalMap.t; crcs: ...; prim: string list; dlpt: string list }
    (func (export "caml_dynlink_get_bytecode_sections")
       (param (ref eq)) (result (ref eq))
-      (array.get $block (global.get $link_info) (global.get $LINK_INFO_SECTIONS)))
+      (call $get_sections))
 
    (func (export "wasm_get_bytecode_sections")
       (param (ref eq)) (result (ref eq))
-      (array.get $block (global.get $link_info) (global.get $LINK_INFO_SECTIONS)))
+      (call $get_sections))
 
    (func (export "wasm_get_runtime_aliases")
       (param (ref eq)) (result (ref eq))
@@ -284,5 +313,5 @@
       (call $caml_failwith
          (@string "caml_invoke_traced_function: not available in Wasm"))
       (unreachable))
-
+))
 )

@@ -48,7 +48,7 @@ module type%template [@modality p = (portable, nonportable)] Start_end_indices =
     :  found:bool
     -> start_idx:int
     -> end_idx:int
-    -> local_ t
+    -> t @ local
     @@ p
 end
 
@@ -85,7 +85,8 @@ let equal_ignore_case char1 char2 =
 ;;
 
 module%template.portable
-  [@inline] Parameterized_over_start_and_end_indices_acquisition
+  [@inline]
+  Parameterized_over_start_and_end_indices_acquisition
     (Start_end_indices : Start_end_indices) =
 struct
   let[@inline] find_start_end_indices ~query ~item () = exclave_

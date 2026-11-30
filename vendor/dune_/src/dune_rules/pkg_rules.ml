@@ -11,6 +11,8 @@ include struct
   module Display = Dune_engine.Display
   module Pkg_info = Lock_dir.Pkg_info
   module Depexts = Lock_dir.Depexts
+  module Digest_feed = Dune_digest.Feed
+  module Dune_dep = Dune_dep
 end
 
 module Variable = struct
@@ -48,40 +50,142 @@ module Variable = struct
 end
 
 module Package_universe = struct
-  (* A type of group of packages that are co-installed. Different
-     package universes are unaware of each other. For example the
-     dependencies of the project and the dependencies of one of the dev
-     tools don't need to be mutually co-installable as they are in
-     different universes. *)
+  (* A type of group of packages that are co-installed. Multiple different
+     versions of a package may be co-installed into the same universe.
+
+     Note that a dev tool universe just contains the package for the dev tool
+     itself and not its dependencies, which are installed into the
+     [Dependencies _] universe for the default context so they may be
+     shared with the project's dependencies. *)
   type t =
-    | Project_dependencies of Context_name.t
+    | Dependencies of Context_name.t
     | Dev_tool of Dune_pkg.Dev_tool.t
 
   let equal a b =
     match a, b with
-    | Project_dependencies a, Project_dependencies b -> Context_name.equal a b
+    | Dependencies a, Dependencies b -> Context_name.equal a b
     | Dev_tool a, Dev_tool b -> Dune_pkg.Dev_tool.equal a b
     | _ -> false
   ;;
 
+  let hash t =
+    match t with
+    | Dependencies context_name ->
+      Tuple.T2.hash Int.hash Context_name.hash (0, context_name)
+    | Dev_tool dev_tool -> Tuple.T2.hash Int.hash Dune_pkg.Dev_tool.hash (1, dev_tool)
+  ;;
+
   let context_name = function
-    | Project_dependencies context_name -> context_name
+    | Dependencies context_name -> context_name
     | Dev_tool _ ->
       (* Dev tools can only be built in the default context. *)
       Context_name.default
   ;;
 
-  let lock_dir t =
-    match t with
-    | Project_dependencies ctx -> Lock_dir.get_exn ctx
-    | Dev_tool dev_tool -> Lock_dir.of_dev_tool dev_tool
-  ;;
-
   let lock_dir_path t =
     match t with
-    | Project_dependencies ctx -> Lock_dir.get_path ctx
+    | Dependencies ctx -> Lock_dir.get_path ctx
     | Dev_tool dev_tool ->
-      Memo.return (Some (Dune_pkg.Lock_dir.dev_tool_lock_dir_path dev_tool))
+      Lock_dir.dev_tool_lock_dir dev_tool |> Option.some |> Memo.return
+  ;;
+
+  let lock_dir t =
+    match t with
+    | Dependencies ctx -> Lock_dir.get_exn ctx
+    | Dev_tool dev_tool -> Lock_dir.of_dev_tool dev_tool
+  ;;
+end
+
+module Pkg_digest = struct
+  module T = struct
+    type t =
+      { name : Package.Name.t
+      ; version : Package_version.t
+      ; lockfile_and_dependency_digest : Dune_digest.t
+        (* A hash of the package's lockfile as well as of the digests of all
+           the package's dependencies. *)
+      }
+
+    let equal { name; version; lockfile_and_dependency_digest } t =
+      Package.Name.equal name t.name
+      && Package_version.equal version t.version
+      && Dune_digest.equal lockfile_and_dependency_digest t.lockfile_and_dependency_digest
+    ;;
+
+    let compare { name; version; lockfile_and_dependency_digest } t =
+      let open Ordering.O in
+      let= () = Package.Name.compare name t.name in
+      let= () = Package_version.compare version t.version in
+      Dune_digest.compare lockfile_and_dependency_digest t.lockfile_and_dependency_digest
+    ;;
+
+    let to_dyn { name; version; lockfile_and_dependency_digest } =
+      Dyn.record
+        [ "name", Package.Name.to_dyn name
+        ; "version", Package_version.to_dyn version
+        ; ( "lockfile_and_dependency_digest"
+          , Dune_digest.to_dyn lockfile_and_dependency_digest )
+        ]
+    ;;
+
+    let hash { name; version; lockfile_and_dependency_digest } =
+      Tuple.T3.hash
+        Package.Name.hash
+        Package_version.hash
+        Dune_digest.hash
+        (name, version, lockfile_and_dependency_digest)
+    ;;
+  end
+
+  include T
+  include Comparable.Make (T)
+
+  let to_string { name; version; lockfile_and_dependency_digest } =
+    sprintf
+      "%s.%s-%s"
+      (Package.Name.to_string name)
+      (Package_version.to_string version)
+      (Dune_digest.to_string lockfile_and_dependency_digest)
+  ;;
+
+  let of_string s =
+    let parse_error msg =
+      User_error.raise [ Pp.textf "Failed to parse %S as a package pkg digest." s; msg ]
+    in
+    match String.lsplit2 s ~on:'.' with
+    | None -> parse_error (Pp.text "Missing '.' between name and version.")
+    | Some (name, rest) ->
+      (match String.rsplit2 rest ~on:'-' with
+       | None -> parse_error (Pp.text "Missing '-' between version and lockfile digest.")
+       | Some (version, lockfile_and_dependency_digest) ->
+         (match Dune_digest.from_hex lockfile_and_dependency_digest with
+          | None ->
+            parse_error
+              (Pp.textf "Failed to parse %S as digest" lockfile_and_dependency_digest)
+          | Some lockfile_and_dependency_digest ->
+            let name = Package.Name.of_string name in
+            let version = Package_version.of_string version in
+            { name; version; lockfile_and_dependency_digest }))
+  ;;
+
+  let digest_feed =
+    Digest_feed.tuple3
+      Package.Name.digest_feed
+      Package_version.digest_feed
+      Digest_feed.digest
+    |> Digest_feed.contramap ~f:(fun { name; version; lockfile_and_dependency_digest } ->
+      name, version, lockfile_and_dependency_digest)
+  ;;
+
+  let create lockfile_pkg depends_pkg_digests =
+    let lockfile_and_dependency_digest =
+      Digest_feed.compute_digest
+        (Digest_feed.tuple2 Lock_dir.Pkg.digest_feed (Digest_feed.list digest_feed))
+        (Dune_pkg.Lock_dir.Pkg.remove_locs lockfile_pkg, depends_pkg_digests)
+    in
+    let name = lockfile_pkg.info.name in
+    let version = lockfile_pkg.info.version in
+    { name; version; lockfile_and_dependency_digest }
   ;;
 end
 
@@ -137,20 +241,16 @@ module Paths = struct
     Path.Build.append_local t.extra_sources extra_source
   ;;
 
-  let make package_universe name =
-    let universe_root =
-      match (package_universe : Package_universe.t) with
+  let make pkg_digest universe =
+    let root =
+      match (universe : Package_universe.t) with
+      | Dependencies ctx ->
+        Path.Build.L.relative
+          Private_context.t.build_dir
+          [ Context_name.to_string ctx; ".pkg"; Pkg_digest.to_string pkg_digest ]
       | Dev_tool dev_tool -> Pkg_dev_tool.universe_install_path dev_tool
-      | Project_dependencies _ ->
-        let build_dir =
-          Path.Build.relative
-            Private_context.t.build_dir
-            (Context_name.to_string (Package_universe.context_name package_universe))
-        in
-        Path.Build.relative build_dir ".pkg"
     in
-    let root = Path.Build.relative universe_root (Package.Name.to_string name) in
-    of_root name ~root
+    of_root pkg_digest.name ~root
   ;;
 
   let make_install_cookie target_dir ~relative = relative target_dir "cookie"
@@ -188,32 +288,42 @@ module Install_cookie = struct
      don't have to know anything about the installation procedure.
   *)
 
-  type t =
-    { files : Path.t list Section.Map.t
-    ; variables : Variable.t list
-    }
+  module Gen = struct
+    type 'files t =
+      { files : 'files
+      ; variables : Variable.t list
+      }
 
-  let to_dyn { files; variables } =
-    let open Dyn in
-    record
-      [ "files", Section.Map.to_dyn (list Path.to_dyn) files
-      ; "variables", list Variable.to_dyn variables
-      ]
-  ;;
+    let to_dyn f { files; variables } =
+      let open Dyn in
+      record [ "files", f files; "variables", list Variable.to_dyn variables ]
+    ;;
+  end
 
-  include Dune_util.Persistent.Make (struct
-      type nonrec t = t
+  type t = Path.t list Section.Map.t Gen.t
+
+  module Persistent = Persistent.Make (struct
+      type nonrec t = (Section.t * Path.t list) list Gen.t
 
       let name = "INSTALL-COOKIE"
-      let version = 2
-      let to_dyn = to_dyn
-      let test_example () = { files = Section.Map.empty; variables = [] }
+      let version = 3
+
+      let to_dyn =
+        let open Dyn in
+        Gen.to_dyn (list (pair Section.to_dyn (list Path.to_dyn)))
+      ;;
+
+      let test_example () = { Gen.files = []; variables = [] }
     end)
 
   let load_exn f =
-    match load f with
-    | Some f -> f
+    match Persistent.load f with
+    | Some f -> { f with files = Section.Map.of_list_exn f.files }
     | None -> User_error.raise ~loc:(Loc.in_file f) [ Pp.text "unable to load" ]
+  ;;
+
+  let dump path (t : t) =
+    Persistent.dump path { t with files = Section.Map.to_list t.files }
   ;;
 end
 
@@ -223,8 +333,11 @@ module Value_list_env = struct
      string (in the style of the PATH variable). *)
   type t = Value.t list Env.Map.t
 
-  let parse_strings s = Bin.parse s |> List.map ~f:(fun s -> Value.String s)
-  let of_env env : t = Env.to_map env |> Env.Map.map ~f:parse_strings
+  let global : t Lazy.t =
+    let parse_strings s = Bin.parse s |> List.map ~f:(fun s -> Value.String s) in
+    let of_env env : t = Env.to_map env |> Env.Map.map ~f:parse_strings in
+    lazy (of_env (Global.env ()))
+  ;;
 
   (* Concatenate a list of values in the style of lists found in
      environment variables, such as PATH *)
@@ -290,7 +403,11 @@ module Env_update = struct
     else (
       match kind with
       | `Colon ->
-        let old_v = Option.value ~default:[] old_v in
+        let old_v =
+          match old_v with
+          | None | Some [] -> [ Value.String "" ]
+          | Some v -> v
+        in
         Some (f ~old_v ~new_v)
       | `Plus ->
         (match old_v with
@@ -328,11 +445,14 @@ module Pkg = struct
     ; build_command : Build_command.t option
     ; install_command : Dune_lang.Action.t option
     ; depends : t list
+    ; depends_on_dune : bool
+      (* whether the package declares a dependency on Dune, even if Dune is stripped from [depends] *)
     ; depexts : Depexts.t list
     ; info : Pkg_info.t
     ; paths : Path.t Paths.t
     ; write_paths : Path.Build.t Paths.t
     ; files_dir : Path.Build.t
+    ; pkg_digest : Pkg_digest.t
     ; mutable exported_env : string Env_update.t list
     }
 
@@ -358,7 +478,7 @@ module Pkg = struct
       | ".hg" | ".git" | "_darcs" | "_opam" | "_build" | "_esy" -> true
       | _ -> false
     in
-    let skip_file = String.is_prefix ~prefix:".#" in
+    let skip_file = String.starts_with ~prefix:".#" in
     let rec loop root acc path =
       let full_path = Path.External.append_local root path in
       Fs_memo.dir_contents (External full_path)
@@ -466,7 +586,7 @@ module Pkg = struct
        for build actions to run successfully, such as $PATH on systems where the
        shell's default $PATH variable doesn't include the location of standard
        programs or build tools (e.g. NixOS). *)
-    Value_list_env.extend_concat_path (Value_list_env.of_env (Global.env ())) package_env
+    Value_list_env.extend_concat_path (Lazy.force Value_list_env.global) package_env
   ;;
 
   let exported_env t = Value_list_env.to_env @@ exported_value_env t
@@ -475,7 +595,7 @@ end
 module Pkg_installed = struct
   type t = { cookie : Install_cookie.t Action_builder.t }
 
-  let of_paths (paths : _ Paths.t) =
+  let of_paths (paths : Path.t Paths.t) =
     let cookie =
       let open Action_builder.O in
       let path = Paths.install_cookie paths in
@@ -535,7 +655,7 @@ module Substitute = struct
       }
 
     let name = "substitute"
-    let version = 2
+    let version = 3
     let bimap t f g = { t with src = f t.src; dst = g t.dst }
     let is_useful_to ~memoize = memoize
 
@@ -543,11 +663,9 @@ module Substitute = struct
       let e =
         let paths (p : Path.t Paths.t) = p.source_dir, p.target_dir, p.name in
         ( paths expander.paths
-        , artifacts
+        , String.Map.to_list artifacts
         , Package.Name.Map.to_list_map depends ~f:(fun _ (m, p) -> m, paths p)
-        , expander.version
-        , expander.context
-        , expander.env )
+        , expander.version )
         |> Digest.generic
         |> Digest.to_string_raw
       in
@@ -704,6 +822,11 @@ module Action_expander = struct
          | "enable" ->
            Memo.return @@ Ok [ Value.String (if present then "enable" else "disable") ]
          | "installed" -> Memo.return @@ Ok [ Value.String (Bool.to_string present) ]
+         | "build-id" ->
+           (* build-id is used by some packages (e.g., relocatable-compiler) for
+              caching across opam switches. Since dune doesn't do this, we use a
+              fixed dummy value that won't collide with real opam build-ids. *)
+           Memo.return @@ Ok [ Value.String "d00ed00ed00ed00ed00ed00ed00ed00e" ]
          | _ ->
            (match paths with
             | None -> Memo.return (Error (`Undefined_pkg_var variable_name))
@@ -774,6 +897,10 @@ module Action_expander = struct
     ;;
 
     let eval_slangs_located t slangs =
+      let slangs =
+        List.map slangs ~f:(fun slang ->
+          Slang.map_loc slang ~f:Dune_pkg.Lock_dir.loc_in_source_tree)
+      in
       Slang_expand.eval_multi_located slangs ~dir:t.paths.source_dir ~f:(slang_expander t)
     ;;
 
@@ -806,27 +933,32 @@ module Action_expander = struct
              let dir = t.paths.source_dir in
              Memo.return @@ Ok (Path.relative dir program)
            | In_path ->
-             let* artifacts = t.artifacts in
-             (match Filename.Map.find artifacts program with
-              | Some s -> Memo.return @@ Ok s
-              | None ->
-                (let path = Global.env () |> Env_path.path in
-                 Which.which ~path program)
-                >>= (function
-                 | Some p -> Memo.return (Ok p)
+             (match program with
+              | "dune" ->
+                let dune = Path.of_string Sys.executable_name in
+                Memo.return @@ Ok dune
+              | program ->
+                let* artifacts = t.artifacts in
+                (match Filename.Map.find artifacts program with
+                 | Some s -> Memo.return @@ Ok s
                  | None ->
-                   let+ depexts = filtered_depexts t in
-                   let hint =
-                     Run_with_path.depexts_hint depexts
-                     |> Option.map ~f:(fun pp -> Format.asprintf "%a" Pp.to_fmt pp)
-                   in
-                   Error
-                     (Action.Prog.Not_found.create
-                        ?hint
-                        ~program
-                        ~context:t.context
-                        ~loc:(Some loc)
-                        ()))))
+                   (let path = Global.env () |> Env_path.path in
+                    Which.which ~path program)
+                   >>= (function
+                    | Some p -> Memo.return (Ok p)
+                    | None ->
+                      let+ depexts = filtered_depexts t in
+                      let hint =
+                        Run_with_path.depexts_hint depexts
+                        |> Option.map ~f:(fun pp -> Format.asprintf "%a" Pp.to_fmt pp)
+                      in
+                      Error
+                        (Action.Prog.Not_found.create
+                           ?hint
+                           ~program
+                           ~context:t.context
+                           ~loc:(Some loc)
+                           ())))))
       in
       Result.map prog ~f:(map_exe t)
     ;;
@@ -1074,111 +1206,345 @@ module Action_expander = struct
 end
 
 module DB = struct
+  let default_system_provided = Package.Name.Set.singleton Dune_pkg.Dune_dep.name
+
+  module Pkg_table = struct
+    module Pkg = Lock_dir.Pkg
+
+    type dep =
+      { dep_pkg : Pkg.t
+      ; dep_loc : Loc.t
+      ; dep_pkg_digest : Pkg_digest.t
+      }
+
+    type entry =
+      { pkg : Pkg.t
+      ; deps : dep list
+      ; has_dune_dep : bool
+      ; pkg_digest : Pkg_digest.t
+      }
+
+    let entries_by_name_of_lock_dir
+          (lock_dir : Dune_pkg.Lock_dir.t)
+          ~platform
+          ~system_provided
+      =
+      let pkgs_by_name = Dune_pkg.Lock_dir.packages_on_platform lock_dir ~platform in
+      let cache =
+        (* Cache so that the digest of each package is only computed once *)
+        Package.Name.Table.create 10
+      in
+      let rec compute_entry (pkg : Pkg.t) ~seen_set ~seen_list =
+        if Package.Name.Set.mem seen_set pkg.info.name
+        then
+          User_error.raise
+            [ Pp.textf "Dependency cycle between packages:"
+            ; Pp.chain
+                (List.rev (pkg :: seen_list))
+                ~f:(fun (pkg : Pkg.t) ->
+                  Pp.textf
+                    "%s.%s"
+                    (Package.Name.to_string pkg.info.name)
+                    (Package_version.to_string pkg.info.version))
+            ];
+        Package.Name.Table.find_or_add cache pkg.info.name ~f:(fun name ->
+          let seen_set = Package.Name.Set.add seen_set name in
+          let seen_list = pkg :: seen_list in
+          let has_dune_dep, deps =
+            Dune_pkg.Lock_dir.Conditional_choice.choose_for_platform pkg.depends ~platform
+            |> Option.value ~default:[]
+            |> List.fold_right
+                 ~init:(false, [])
+                 ~f:
+                   (fun
+                     { Dune_pkg.Lock_dir.Dependency.name; loc = dep_loc }
+                     (has_dune_dep, acc)
+                   ->
+                   match
+                     ( Dune_lang.Package_name.equal name Dune_dep.name
+                     , Package.Name.Set.mem system_provided name )
+                   with
+                   | true, _ -> true, acc
+                   | false, true -> has_dune_dep, acc
+                   | _, false ->
+                     let dep_pkg = Package.Name.Map.find_exn pkgs_by_name name in
+                     let dep_entry = compute_entry dep_pkg ~seen_set ~seen_list in
+                     ( has_dune_dep
+                     , { dep_pkg; dep_loc; dep_pkg_digest = dep_entry.pkg_digest } :: acc
+                     ))
+          in
+          let pkg_digest =
+            Pkg_digest.create
+              pkg
+              (List.map deps ~f:(fun { dep_pkg_digest; _ } -> dep_pkg_digest))
+          in
+          { pkg; deps; has_dune_dep; pkg_digest })
+      in
+      Package.Name.Map.map
+        pkgs_by_name
+        ~f:(compute_entry ~seen_set:Package.Name.Set.empty ~seen_list:[])
+    ;;
+
+    (* Associate each package's digest with the package and its dependencies. *)
+    type t = entry Pkg_digest.Map.t
+
+    let of_lock_dir lock_dir ~platform ~system_provided =
+      entries_by_name_of_lock_dir lock_dir ~platform ~system_provided
+      |> Package.Name.Map.values
+      |> Pkg_digest.Map.of_list_map_exn ~f:(fun entry -> entry.pkg_digest, entry)
+    ;;
+
+    (* Helper which is called when both tables have an entry with the same
+       digest. This happens when two lock directories have a package in common
+       and the transitive dependency closure of the package is identical in both
+       lock directories. Here we assert that the packages and their immediate
+       dependencies are identical as a sanity check. *)
+    let union_check
+          pkg_digest
+          ({ pkg = pkg_a; deps = deps_a; has_dune_dep = _; pkg_digest = _ } as entry)
+          { pkg = pkg_b; deps = deps_b; has_dune_dep = _; pkg_digest = _ }
+      =
+      if not (Pkg.equal (Pkg.remove_locs pkg_a) (Pkg.remove_locs pkg_b))
+      then
+        Code_error.raise
+          "Two packages with the same pkg digest differ in their fields"
+          [ "pkg_digest", Pkg_digest.to_dyn pkg_digest
+          ; "pkg_a", Pkg.to_dyn pkg_a
+          ; "pkg_b", Pkg.to_dyn pkg_b
+          ];
+      List.combine deps_a deps_b
+      |> List.iter ~f:(fun (dep_a, dep_b) ->
+        if not (Pkg.equal (Pkg.remove_locs dep_a.dep_pkg) (Pkg.remove_locs dep_b.dep_pkg))
+        then
+          Code_error.raise
+            "Two packages with the same pkg digest differ in their dependencies"
+            [ "pkg_digest", Pkg_digest.to_dyn pkg_digest
+            ; "pkg_a", Pkg.to_dyn pkg_a
+            ; "pkg_b", Pkg.to_dyn pkg_b
+            ; "dep_of_a", Pkg.to_dyn dep_a.dep_pkg
+            ; "dep_of_b", Pkg.to_dyn dep_b.dep_pkg
+            ]);
+      Some entry
+    ;;
+
+    let empty = Pkg_digest.Map.empty
+    let union = Pkg_digest.Map.union ~f:union_check
+    let union_all = Pkg_digest.Map.union_all ~f:union_check
+
+    let of_dev_tool_deps_if_lock_dir_exists dev_tool ~platform ~system_provided =
+      let+ lock_dir_opt = Lock_dir.of_dev_tool_if_lock_dir_exists dev_tool in
+      Option.map lock_dir_opt ~f:(of_lock_dir ~platform ~system_provided)
+    ;;
+
+    let all_existing_dev_tools =
+      Memo.lazy_ (fun () ->
+        let* platform = Lock_dir.Sys_vars.solver_env in
+        let+ xs =
+          Memo.List.map
+            Pkg_dev_tool.all
+            ~f:
+              (of_dev_tool_deps_if_lock_dir_exists
+                 ~platform
+                 ~system_provided:default_system_provided)
+        in
+        List.filter_opt xs |> union_all)
+    ;;
+  end
+
+  module Id = Id.Make ()
+
   type t =
-    { all : Lock_dir.Pkg.t Package.Name.Map.t
+    { id : Id.t
+    ; pkg_digest_table : Pkg_table.t
     ; system_provided : Package.Name.Set.t
     }
 
-  let equal t { all; system_provided } =
-    Package.Name.Map.equal ~equal:Lock_dir.Pkg.equal t.all all
-    && Package.Name.Set.equal t.system_provided system_provided
+  let equal x y = Id.equal x.id y.id
+
+  let create ~pkg_digest_table ~system_provided =
+    { id = Id.gen (); pkg_digest_table; system_provided }
   ;;
 
-  let get package_universe =
-    let dune = Package.Name.Set.singleton (Package.Name.of_string "dune") in
-    let+ lock_dir = Package_universe.lock_dir package_universe
-    and+ solver_env = Lock_dir.Sys_vars.solver_env () in
-    let all = Dune_pkg.Lock_dir.packages_on_platform lock_dir ~platform:solver_env in
-    { all; system_provided = dune }
+  let pkg_digest_of_name lock_dir platform pkg_name ~system_provided =
+    let entries_by_name =
+      Pkg_table.entries_by_name_of_lock_dir lock_dir ~platform ~system_provided
+    in
+    let entry = Package.Name.Map.find_exn entries_by_name pkg_name in
+    entry.pkg_digest
+  ;;
+
+  let of_ctx =
+    let of_ctx_memo =
+      Memo.create
+        "pkg-db"
+        ~input:
+          (module struct
+            type t = Context_name.t * bool
+
+            let to_dyn = Tuple.T2.to_dyn Context_name.to_dyn Dyn.bool
+            let hash = Tuple.T2.hash Context_name.hash Bool.hash
+            let equal = Tuple.T2.equal Context_name.equal Bool.equal
+          end)
+        (fun (ctx, allow_sharing) ->
+           Per_context.valid ctx
+           >>= function
+           | false ->
+             Code_error.raise "invalid context" [ "context", Context_name.to_dyn ctx ]
+           | true ->
+             (* Dev tools are built in the default context, so allow their
+                dependencies to be shared with the project's if it too is being
+                built in the default context. *)
+             let allow_sharing = allow_sharing && Context_name.is_default ctx in
+             (* Is this value anything other than [default_system_provided]? *)
+             let system_provided = default_system_provided in
+             let+ pkg_digest_table =
+               let* lock_dir = Lock_dir.get_exn ctx
+               and* platform = Lock_dir.Sys_vars.solver_env in
+               (if allow_sharing
+                then Memo.Lazy.force Pkg_table.all_existing_dev_tools
+                else Memo.return Pkg_table.empty)
+               >>| Pkg_table.union
+                     (Pkg_table.of_lock_dir lock_dir ~platform ~system_provided)
+             in
+             create ~pkg_digest_table ~system_provided)
+    in
+    fun ctx ~allow_sharing -> Memo.exec of_ctx_memo (ctx, allow_sharing)
+  ;;
+
+  (* Returns the db for the given context and the digest of the given package
+     within that context. *)
+  let of_project_pkg ctx pkg_name =
+    let* lock_dir = Lock_dir.get_exn ctx
+    and* platform = Lock_dir.Sys_vars.solver_env in
+    let+ t = of_ctx ctx ~allow_sharing:true in
+    t, pkg_digest_of_name lock_dir platform pkg_name ~system_provided:t.system_provided
+  ;;
+
+  (* Returns the db for all dev tools combined with the default context, and
+     the digest for the dev tool's package. *)
+  let of_dev_tool =
+    let system_provided = default_system_provided in
+    let inactive_lockdir =
+      Memo.lazy_ (fun () ->
+        let+ pkg_digest_table = Memo.Lazy.force Pkg_table.all_existing_dev_tools in
+        create ~pkg_digest_table ~system_provided)
+    in
+    let of_dev_tool_memo =
+      Memo.create "pkg-db-dev-tool" ~input:(module Dune_pkg.Dev_tool)
+      @@ fun dev_tool ->
+      let+ lock_dir = Lock_dir.of_dev_tool dev_tool
+      and+ platform = Lock_dir.Sys_vars.solver_env in
+      pkg_digest_of_name
+        lock_dir
+        platform
+        (Pkg_dev_tool.package_name dev_tool)
+        ~system_provided
+    in
+    fun dev_tool ->
+      let+ db =
+        Lock_dir.lock_dir_active Context_name.default
+        >>= function
+        | false -> Memo.Lazy.force inactive_lockdir
+        | true -> of_ctx Context_name.default ~allow_sharing:true
+      and+ pkg_digest = Memo.exec of_dev_tool_memo dev_tool in
+      db, pkg_digest
   ;;
 end
 
 module rec Resolve : sig
-  val resolve
-    :  DB.t
-    -> Loc.t * Package.Name.t
-    -> Package_universe.t
-    -> [ `Inside_lock_dir of Pkg.t | `System_provided ] Memo.t
+  val resolve : DB.t -> Loc.t -> Pkg_digest.t -> Package_universe.t -> Pkg.t Memo.t
 end = struct
   open Resolve
 
   module Input = struct
     type t =
       { db : DB.t
-      ; package : Package.Name.t
+      ; pkg_digest : Pkg_digest.t
       ; universe : Package_universe.t
       }
 
-    let equal { db; package; universe } t =
-      DB.equal db t.db
-      && Package.Name.equal package t.package
+    let equal { db; pkg_digest; universe } t =
+      Pkg_digest.equal pkg_digest t.pkg_digest
       && Package_universe.equal universe t.universe
+      && DB.equal db t.db
     ;;
 
-    let hash { db; package; universe } =
-      Poly.hash (Poly.hash db, Package.Name.hash package, Poly.hash universe)
+    let hash { db = _; pkg_digest; universe } =
+      Tuple.T2.hash Pkg_digest.hash Package_universe.hash (pkg_digest, universe)
     ;;
 
     let to_dyn = Dyn.opaque
   end
 
-  let resolve_impl { Input.db; package = name; universe = package_universe } =
-    match Package.Name.Map.find db.all name with
+  let relocate action =
+    let string_with_vars =
+      String_with_vars.map_loc ~f:Dune_pkg.Lock_dir.loc_in_source_tree
+    in
+    let slang = Slang.map_loc ~f:Dune_pkg.Lock_dir.loc_in_source_tree in
+    let blang = Slang.Blang.map_loc ~f:Dune_pkg.Lock_dir.loc_in_source_tree in
+    Dune_lang.Action.map action ~string_with_vars ~slang ~blang
+  ;;
+
+  let relocate_build b =
+    match (b : Build_command.t) with
+    | Dune -> Build_command.Dune
+    | Action a -> Build_command.Action (relocate a)
+  ;;
+
+  let resolve_impl { Input.db; pkg_digest; universe = package_universe } =
+    match Pkg_digest.Map.find db.pkg_digest_table pkg_digest with
     | None -> Memo.return None
     | Some
-        ({ Lock_dir.Pkg.build_command
-         ; install_command
-         ; depends
-         ; info
-         ; exported_env
-         ; depexts
-         ; enabled_on_platforms = _
-         } as pkg) ->
-      assert (Package.Name.equal name info.name);
-      let* platform = Lock_dir.Sys_vars.solver_env () in
+        { pkg =
+            { Lock_dir.Pkg.build_command
+            ; install_command
+            ; depends = _
+            ; info
+            ; exported_env
+            ; depexts
+            ; enabled_on_platforms = _
+            } as pkg
+        ; deps
+        ; has_dune_dep
+        ; pkg_digest = _
+        } ->
+      assert (Package.Name.equal pkg_digest.name info.name);
+      let* platform = Lock_dir.Sys_vars.solver_env in
       let choose_for_current_platform field =
         Dune_pkg.Lock_dir.Conditional_choice.choose_for_platform field ~platform
       in
-      let depends = choose_for_current_platform depends |> Option.value ~default:[] in
       let* depends =
-        Memo.parallel_map depends ~f:(fun dependency ->
-          resolve db (dependency.loc, dependency.name) package_universe
-          >>| function
-          | `Inside_lock_dir pkg -> Some pkg
-          | `System_provided -> None)
-        >>| List.filter_opt
+        Memo.parallel_map
+          deps
+          ~f:(fun { DB.Pkg_table.dep_pkg = _; dep_loc; dep_pkg_digest } ->
+            let package_universe =
+              match package_universe with
+              | Dev_tool _ ->
+                (* The dependencies of dev tools are installed into the default
+                 context so they may be shared with the project's
+                 dependencies. *)
+                Package_universe.Dependencies Context_name.default
+              | _ -> package_universe
+            in
+            resolve db dep_loc dep_pkg_digest package_universe)
       and+ files_dir =
-        let* lock_dir =
+        let+ lock_dir_path =
           Package_universe.lock_dir_path package_universe >>| Option.value_exn
+        and+ lock_dir = Package_universe.lock_dir package_universe in
+        let version =
+          Option.some_if (Dune_pkg.Lock_dir.uses_versioned_paths lock_dir) info.version
         in
-        let+ files_dir =
-          (* TODO(steve): simplify this once portable lockdirs become the
-             default. This logic currently handles both the cases where
-             lockdirs are non-portable (the files dir won't have a version
-             number in its name) and the case where lockdirs are portable (the
-             solution may have multiple versions of the same package
-             necessitating version numbers in files dirs to prevent
-             collisions). *)
-          let path_without_version =
-            Dune_pkg.Lock_dir.Pkg.files_dir info.name None ~lock_dir
-          in
-          let path_with_version =
-            Dune_pkg.Lock_dir.Pkg.files_dir info.name (Some info.version) ~lock_dir
-          in
-          let+ path_with_version_exists =
-            Fs_memo.dir_exists
-              (Path.source path_with_version |> Path.as_outside_build_dir_exn)
-          in
-          if path_with_version_exists then path_with_version else path_without_version
-        in
-        Path.Build.append_source
-          (Context_name.build_dir (Package_universe.context_name package_universe))
-          files_dir
+        Dune_pkg.Lock_dir.Pkg.files_dir info.name version ~lock_dir:lock_dir_path
+        |> Path.as_in_build_dir_exn
       in
       let id = Pkg.Id.gen () in
-      let write_paths = Paths.make package_universe name ~relative:Path.Build.relative in
+      let write_paths =
+        Paths.make pkg_digest package_universe ~relative:Path.Build.relative
+      in
       let install_command = choose_for_current_platform install_command in
+      let install_command = Option.map install_command ~f:relocate in
       let build_command = choose_for_current_platform build_command in
+      let build_command = Option.map build_command ~f:relocate_build in
       let paths =
         let paths = Paths.map_path write_paths ~f:Path.build in
         match Pkg_toolchain.is_compiler_and_toolchains_enabled info.name with
@@ -1210,11 +1576,13 @@ end = struct
         ; build_command
         ; install_command
         ; depends
+        ; depends_on_dune = has_dune_dep
         ; depexts
         ; paths
         ; write_paths
         ; info
         ; files_dir
+        ; pkg_digest
         ; exported_env = []
         }
       in
@@ -1234,20 +1602,17 @@ end = struct
         "pkg-resolve"
         ~input:(module Input)
         ~human_readable_description:(fun t ->
-          Pp.textf "- package %s" (Package.Name.to_string t.package))
+          Pp.textf "- package %s" (Package.Name.to_string t.pkg_digest.name))
         resolve_impl
     in
-    fun (db : DB.t) (loc, name) package_universe ->
-      if Package.Name.Set.mem db.system_provided name
-      then Memo.return `System_provided
-      else
-        Memo.exec memo { db; package = name; universe = package_universe }
-        >>| function
-        | Some s -> `Inside_lock_dir s
-        | None ->
-          User_error.raise
-            ~loc
-            [ Pp.textf "Unknown package %S" (Package.Name.to_string name) ]
+    fun (db : DB.t) loc pkg_digest package_universe ->
+      Memo.exec memo { db; pkg_digest; universe = package_universe }
+      >>| function
+      | Some s -> s
+      | None ->
+        User_error.raise
+          ~loc
+          [ Pp.textf "Unknown package %S" (Package.Name.to_string pkg_digest.name) ]
   ;;
 end
 
@@ -1356,34 +1721,21 @@ module Install_action = struct
       dst
     ;;
 
-    let readdir path =
-      match Path.Untracked.readdir_unsorted_with_kinds path with
-      | Error _ -> [], []
-      | Ok listing ->
-        List.partition_map listing ~f:(fun (basename, kind) ->
-          let path = Path.relative path basename in
-          match kind with
-          | S_DIR -> Right path
-          | _ -> Left path)
-    ;;
-
-    let rec collect paths acc =
-      match paths with
-      | [] -> acc
-      | path :: paths ->
-        let files, dirs = readdir path in
-        let acc = List.rev_append files acc in
-        collect (List.rev_append dirs paths) acc
-    ;;
-
-    let skip path skip =
-      List.iter skip ~f:(fun s -> assert (Path.equal path (Path.parent_exn s)));
-      let files, dirs = readdir path in
-      let dirs =
-        List.filter_map dirs ~f:(fun path ->
-          if List.mem skip path ~equal:Path.equal then None else Some path)
-      in
-      files, dirs
+    let collect_files ~root ~skip_dirs =
+      List.iter skip_dirs ~f:(fun s -> assert (Path.equal root (Path.parent_exn s)));
+      let path_of ~dir fname = Path.relative root (Filename.concat dir fname) in
+      Fpath.traverse
+        ~dir:(Path.to_string root)
+        ~init:[]
+        ~on_file:(fun ~dir fname acc -> path_of ~dir fname :: acc)
+        ~enter_dir:(fun ~dir fname ->
+          let path = path_of ~dir fname in
+          not (List.mem skip_dirs path ~equal:Path.equal))
+        ~on_error:
+          (`Call
+              (fun ~dir error acc ->
+                if dir = "" then acc else Unix_error.Detailed.raise error))
+        ()
     ;;
 
     let maybe_drop_sandbox_dir path =
@@ -1404,13 +1756,14 @@ module Install_action = struct
       let get = Install.Paths.get install_paths in
       List.concat_map installable_sections ~f:(fun section ->
         let path = get section in
-        let acc, dirs =
+        let files =
           match section with
-          | Lib_root -> skip path [ get Toplevel; get Stublibs; get Lib ]
-          | Share_root -> skip path [ get Share ]
-          | _ -> [], [ path ]
+          | Lib_root ->
+            collect_files ~root:path ~skip_dirs:[ get Toplevel; get Stublibs; get Lib ]
+          | Share_root -> collect_files ~root:path ~skip_dirs:[ get Share ]
+          | _ -> collect_files ~root:path ~skip_dirs:[]
         in
-        collect dirs acc
+        files
         |> List.rev_map ~f:(fun file ->
           let section =
             match
@@ -1421,8 +1774,8 @@ module Install_action = struct
             with
             | None -> section
             | Some section' ->
-              let perm = (Path.Untracked.stat_exn file).st_perm in
-              if Path.Permissions.(test execute perm) then section' else section
+              let perm = (Unix.stat (Path.to_string file)).st_perm in
+              if Permissions.(test execute perm) then section' else section
           in
           section, maybe_drop_sandbox_dir file))
       |> Section.Map.of_list_multi
@@ -1432,15 +1785,16 @@ module Install_action = struct
       match Section.should_set_executable_bit section with
       | false -> ()
       | true ->
+        let dst = Path.to_string dst in
         let permission =
-          let perm = (Path.Untracked.stat_exn dst).st_perm in
-          Path.Permissions.(add execute) perm
+          let perm = (Unix.stat dst).st_perm in
+          Permissions.(add execute) perm
         in
-        Path.chmod dst ~mode:permission
+        Unix.chmod dst permission
     ;;
 
     let read_variables config_file =
-      match Path.Untracked.exists config_file with
+      match Fpath.exists (Path.to_string config_file) with
       | false -> []
       | true ->
         let config =
@@ -1485,15 +1839,19 @@ module Install_action = struct
                 (Loc.pp loc |> Pp.map_tags ~f:(fun Loc.Loc -> User_message.Style.Loc))
                 ++ error
             in
-            User_error.raise
-              [ message_with_loc; Pp.seq (Pp.text "Reason: ") (Pp.text message) ]
+            User_error.raise [ message_with_loc; User_error.reason (Pp.verbatim message) ]
         in
         OpamFile.Dot_config.bindings config
         |> List.map ~f:(fun (name, value) -> Package_variable_name.of_opam name, value)
     ;;
 
-    let install_entry ~src ~install_file ~target_dir (entry : Path.t Install.Entry.t) =
-      match Path.Untracked.exists src, entry.optional with
+    let install_entry
+          ~src
+          ~install_file
+          ~target_dir
+          (entry : Path.t Install.Entry.Expanded.t)
+      =
+      match Fpath.exists (Path.to_string src), entry.optional with
       | false, true -> None
       | false, false ->
         User_error.raise
@@ -1517,6 +1875,39 @@ module Install_action = struct
          Io.portable_hardlink ~src ~dst);
         maybe_set_executable entry.section dst;
         Some (entry.section, dst)
+    ;;
+
+    let rec resolve_symlinks_in dir =
+      match Readdir.read_directory_with_kinds dir with
+      | Error e -> Unix_error.Detailed.raise e
+      | Ok entries ->
+        List.iter entries ~f:(fun (fname, kind) ->
+          let path = Filename.concat dir fname in
+          match (kind : Unix.file_kind) with
+          | S_DIR -> resolve_symlinks_in path
+          | S_LNK ->
+            (match Fpath.follow_symlink path with
+             | Error (Unix_error e) -> Unix_error.Detailed.raise e
+             | Error Not_a_symlink ->
+               Code_error.raise
+                 "resolve_symlinks_in: not a symlink"
+                 [ "path", Dyn.string path ]
+             | Error Max_depth_exceeded ->
+               User_error.raise
+                 [ Pp.textf
+                     "Unable to resolve symlink %s: too many levels of symbolic links"
+                     path
+                 ]
+             | Ok resolved ->
+               (match Unix.lstat resolved with
+                | { Unix.st_kind = S_REG; _ } ->
+                  (* CR-someday rgrinberg: pass chmod:true here? *)
+                  Fpath.unlink_exn path;
+                  Io.portable_hardlink
+                    ~src:(Path.of_string resolved)
+                    ~dst:(Path.of_string path)
+                | _ -> ()))
+          | _ -> ())
     ;;
 
     let action
@@ -1561,14 +1952,14 @@ module Install_action = struct
           (* Read all the artifacts from the .install file produced by
              the build command. This is the happy path where we don't guess
              anything. *)
-          Async.async (fun () -> Path.Untracked.exists install_file)
+          Async.async (fun () -> Fpath.exists (Path.to_string install_file))
           >>= function
           | false -> Fiber.return Section.Map.empty
           | true ->
             let* map =
               let install_entries =
                 let dir = Path.parent_exn install_file in
-                Install.Entry.load_install_file install_file (fun local ->
+                Install.Entry.Expanded.load_install_file install_file (fun local ->
                   Path.append_local dir local)
               in
               let by_src =
@@ -1590,7 +1981,11 @@ module Install_action = struct
                 section, file)
               |> Section.Map.of_list_multi
             in
-            let+ () = Async.async (fun () -> Path.unlink_exn install_file) in
+            let+ () =
+              Async.async (fun () ->
+                (* CR-someday rgrinberg: pass chmod:true here? *)
+                Fpath.unlink_exn (Path.to_string install_file))
+            in
             map
         in
         (* Combine the artifacts declared in the .install, and the ones we discovered
@@ -1598,14 +1993,20 @@ module Install_action = struct
         (* TODO we should make sure that overwrites aren't allowed *)
         Section.Map.union from_install_action from_install_file ~f:(fun _ x y ->
           Some (x @ y))
+        |> Section.Map.map ~f:(List.sort ~compare:Path.compare)
       in
       let* cookies =
         let+ variables = Async.async (fun () -> read_variables config_file) in
-        { Install_cookie.files; variables }
+        { Install_cookie.Gen.files; variables }
       in
-      (* Produce the cookie file in the standard path *)
-      let cookie_file = Path.build @@ Paths.install_cookie' target_dir in
       Async.async (fun () ->
+        (* Resolve symlinks in target_dir so that the cache can store them. The
+         dune cache doesn't support symlinks, so we replace them with hardlinks
+         to their targets. *)
+        if Fpath.exists (Path.Build.to_string target_dir)
+        then resolve_symlinks_in (Path.Build.to_string target_dir);
+        (* Produce the cookie file in the standard path *)
+        let cookie_file = Path.build @@ Paths.install_cookie' target_dir in
         cookie_file |> Path.parent_exn |> Path.mkdir_p;
         Install_cookie.dump cookie_file cookies)
     ;;
@@ -1702,35 +2103,82 @@ let source_rules (pkg : Pkg.t) =
   source_deps, Memo.parallel_iter copy_rules ~f:(fun (loc, copy) -> rule ~loc copy)
 ;;
 
+let rec scan_contents p =
+  let module P = Path.Build in
+  let dir_contents =
+    match Readdir.read_directory_with_kinds (P.to_string p) with
+    | Error (Unix.ENOENT, _, _) ->
+      (* Directory doesn't exist - package has no extra files *)
+      []
+    | Ok dir_contents -> dir_contents
+    | Error e ->
+      Code_error.raise
+        "Failure to enumerate files"
+        [ "error", Unix_error.Detailed.to_dyn e ]
+  in
+  List.fold_left
+    dir_contents
+    ~init:(P.Set.empty, P.Set.empty)
+    ~f:(fun (files, empty_directories) (file_name, file_kind) ->
+      let p = P.relative p file_name in
+      match (file_kind : Unix.file_kind) with
+      | S_REG -> P.Set.add files p, empty_directories
+      | S_DIR ->
+        let recursive_files, recursive_empty_dir = scan_contents p in
+        (match P.Set.is_empty recursive_files, P.Set.is_empty recursive_empty_dir with
+         | true, true ->
+           recursive_files, P.Set.union empty_directories recursive_empty_dir
+         | true, false -> files, P.Set.union empty_directories recursive_empty_dir
+         | false, _ -> P.Set.union files recursive_files, empty_directories)
+      | otherwise ->
+        Code_error.raise
+          "Unsupported directory content"
+          [ "path", P.to_dyn p; "file_kind", File_kind.to_dyn otherwise ])
+;;
+
+let files path =
+  let files, empty_directories = scan_contents path in
+  let to_path_set set =
+    Path.Build.Set.fold
+      set
+      ~f:(fun e acc -> Path.Set.add acc (Path.build e))
+      ~init:Path.Set.empty
+  in
+  let files = to_path_set files in
+  let empty_directories = to_path_set empty_directories in
+  Dep.Set.of_source_files ~files ~empty_directories, files
+;;
+
+let dune_dep =
+  lazy (Sys.executable_name |> Path.External.of_string |> Path.external_ |> Dep.file)
+;;
+
 let build_rule context_name ~source_deps (pkg : Pkg.t) =
   let+ build_action =
     let+ copy_action, build_action, install_action =
       let+ copy_action =
         let+ copy_action =
-          Fs_memo.dir_exists
-            (In_source_dir (Path.Build.drop_build_context_exn pkg.files_dir))
-          >>= function
-          | false -> Memo.return []
-          | true ->
-            let+ deps, source_deps = Source_deps.files (Path.build pkg.files_dir) in
-            let open Action_builder.O in
-            [ Action_builder.with_no_targets
-              @@ (Action_builder.deps deps
-                  >>> (Path.Set.to_list_map source_deps ~f:(fun src ->
-                         let dst =
-                           let local_path =
-                             Path.drop_prefix_exn src ~prefix:(Path.build pkg.files_dir)
-                           in
-                           Path.Build.append_local pkg.write_paths.source_dir local_path
-                         in
-                         Action.progn
-                           [ Action.mkdir (Path.Build.parent_exn dst)
-                           ; Action.copy src dst
-                           ])
-                       |> Action.concurrent
-                       |> Action.Full.make
-                       |> Action_builder.return))
-            ]
+          let+ () = Memo.return () in
+          let open Action_builder.O in
+          [ Action_builder.with_no_targets
+            @@ (Action_builder.of_memo
+                  (Memo.of_thunk (fun () ->
+                     let deps, source_deps = files pkg.files_dir in
+                     Memo.return (source_deps, deps)))
+                |> Action_builder.dyn_deps
+                >>= fun source_deps ->
+                Path.Set.to_list_map source_deps ~f:(fun src ->
+                  let dst =
+                    let prefix = Path.build pkg.files_dir in
+                    let local_path = Path.drop_prefix_exn src ~prefix in
+                    Path.Build.append_local pkg.write_paths.source_dir local_path
+                  in
+                  Action.progn
+                    [ Action.mkdir (Path.Build.parent_exn dst); Action.copy src dst ])
+                |> Action.concurrent
+                |> Action.Full.make
+                |> Action_builder.return)
+          ]
         in
         copy_action
         @ List.map pkg.info.extra_sources ~f:(fun (local, _) ->
@@ -1806,10 +2254,14 @@ let build_rule context_name ~source_deps (pkg : Pkg.t) =
     |> List.concat
     |> Action_builder.progn
   in
-  let deps = Dep.Set.union source_deps (Pkg.package_deps pkg) in
   let open Action_builder.With_targets.O in
-  Action_builder.deps deps
-  |> Action_builder.with_no_targets
+  (let deps =
+     let deps = Dep.Set.union source_deps (Pkg.package_deps pkg) in
+     match pkg.depends_on_dune with
+     | false -> deps
+     | true -> Dep.Set.add deps (Lazy.force dune_dep)
+   in
+   Action_builder.deps deps |> Action_builder.with_no_targets)
   (* TODO should we add env deps on these? *)
   >>> add_env (Pkg.exported_env pkg) build_action
   |> Action_builder.With_targets.add_directories
@@ -1849,17 +2301,15 @@ let setup_pkg_install_alias =
     (* Fetching the package target implies that we will also fetch the extra
        sources. *)
     let open Action_builder.O in
-    let project_deps : Package_universe.t = Project_dependencies ctx_name in
-    let* packages =
+    let* pkg_digests =
       Action_builder.of_memo
         (let open Memo.O in
-         let+ lock_dir = Package_universe.lock_dir project_deps
-         and+ platform = Lock_dir.Sys_vars.solver_env () in
-         Dune_pkg.Lock_dir.Packages.pkgs_on_platform_by_name lock_dir.packages ~platform)
+         let+ db = DB.of_ctx ctx_name ~allow_sharing:true in
+         Pkg_digest.Map.values db.pkg_digest_table
+         |> List.map ~f:(fun { DB.Pkg_table.pkg_digest; _ } -> pkg_digest))
     in
-    Dune_lang.Package_name.Map.keys packages
-    |> List.map ~f:(fun pkg ->
-      Paths.make ~relative:Path.Build.relative project_deps pkg
+    List.map pkg_digests ~f:(fun pkg_digest ->
+      Paths.make ~relative:Path.Build.relative pkg_digest (Dependencies ctx_name)
       |> Paths.target_dir
       |> Path.build)
     |> Action_builder.paths
@@ -1887,22 +2337,9 @@ let setup_pkg_install_alias =
     |> Gen_rules.rules_here
 ;;
 
-let setup_package_rules ~package_universe ~dir ~pkg_name : Gen_rules.result Memo.t =
-  let name = User_error.ok_exn (Package.Name.of_string_user_error (Loc.none, pkg_name)) in
-  let* db = DB.get package_universe in
-  let* pkg =
-    Resolve.resolve db (Loc.none, name) package_universe
-    >>| function
-    | `Inside_lock_dir pkg -> pkg
-    | `System_provided ->
-      User_error.raise
-        (* TODO loc *)
-        [ Pp.textf
-            "There are no rules for %S because it's set as provided by the system"
-            (Package.Name.to_string name)
-        ]
-  in
-  let paths = Paths.make package_universe name ~relative:Path.Build.relative in
+let setup_package_rules db ~package_universe ~dir ~pkg_digest : Gen_rules.result Memo.t =
+  let* pkg = Resolve.resolve db Loc.none pkg_digest package_universe in
+  let paths = Paths.make pkg.pkg_digest package_universe ~relative:Path.Build.relative in
   let+ directory_targets =
     let map =
       let target_dir = paths.target_dir in
@@ -1932,12 +2369,11 @@ let setup_rules ~components ~dir ctx =
      the value of [Pkg_dev_tool.install_path_base_dir_name]. *)
   assert (String.equal Pkg_dev_tool.install_path_base_dir_name ".dev-tool");
   match Context_name.is_default ctx, components with
-  | true, [ ".dev-tool"; pkg_name; pkg_dep_name ] ->
-    setup_package_rules
-      ~package_universe:
-        (Dev_tool (Package.Name.of_string pkg_name |> Dune_pkg.Dev_tool.of_package_name))
-      ~dir
-      ~pkg_name:pkg_dep_name
+  | true, [ ".dev-tool"; dev_tool_package_name ] ->
+    let pkg_name = Package.Name.of_string dev_tool_package_name in
+    let dev_tool = Pkg_dev_tool.of_package_name pkg_name in
+    let* db, pkg_digest = DB.of_dev_tool (Dune_pkg.Dev_tool.of_package_name pkg_name) in
+    setup_package_rules db ~package_universe:(Dev_tool dev_tool) ~dir ~pkg_digest
   | true, [ ".dev-tool" ] ->
     Gen_rules.make
       ~build_dir_only_sub_dirs:
@@ -1950,8 +2386,15 @@ let setup_rules ~components ~dir ctx =
         (Gen_rules.Build_only_sub_dirs.singleton ~dir Subdir_set.all)
       (Memo.return Rules.empty)
     |> Memo.return
-  | _, [ ".pkg"; pkg_name ] ->
-    setup_package_rules ~package_universe:(Project_dependencies ctx) ~dir ~pkg_name
+  | _, [ ".pkg"; pkg_digest_string ] ->
+    (* Only generate pkg rules if there is a lock dir for that context *)
+    let* lock_dir_active = Lock_dir.lock_dir_active ctx in
+    (match lock_dir_active with
+     | false -> Memo.return @@ Gen_rules.make (Memo.return Rules.empty)
+     | true ->
+       let pkg_digest = Pkg_digest.of_string pkg_digest_string in
+       let* db = DB.of_ctx ctx ~allow_sharing:true in
+       setup_package_rules db ~package_universe:(Dependencies ctx) ~dir ~pkg_digest)
   | _, ".pkg" :: _ :: _ ->
     Memo.return @@ Gen_rules.redirect_to_parent Gen_rules.Rules.empty
   | true, ".dev-tool" :: _ :: _ :: _ ->
@@ -1965,11 +2408,9 @@ let setup_rules ~components ~dir ctx =
   | _ -> Memo.return @@ Gen_rules.rules_here Gen_rules.Rules.empty
 ;;
 
-let db_project context = DB.get (Project_dependencies context)
-
-let resolve_pkg_project context pkg =
-  let* db = db_project context in
-  Resolve.resolve db pkg (Project_dependencies context)
+let resolve_pkg_dep context (loc, package_name) =
+  let* db, pkg_digest = DB.of_project_pkg context package_name in
+  Resolve.resolve db loc pkg_digest (Dependencies context)
 ;;
 
 let ocaml_toolchain context =
@@ -1978,13 +2419,11 @@ let ocaml_toolchain context =
       "Loading OCaml toolchain from Lock directory for context %S"
       (Context_name.to_string context))
   @@ fun () ->
-  (let* lock_dir = Lock_dir.get_exn context in
-   match lock_dir.ocaml with
-   | None -> Memo.return `System_provided
-   | Some ocaml -> resolve_pkg_project context ocaml)
-  >>| function
-  | `System_provided -> None
-  | `Inside_lock_dir pkg ->
+  let* lock_dir = Lock_dir.get_exn context in
+  match lock_dir.ocaml with
+  | None -> Memo.return None
+  | Some ocaml ->
+    let+ pkg = resolve_pkg_dep context ocaml in
     let toolchain =
       let open Action_builder.O in
       let transitive_deps = pkg :: Pkg.deps_closure pkg in
@@ -2010,19 +2449,21 @@ let ocaml_toolchain context =
 ;;
 
 let all_deps universe =
-  let* db = DB.get universe in
-  Dune_lang.Package_name.Map.values db.all
-  |> Memo.parallel_map ~f:(fun (package : Lock_dir.Pkg.t) ->
-    let package = package.info.name in
-    Resolve.resolve db (Loc.none, package) universe
-    >>| function
-    | `Inside_lock_dir pkg -> Some pkg
-    | `System_provided -> None)
-  >>| List.filter_opt
+  let* db =
+    match (universe : Package_universe.t) with
+    | Dependencies ctx ->
+      (* Disallow sharing so that the only packages in the DB are the ones from
+         the universe's respective lock directory. *)
+      DB.of_ctx ctx ~allow_sharing:false
+    | Dev_tool tool -> DB.of_dev_tool tool >>| fst
+  in
+  Pkg_digest.Map.values db.pkg_digest_table
+  |> Memo.parallel_map ~f:(fun { DB.Pkg_table.pkg_digest; _ } ->
+    Resolve.resolve db Loc.none pkg_digest universe)
   >>| Pkg.top_closure
 ;;
 
-let all_project_deps context = all_deps (Project_dependencies context)
+let all_project_deps context = all_deps (Dependencies context)
 
 let which context =
   let artifacts_and_deps =
@@ -2052,7 +2493,7 @@ let ocamlpath universe =
     | String s -> Path.of_filename_relative_to_initial_cwd s)
 ;;
 
-let project_ocamlpath context = ocamlpath (Project_dependencies context)
+let project_ocamlpath context = ocamlpath (Dependencies context)
 let dev_tool_ocamlpath dev_tool = ocamlpath (Dev_tool dev_tool)
 let lock_dir_active = Lock_dir.lock_dir_active
 let lock_dir_path = Lock_dir.get_path
@@ -2064,12 +2505,9 @@ let dev_tool_env tool =
       "lock directory environment for dev tools %S"
       (Package.Name.to_string package_name))
   @@ fun () ->
-  let universe : Package_universe.t = Dev_tool tool in
-  let* db = DB.get universe in
-  Resolve.resolve db (Loc.none, package_name) universe
-  >>| function
-  | `System_provided -> assert false
-  | `Inside_lock_dir pkg -> Pkg.exported_env pkg
+  let* db, pkg_digest = DB.of_dev_tool tool in
+  let+ pkg = Resolve.resolve db Loc.none pkg_digest (Dev_tool tool) in
+  Pkg.exported_env pkg
 ;;
 
 let exported_env context =
@@ -2087,14 +2525,11 @@ let find_package ctx pkg =
   >>= function
   | false -> Memo.return None
   | true ->
-    resolve_pkg_project ctx (Loc.none, pkg)
-    >>| (function
-     | `System_provided -> Action_builder.return ()
-     | `Inside_lock_dir pkg ->
-       let open Action_builder.O in
+    let+ pkg = resolve_pkg_dep ctx (Loc.none, pkg) in
+    Some
+      (let open Action_builder.O in
        let+ _cookie = (Pkg_installed.of_paths pkg.paths).cookie in
        ())
-    >>| Option.some
 ;;
 
 let all_filtered_depexts context =
@@ -2104,4 +2539,11 @@ let all_filtered_depexts context =
     Action_expander.Expander.filtered_depexts expander)
   >>| List.concat
   >>| List.sort_uniq ~compare:String.compare
+;;
+
+let pkg_digest_of_project_dependency ctx package_name =
+  let+ db = DB.of_ctx ctx ~allow_sharing:false in
+  Pkg_digest.Map.keys db.pkg_digest_table
+  |> List.find ~f:(fun (pkg_digest : Pkg_digest.t) ->
+    Package.Name.equal pkg_digest.name package_name)
 ;;

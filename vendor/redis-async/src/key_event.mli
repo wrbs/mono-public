@@ -23,3 +23,31 @@ type t =
   | `xadd (** xadd *)
   ]
 [@@deriving sexp_of, enumerate, string]
+
+(** Which family of channels Redis publishes on. With neither, it publishes nothing.
+
+    There's an assumption here that multiple database numbers are not in use. *)
+module Notification_class : sig
+  type t =
+    | Keyspace
+    | Keyevent
+  [@@deriving sexp_of, enumerate]
+
+  (** The topic prefix for key notifications: either "__keyspace@0__:" or
+      "__keyevent@0__:" *)
+  val topic_prefix : t -> string
+
+  (** How long the topic prefix is: 15 characters *)
+  val prefix_length : int
+end
+
+(** A [notify-keyspace-events] configuration value enabling exactly [events] on exactly
+    [classes]. Prefer this over assembling the characters by hand: several events share a
+    character, and Redis's [A] shorthand is not [all], as it omits new-key events.
+
+    Redis reorders the value when it stores it, so a [CONFIG GET] response cannot be
+    compared against this string directly. *)
+val notify_keyspace_events_config
+  :  classes:Notification_class.t list
+  -> events:t list
+  -> string

@@ -8,7 +8,8 @@ let sprintf = Printf.sprintf
 exception No_variant_match
 
 [%%template
-external maybe_globalize_string : string @ local -> string = "%obj_dup" [@@mode local]
+external maybe_globalize_string : string @ local -> string @@ portable = "%obj_dup"
+[@@mode local]
 
 let[@mode global] maybe_globalize_string s = s
 

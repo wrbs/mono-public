@@ -1,8 +1,8 @@
 # JavaScript Interop
 
 For the most part, you should be able to write web apps with pure OCaml.
-But in some [lower-level use cases](./low_level_vdom.md), you might need
-to interact with runtime JavaScript APIs.
+But in some [lower-level use cases](/docs/how_to/low_level_vdom.md), you
+might need to interact with runtime JavaScript APIs.
 
 This article will be most useful for maintainers of low-level tools /
 components.
@@ -18,11 +18,9 @@ You should treat:
 With particular scrutiny, as much of it cannot be checked by the
 compiler. Additionally, since most tests run in
 [Node.js](https://nodejs.org/en) (possibly with
-[JSDom](./testing.md#jsdom)), you should thoroughly manually test these
-kinds of changes.
+[JSDom](https://github.com/jsdom/jsdom)), you should thoroughly manually
+test these kinds of changes.
 
-```{=html}
-```
 ## `Js_of_ocaml` and `ppx_js`
 
 [`js_of_ocaml`](https://github.com/ocsigen/js_of_ocaml) is a compiler
@@ -50,15 +48,10 @@ example, `Js.string` and `Js.float` convert OCaml strings / floats to
 JavaScript strings / floats, and `Js.to_string` and `Js.to_float`
 convert back.
 
-```{=html}
-<aside>
-```
-If some external API takes an arbitrary type, passing in + pulling out
-OCaml values is fine, as long as they will only ever be used from OCaml
-code, and will only be stored by the external system.
-```{=html}
-</aside>
-```
+> If some external API takes an arbitrary type, passing in + pulling out
+> OCaml values is fine, as long as they will only ever be used from
+> OCaml code, and will only be stored by the external system.
+
 In JavaScript, almost everything is an
 [object](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object);
 i.e. values have various properties and methods.
@@ -156,3 +149,4 @@ A few things to keep in mind:
     might change during runtime
 -   Never use `Obj.magic`. `Js.Unsafe.coerce` is also very unsafe, but
     it will at least enforce that you are coercing between `Js.t`s.
+

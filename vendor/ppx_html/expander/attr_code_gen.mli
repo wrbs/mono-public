@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open! Ppx_html_syntax
 open! Ppxlib
 

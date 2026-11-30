@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 let name_of_type_name ~prefix = function
   | "t" -> prefix

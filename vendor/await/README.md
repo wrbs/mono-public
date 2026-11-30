@@ -17,7 +17,7 @@ let increment (await: Await.t @ local)
               (mutex: 'k Await.Mutex.t @ local)
               (counter: (int ref, 'k) Capsule.Data.t @ local) =
   Await.Mutex.with_access await mutex ~f:(fun access ->
-    let counter = Capsule.Data.(unwrap [@mode local]) ~access counter in
+    let counter = (Capsule.Data.unwrap [@mode local]) ~access counter in
     counter := !counter + 1) [@nontail]
 ```
 

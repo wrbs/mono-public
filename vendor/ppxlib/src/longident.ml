@@ -69,5 +69,9 @@ let parse s =
         | [] -> assert false
         | s :: l -> Ldot (unflatten ~init:(Lident s) l, group))
 
+let unflatten = function
+  | [] -> None
+  | head :: tail -> Some(unflatten ~init:(Lident head) tail)
+
 module Map = Map.Make (T)
 module Set = Set.Make (T)

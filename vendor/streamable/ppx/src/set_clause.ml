@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 include Keyed_container_clause.Make (struct
@@ -11,7 +11,7 @@ include Keyed_container_clause.Make (struct
     module Parameterized_form = struct
       let name = "Set"
       let arity = 2
-      let key_type ~type_parameters = Some (List.nth_exn type_parameters 0)
+      let key_type ~type_parameters = Some (List.nth type_parameters 0)
       let value_types ~type_parameters:_ = []
     end
 

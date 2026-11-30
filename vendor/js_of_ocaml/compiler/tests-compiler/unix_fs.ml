@@ -286,7 +286,7 @@ f (); Sys.chdir "/static"; f () |};
     Failure("caml_unix_lstat: not implemented")
     |}]
 
-let%expect_test "Unix.opendir" =
+let%expect_test ("Unix.opendir" [@when target_engine <> "quickjs"]) =
   compile_and_run
     ~unix:true
     {|
@@ -318,8 +318,12 @@ let f () =
     print_endline "got directory handle";
     read dh;
     read dh;
+    read dh;
+    read dh;
     fail Unix.readdir dh;
     Unix.rewinddir dh;
+    read dh;
+    read dh;
     read dh;
     read dh;
     fail Unix.readdir  dh;
@@ -346,9 +350,13 @@ let () = f (); Sys.chdir "/static"; f () |};
     got directory handle
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 1>
@@ -361,9 +369,13 @@ let () = f (); Sys.chdir "/static"; f () |};
     got directory handle
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 1>
@@ -373,7 +385,7 @@ let () = f (); Sys.chdir "/static"; f () |};
     Unix.Unix_error(Unix.EBADF, "readdir", "<PATH>")
     |}]
 
-let%expect_test "Unix.opendir - empty path" =
+let%expect_test ("Unix.opendir - empty path" [@when target_engine <> "quickjs"]) =
   compile_and_run
     ~unix:true
     {|
@@ -402,12 +414,16 @@ let f () =
     let oc = open_out "ccc" in
     close_out oc;
     print_endline "files created";
-    let dh = Unix.opendir "" in
+    let dh = Unix.opendir "." in
     print_endline "got directory handle";
+    read dh;
+    read dh;
     read dh;
     read dh;
     fail Unix.readdir dh;
     Unix.rewinddir dh;
+    read dh;
+    read dh;
     read dh;
     read dh;
     fail Unix.readdir  dh;
@@ -435,9 +451,13 @@ let () = f (); Sys.chdir "/static"; f () |};
     got directory handle
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 1>
@@ -450,9 +470,13 @@ let () = f (); Sys.chdir "/static"; f () |};
     got directory handle
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 2>
+    <file 3>
+    <file 4>
     End_of_file
     <file 1>
     <file 1>

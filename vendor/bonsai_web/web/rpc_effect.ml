@@ -494,63 +494,6 @@ end
 module Polling_state_rpc = struct
   open Rpc_effect_kernel
 
-  let dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    rpc
-    ?(where_to_connect = default_for_one_shot)
-    (local_ graph)
-    =
-    Polling_state_rpc.dispatcher
-      ~here
-      ?sexp_of_query
-      ?sexp_of_response
-      ?on_forget_client_error
-      rpc
-      ~where_to_connect
-      graph
-  ;;
-
-  let babel_dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    caller
-    ?(where_to_connect = default_for_one_shot)
-    (local_ graph)
-    =
-    Polling_state_rpc.babel_dispatcher
-      ~here
-      ?sexp_of_query
-      ?sexp_of_response
-      ?on_forget_client_error
-      caller
-      ~where_to_connect
-      graph
-  ;;
-
-  let versioned_polling_state_dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    caller
-    ?(where_to_connect = default_for_one_shot)
-    (local_ graph)
-    =
-    Polling_state_rpc.versioned_polling_state_dispatcher
-      ~here
-      ?sexp_of_query
-      ?sexp_of_response
-      ?on_forget_client_error
-      caller
-      ~where_to_connect
-      graph
-  ;;
-
   let poll
     ~(here : [%call_pos])
     ?sexp_of_query
@@ -656,35 +599,6 @@ module Polling_state_rpc = struct
       graph
   ;;
 
-  let manual_poll
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ~equal_query
-    ?equal_response
-    ?clear_when_deactivated
-    ?intercept_query
-    ?on_response_received
-    rpc
-    ?(where_to_connect = default_for_polling)
-    ~output_type
-    (local_ graph)
-    =
-    Polling_state_rpc.manual_poll
-      ~here
-      ?sexp_of_query
-      ?sexp_of_response
-      ~equal_query
-      ?equal_response
-      ?clear_when_deactivated
-      ?intercept_query
-      ?on_response_received
-      rpc
-      ~where_to_connect
-      ~output_type
-      graph
-  ;;
-
   let shared_poller
     ~(here : [%call_pos])
     m
@@ -711,6 +625,310 @@ module Polling_state_rpc = struct
       ~every
       graph
   ;;
+
+  module Expert = struct
+    let dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      rpc
+      ?(where_to_connect = default_for_one_shot)
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.dispatcher
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ?on_forget_client_error
+        rpc
+        ~where_to_connect
+        graph
+    ;;
+
+    let poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.poll_until_ok
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        rpc
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~retry_interval
+        ~output_type
+        query
+        graph
+    ;;
+
+    let poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.poll_until_condition_met
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        rpc
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~condition
+        ~output_type
+        query
+        graph
+    ;;
+
+    let babel_dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      caller
+      ?(where_to_connect = default_for_one_shot)
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.babel_dispatcher
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ?on_forget_client_error
+        caller
+        ~where_to_connect
+        graph
+    ;;
+
+    let babel_poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      caller
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.babel_poll_until_ok
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        caller
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~retry_interval
+        ~output_type
+        query
+        graph
+    ;;
+
+    let babel_poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      caller
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.babel_poll_until_condition_met
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        caller
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~condition
+        ~output_type
+        query
+        graph
+    ;;
+
+    let versioned_polling_state_dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      caller
+      ?(where_to_connect = default_for_one_shot)
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.versioned_polling_state_dispatcher
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ?on_forget_client_error
+        caller
+        ~where_to_connect
+        graph
+    ;;
+
+    let versioned_polling_state_poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      caller
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.versioned_polling_state_poll_until_ok
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        caller
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~retry_interval
+        ~output_type
+        query
+        graph
+    ;;
+
+    let versioned_polling_state_poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      caller
+      ?(where_to_connect = default_for_polling)
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.versioned_polling_state_poll_until_condition_met
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        caller
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~condition
+        ~output_type
+        query
+        graph
+    ;;
+
+    let manual_poll
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ?(where_to_connect = default_for_polling)
+      ~output_type
+      (local_ graph)
+      =
+      Polling_state_rpc.Expert.manual_poll
+        ~here
+        ?sexp_of_query
+        ?sexp_of_response
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        rpc
+        ~where_to_connect
+        ~output_type
+        graph
+    ;;
+  end
 end
 
 module Status = Rpc_effect_kernel.Status

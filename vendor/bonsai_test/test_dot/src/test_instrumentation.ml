@@ -19,7 +19,8 @@ module Expect_test_config = struct
   let sanitize = Expect_test_helpers_core.hide_positions_in_string
 end
 
-let start_timer label =
+let start_timer entry =
+  let label = Bonsai.Private.Instrumentation.Profiled_event.For_testing.to_string entry in
   print_endline [%string "start-%{label}"];
   label
 ;;
@@ -103,14 +104,16 @@ let instrument_computation component =
   let graph_info = ref Graph_info.empty in
   let print_graph_info_on_update = ref false in
   let raw_computation = Bonsai.Private.top_level_handle component in
+  let set_latest_graph_info gm =
+    graph_info := gm;
+    if !print_graph_info_on_update then print_graph_info !graph_info
+  in
   let instrumented_computation =
-    Bonsai.Private.Instrumentation.For_testing.instrument_for_profiling
-      ~set_latest_graph_info:(fun gm ->
-        graph_info := gm;
-        if !print_graph_info_on_update then print_graph_info !graph_info)
-      ~start_timer
-      ~stop_timer
-      raw_computation
+    raw_computation
+    |> Graph_info.iter_graph_updates ~on_update:set_latest_graph_info
+    |> Bonsai.Private.Instrumentation.For_testing.instrument_for_profiling
+         ~start_timer
+         ~stop_timer
   in
   print_graph_info !graph_info;
   print_graph_info_on_update := true;
@@ -355,10 +358,10 @@ let%expect_test "state" =
   Handle.show handle;
   [%expect
     {|
-    start-##leaf0-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    stop-##leaf0-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    start-##leaf0-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    stop-##leaf0-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    start-##leaf0 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    stop-##leaf0 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    start-##leaf0 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    stop-##leaf0 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
     2
     |}]
 ;;
@@ -410,10 +413,10 @@ let%expect_test "dynamic_state" =
   Handle.recompute_view handle;
   [%expect
     {|
-    start-##leaf1-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    stop-##leaf1-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    start-##leaf1-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
-    stop-##leaf1-apply_action lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    start-##leaf1 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    stop-##leaf1 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    start-##leaf1 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
+    stop-##leaf1 lib/bonsai/test/test_dot/src/test_instrumentation.ml:LINE:COL _1
     |}];
   Handle.show handle;
   [%expect {| 2 |}]

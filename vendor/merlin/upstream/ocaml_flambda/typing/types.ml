@@ -28,6 +28,11 @@ module Rigid_name = struct
         }
     | KAtom of Path.t
     | Param of int
+    | Provenance of
+        { id : int;
+          ty : Format_doc.doc;
+          plural : bool
+        }
     | Unknown of unknown_id
 
   let compare a b =
@@ -40,13 +45,16 @@ module Rigid_name = struct
         if h != 0 then h else Int.compare a1.arg_index a2.arg_index
       | KAtom p1, KAtom p2 -> Path.compare p1 p2
       | Param x, Param y -> Int.compare x y
+      | Provenance x, Provenance y -> Int.compare x.id y.id
       | Atom _, _ -> -1
       | _, Atom _ -> 1
       | KAtom _, _ -> -1
       | _, KAtom _ -> 1
+      | Param _, _ -> -1
+      | _, Param _ -> 1
+      | Provenance _, _ -> -1
+      | _, Provenance _ -> 1
       | Unknown x, Unknown y -> Shape.Uid.compare x y
-      | Unknown _, _ -> 1
-      | _, Unknown _ -> -1
 
   let to_string = function
     | Atom { constr; arg_index } ->
@@ -56,6 +64,8 @@ module Rigid_name = struct
       let path_s = Format_doc.asprintf "%a" Path.print path in
       Printf.sprintf "katom[%s]" path_s
     | Param i -> Printf.sprintf "param[%d]" i
+    | Provenance { id; ty; plural = _ } ->
+      Format_doc.asprintf "provenance[%d:%a]" id Format_doc.pp_doc ty
     | Unknown id ->
       Format.asprintf "unknown[%a]" Shape.Uid.print id
 
@@ -64,6 +74,8 @@ module Rigid_name = struct
   let katom path = KAtom path
 
   let param i = Param i
+
+  let provenance ~id ~ty ~plural = Provenance { id; ty; plural }
 
   let unknown uid = Unknown uid
 end
@@ -126,10 +138,10 @@ type mod_bounds =
   }
 
 module With_bounds_type_info = struct
-  type t = {relevant_axes : Jkind_axis.Axis_set.t } [@@unboxed]
+  type t = { bounds_mask : Axis_lattice.t } [@@unboxed]
 
-  let join { relevant_axes = axes1 } { relevant_axes = axes2 } =
-    { relevant_axes = Jkind_axis.Axis_set.union axes1 axes2 }
+  let join { bounds_mask = bounds1 } { bounds_mask = bounds2 } =
+    { bounds_mask = Axis_lattice.join bounds1 bounds2 }
 end
 
 type transient_expr =
@@ -150,6 +162,7 @@ and type_desc =
   | Ttuple of (string option * type_expr) list
   | Tunboxed_tuple of (string option * type_expr) list
   | Tconstr of Path.t * type_expr list * abbrev_memo ref
+  | Tmod of type_expr * mod_bounds
   | Tobject of type_expr * (Path.t * type_expr list) option ref
   | Tfield of string * field_kind * type_expr * type_expr
   | Tquote of type_expr
@@ -162,8 +175,9 @@ and type_desc =
   | Tunivar of { name : string option; jkind : jkind_lr }
   | Tpoly of type_expr * type_expr list
   | Trepr of type_expr * Jkind_types.Sort.univar list
-  | Tpackage of Path.t * (Longident.t * type_expr) list
+  | Tpackage of package
   | Tof_kind of jkind_lr
+  | Tbox of type_expr
 
 and arg_label =
   | Nolabel
@@ -173,6 +187,10 @@ and arg_label =
 
 and arrow_desc =
   arg_label * Mode.Alloc.lr * Mode.Alloc.lr
+
+and package =
+    { pack_path : Path.t;
+      pack_cstrs : (string list * type_expr) list }
 
 and row_desc =
     { row_fields: (label * row_field) list;
@@ -187,13 +205,14 @@ and fixed_explanation =
   | Rigid
   | Fixed_existential
 and row_field = [`some] row_field_gen
+and row_field_cell = [`some | `none] row_field_gen ref
 and _ row_field_gen =
     RFpresent : type_expr option -> [> `some] row_field_gen
   | RFeither :
       { no_arg: bool;
         arg_type: type_expr list;
         matched: bool;
-        ext: [`some | `none] row_field_gen ref} -> [> `some] row_field_gen
+        ext: row_field_cell} -> [> `some] row_field_gen
   | RFabsent : [> `some] row_field_gen
   | RFnone : [> `none] row_field_gen
 
@@ -237,7 +256,8 @@ and 'd with_bounds =
 
 and 'layout jkind_base =
   | Layout of 'layout
-  | Kconstr of Path.t
+  | Kconstr of
+      Path.t * Jkind_types.Scannable_axes.t * Jkind_types.Kind_operator.t
 
 and ('layout, 'd) base_and_axes =
   { base : 'layout jkind_base;
@@ -340,18 +360,25 @@ and method_privacy =
      0 <= may_pos <= pos
      0 <= may_weak <= may_neg <= neg
      0 <= inj
+   may_pos/may_neg mean possible positive/negative occurrences;
+     thus, may_pos + may_neg = invariant
    Additionally, the following implications are valid
      pos => inj
      neg => inj
    Examples:
-     type 'a t        : may_pos + may_neg + may_weak
+     type 'a t        : may_pos + may_neg
+     type +'a t       : may_pos
+     type -'a t       : may_neg
+     type +-'a t      : null (no occurrence of 'a assured)
+     type !'a t       : may_pos + may_neg + inj
+     type +!'a t      : may_pos + inj
+     type -!'a t      : may_neg + inj
+     type +-!'a t     : inj
      type 'a t = 'a   : pos
      type 'a t = 'a -> unit : neg
      type 'a t = ('a -> unit) -> unit : pos + may_weak
      type 'a t = A of (('a -> unit) -> unit) : pos
      type +'a p = ..  : may_pos + inj
-     type +!'a t      : may_pos + inj
-     type -!'a t      : may_neg + inj
      type 'a t = A    : inj
  *)
 
@@ -377,6 +404,7 @@ module Variance = struct
   let unknown = 7
   let full = single Inv
   let covariant = single Pos
+  let contravariant = single Neg
   let swap f1 f2 v v' =
     set_if (mem f2 v) f1 (set_if (mem f1 v) f2 v')
   let conjugate v =
@@ -454,7 +482,7 @@ and type_decl_kind =
   (label_declaration, label_declaration, constructor_declaration) type_kind
 
 and unsafe_mode_crossing =
-  { unsafe_mod_bounds : Mode.Crossing.t
+  { unsafe_mod_bounds : mod_bounds
   ; unsafe_with_bounds : (allowed * disallowed) with_bounds
   }
 
@@ -493,9 +521,11 @@ and mixed_block_element =
   | Vec128
   | Vec256
   | Vec512
+  | Mask
   | Word
   | Product of mixed_product_shape
   | Void
+  | Addressable of mixed_block_element
 
 and mixed_product_shape = mixed_block_element array
 
@@ -509,11 +539,13 @@ and record_representation =
   | Record_ufloat
   | Record_mixed of mixed_product_shape
   | Record_dummy of { represent_as_float_array : bool; flatten_floats : bool }
-  | Record_variable
+  | Record_undetermined
+  | Record_variable of (Jkind_types.Sort.t * type_expr) array
 
 and record_unboxed_product_representation =
   | Record_unboxed_product
-  | Record_unboxed_product_variable
+  | Record_unboxed_product_undetermined
+  | Record_unboxed_product_variable of Jkind_types.Sort.t array
 
 and variant_representation =
   | Variant_unboxed
@@ -526,11 +558,13 @@ and cstr_layout =
       { shape : constructor_representation;
         sorts : Jkind_types.Sort.Const.t array;
       }
-  | Cstr_layout_variable
+  | Cstr_layout_undetermined
 
 and constructor_representation =
   | Constructor_uniform_value
   | Constructor_mixed of mixed_product_shape
+  | Constructor_undetermined
+  | Constructor_variable of (Jkind_types.Sort.t * type_expr) array
 
 and label_declaration =
   {
@@ -701,7 +735,7 @@ module type Wrapped = sig
 
   and signature = signature_item list wrapped
 
-  and persistent_signature = signature * Mode.Staticity.Const.t
+  and persistent_signature = signature * Mode.Value.l
 
   and signature_item =
     Sig_value of Ident.t * value_description * visibility
@@ -831,33 +865,6 @@ end
 
 include Make_wrapped(struct type 'a t = 'a end)
 
-(* Constructor and record label descriptions inserted held in typing
-   environments *)
-
-type constructor_description =
-  { cstr_name: string;                  (* Constructor name *)
-    cstr_res: type_expr;                (* Type of the result *)
-    cstr_existentials: type_expr list;  (* list of existentials *)
-    cstr_args: constructor_argument list; (* Type of the arguments *)
-    cstr_arity: int;                    (* Number of arguments *)
-    cstr_tag: tag;                      (* Tag for heap blocks *)
-    cstr_repr: variant_representation;  (* Repr of the outer variant *)
-    cstr_shape: constructor_representation option;
-                                        (* Repr of the constructor itself *)
-    cstr_constant: bool;                (* True if all args are void *)
-    (* True if it's the constructor of a non-[@@unboxed] variant with 0 bits of
-       payload. (Or equivalently, if it's represented as either a tagged int or
-       the null pointer) *)
-    cstr_consts: int;                   (* Number of constant constructors *)
-    cstr_nonconsts: int;                (* Number of non-const constructors *)
-    cstr_generalized: bool;             (* Constrained return type? *)
-    cstr_private: private_flag;         (* Read-only constructor? *)
-    cstr_loc: Location.t;
-    cstr_attributes: Parsetree.attributes;
-    cstr_inlined: type_declaration option;
-    cstr_uid: Uid.t;
-   }
-
 let equal_tag t1 t2 =
   match (t1, t2) with
   | Ordinary {src_index=i1}, Ordinary {src_index=i2} ->
@@ -885,14 +892,17 @@ let rec equal_mixed_block_element_up_to_scannable_axes e1 e2 =
   | Bits8, Bits8 | Bits16, Bits16
   | Bits32, Bits32 | Bits64, Bits64
   | Vec128, Vec128 | Vec256, Vec256 | Vec512, Vec512
+  | Mask, Mask
   | Void, Void
     -> true
   | Product es1, Product es2
     -> Misc.Stdlib.Array.equal
          equal_mixed_block_element_up_to_scannable_axes es1 es2
+  | Addressable e1, Addressable e2
+    -> equal_mixed_block_element_up_to_scannable_axes e1 e2
   | ( Scannable _ | Float64 | Float32 | Float_boxed | Word | Untagged_immediate
-    | Bits8 | Bits16 | Bits32 | Bits64 | Vec128 | Vec256 | Vec512
-    | Product _ | Void ), _
+    | Bits8 | Bits16 | Bits32 | Bits64 | Vec128 | Vec256 | Vec512 | Mask
+    | Product _ | Void | Addressable _ ), _
     -> false
 
 let rec compare_mixed_block_element e1 e2 =
@@ -907,10 +917,12 @@ let rec compare_mixed_block_element e1 e2 =
   | Word, Word | Untagged_immediate, Untagged_immediate
   | Bits8, Bits8 | Bits16, Bits16 | Bits32, Bits32 | Bits64, Bits64
   | Vec128, Vec128 | Vec256, Vec256 | Vec512, Vec512
+  | Mask, Mask
   | Void, Void
     -> 0
   | Product es1, Product es2
     -> Misc.Stdlib.Array.compare compare_mixed_block_element es1 es2
+  | Addressable e1, Addressable e2 -> compare_mixed_block_element e1 e2
   | Scannable _, _ -> -1
   | _, Scannable _ -> 1
   | Float_boxed, _ -> -1
@@ -937,8 +949,12 @@ let rec compare_mixed_block_element e1 e2 =
   | _, Vec256 -> 1
   | Vec512, _ -> -1
   | _, Vec512 -> 1
+  | Mask, _ -> -1
+  | _, Mask -> 1
   | Void, _ -> -1
   | _, Void -> 1
+  | Product _, Addressable _ -> -1
+  | Addressable _, Product _ -> 1
 
 let equal_mixed_product_shape_up_to_scannable_axes r1 r2 = r1 == r2 ||
   Misc.Stdlib.Array.equal equal_mixed_block_element_up_to_scannable_axes r1 r2
@@ -948,7 +964,15 @@ let equal_constructor_representation_up_to_scannable_axes r1 r2 = r1 == r2 ||
   | Constructor_uniform_value, Constructor_uniform_value -> true
   | Constructor_mixed mx1, Constructor_mixed mx2 ->
       equal_mixed_product_shape_up_to_scannable_axes mx1 mx2
-  | (Constructor_mixed _ | Constructor_uniform_value), _ -> false
+  | Constructor_undetermined, Constructor_undetermined -> true
+  (* [Constructor_variable] only appears in the typedtree, never in a decl. *)
+  | Constructor_variable _, _ | _, Constructor_variable _ ->
+      Misc.fatal_error
+        "equal_constructor_representation_up_to_scannable_axes: variable \
+         representation"
+  | (Constructor_mixed _ | Constructor_uniform_value
+    | Constructor_undetermined), _
+    -> false
 
 let equal_variant_representation_up_to_scannable_axes r1 r2 = r1 == r2 ||
   match r1, r2 with
@@ -957,12 +981,12 @@ let equal_variant_representation_up_to_scannable_axes r1 r2 = r1 == r2 ||
   | Variant_boxed layouts1, Variant_boxed layouts2 ->
       Misc.Stdlib.Array.equal
         (fun l1 l2 -> match l1, l2 with
-           | Cstr_layout_variable, Cstr_layout_variable -> true
+           | Cstr_layout_undetermined, Cstr_layout_undetermined -> true
            | Cstr_layout_known { shape = s1; sorts = ss1 },
              Cstr_layout_known { shape = s2; sorts = ss2 } ->
              equal_constructor_representation_up_to_scannable_axes s1 s2
              && Misc.Stdlib.Array.equal Jkind_types.Sort.Const.equal ss1 ss2
-           | (Cstr_layout_known _ | Cstr_layout_variable), _ -> false)
+           | (Cstr_layout_known _ | Cstr_layout_undetermined), _ -> false)
         layouts1
         layouts2
   | Variant_extensible, Variant_extensible ->
@@ -992,79 +1016,32 @@ let equal_record_representation_up_to_scannable_axes r1 r2 = match r1, r2 with
   | Record_dummy { represent_as_float_array = a1; flatten_floats = b1 },
     Record_dummy { represent_as_float_array = a2; flatten_floats = b2 } ->
       Bool.equal a1 a2 && Bool.equal b1 b2
-  | Record_variable, Record_variable -> true
+  | Record_undetermined, Record_undetermined -> true
+  (* [Record_variable] only appears in the typedtree, never in a decl. *)
+  | Record_variable _, _ | _, Record_variable _ ->
+      Misc.fatal_error
+        "equal_record_representation_up_to_scannable_axes: variable \
+         representation"
   | (Record_unboxed | Record_inlined _ | Record_boxed | Record_float
-    | Record_ufloat | Record_mixed _ | Record_dummy _ | Record_variable), _ ->
+    | Record_ufloat | Record_mixed _ | Record_dummy _ | Record_undetermined),
+    _ ->
       false
 
 let equal_record_unboxed_product_representation_up_to_scannable_axes r1 r2 =
   match r1, r2 with
   | Record_unboxed_product, Record_unboxed_product
-  | Record_unboxed_product_variable, Record_unboxed_product_variable -> true
-  | (Record_unboxed_product | Record_unboxed_product_variable), _ -> false
+  | Record_unboxed_product_undetermined, Record_unboxed_product_undetermined
+    -> true
+  (* [Record_unboxed_product_variable] only appears in the typedtree, never in
+     a decl. *)
+  | Record_unboxed_product_variable _, _
+  | _, Record_unboxed_product_variable _ ->
+      Misc.fatal_error
+        "equal_record_unboxed_product_representation_up_to_scannable_axes: \
+         variable representation"
+  | (Record_unboxed_product | Record_unboxed_product_undetermined), _ -> false
 
-let may_equal_constr c1 c2 =
-  c1.cstr_arity = c2.cstr_arity
-  && (match c1.cstr_tag,c2.cstr_tag with
-     | Extension _, Extension _ ->
-         (* extension constructors may be rebindings of each other *)
-         true
-     | tag1, tag2 ->
-         equal_tag tag1 tag2)
-
-type 'a gen_label_description =
-  { lbl_name: string;                   (* Short name *)
-    lbl_res: type_expr;                 (* Type of the result *)
-    lbl_arg: type_expr;                 (* Type of the argument *)
-    lbl_mut: mutability;                (* Is this a mutable field? *)
-    lbl_modalities: Mode.Modality.Const.t;(* Modalities on the field *)
-    lbl_sort: Jkind_types.Sort.Const.t option;
-                                        (* Sort of the argument *)
-    lbl_pos: int;                       (* Position in type *)
-    lbl_all: 'a gen_label_description array;
-                                        (* All the labels in this type *)
-    lbl_repres: 'a;                     (* Representation for outer record *)
-    lbl_private: private_flag;          (* Read-only field? *)
-    lbl_loc: Location.t;
-    lbl_attributes: Parsetree.attributes;
-    lbl_uid: Uid.t;
-  }
-
-type label_description = record_representation gen_label_description
-
-type unboxed_label_description =
-  record_unboxed_product_representation gen_label_description
-
-let label_declaration_of_label_description lbl =
-  let ld_id =
-    (* This has the wrong stamp but as far as I can tell the stamp is used for
-       absolutely nothing *)
-    Ident.create_local lbl.lbl_name
-  in
-  {
-    ld_id;
-    ld_mutable = lbl.lbl_mut;
-    ld_modalities = lbl.lbl_modalities;
-    ld_type = lbl.lbl_arg;
-    ld_sort = lbl.lbl_sort;
-    ld_loc = lbl.lbl_loc;
-    ld_attributes = lbl.lbl_attributes;
-    ld_uid = lbl.lbl_uid;
-  }
-
-type _ record_form =
-  | Legacy : record_representation record_form
-  | Unboxed_product : record_unboxed_product_representation record_form
-
-type record_form_packed =
-  | P : _ record_form -> record_form_packed
-
-let record_form_to_string (type rep) (record_form : rep record_form) =
-  match record_form with
-  | Legacy -> "record"
-  | Unboxed_product -> "unboxed record"
-
-(* The scannable axes in the resulting  are always [max] *)
+(* The scannable axes in the resulting [mixed_block_element] are always [max] *)
 let rec mixed_block_element_of_const_sort (sort : Jkind_types.Sort.Const.t) =
   match sort with
   (* CR layouts-scannable: since sorts do not store scannable axis information,
@@ -1082,10 +1059,12 @@ let rec mixed_block_element_of_const_sort (sort : Jkind_types.Sort.Const.t) =
   | Base Vec128 -> Vec128
   | Base Vec256 -> Vec256
   | Base Vec512 -> Vec512
+  | Base Mask -> Mask
   | Base Word -> Word
   | Product sorts ->
     Product (Array.map mixed_block_element_of_const_sort (Array.of_list sorts))
   | Base Void -> Void
+  | Addressable sort -> Addressable (mixed_block_element_of_const_sort sort)
   | Univar _ -> Misc.fatal_error "mixed_block_element_of_const_sort: Univar"
   | Genvar _ -> Misc.fatal_error "mixed_block_element_of_const_sort: Genvar"
 
@@ -1099,15 +1078,17 @@ let find_unboxed_type decl =
        Record_inlined (_, _, Variant_unboxed), _)
   | Type_record_unboxed_product
       ([{ld_type = arg; ld_modalities = ms; _ }],
-       (Record_unboxed_product | Record_unboxed_product_variable), _)
+       (Record_unboxed_product | Record_unboxed_product_undetermined), _)
   | Type_variant ([{cd_args = Cstr_tuple [{ca_type = arg; ca_modalities = ms; _}]; _}], Variant_unboxed, _)
   | Type_variant ([{cd_args = Cstr_record [{ld_type = arg; ld_modalities = ms; _}]; _}], Variant_unboxed, _) ->
     Some (arg, ms)
   | Type_record (_, ( Record_inlined _ | Record_unboxed
                     | Record_boxed | Record_float | Record_ufloat
-                    | Record_mixed _ | Record_dummy _ | Record_variable), _)
+                    | Record_mixed _ | Record_dummy _ | Record_undetermined
+                    | Record_variable _), _)
   | Type_record_unboxed_product
-      (_, (Record_unboxed_product | Record_unboxed_product_variable), _)
+      (_, (Record_unboxed_product | Record_unboxed_product_undetermined
+          | Record_unboxed_product_variable _), _)
   | Type_variant (_, ( Variant_boxed _ | Variant_unboxed
                      | Variant_extensible | Variant_with_null), _)
   | Type_abstract _ | Type_open ->
@@ -1164,6 +1145,7 @@ let rec mixed_block_element_to_string = function
   | Vec128 -> "Vec128"
   | Vec256 -> "Vec256"
   | Vec512 -> "Vec512"
+  | Mask -> "Mask"
   | Word -> "Word"
   | Untagged_immediate -> "Untagged_immediate"
   | Product es ->
@@ -1172,8 +1154,9 @@ let rec mixed_block_element_to_string = function
          (Array.to_list (Array.map mixed_block_element_to_string es)))
     ^ "]"
   | Void -> "Void"
+  | Addressable e -> "Addressable (" ^ mixed_block_element_to_string e ^ ")"
 
-let mixed_block_element_to_lowercase_string = function
+let rec mixed_block_element_to_lowercase_string = function
   | Scannable _ -> "scannable"
   | Float_boxed -> "float"
   | Float32 -> "float32"
@@ -1185,6 +1168,7 @@ let mixed_block_element_to_lowercase_string = function
   | Vec128 -> "vec128"
   | Vec256 -> "vec256"
   | Vec512 -> "vec512"
+  | Mask -> "mask"
   | Word -> "word"
   | Untagged_immediate -> "untagged_immediate"
   | Product es ->
@@ -1193,6 +1177,8 @@ let mixed_block_element_to_lowercase_string = function
          (Array.to_list (Array.map mixed_block_element_to_string es)))
     ^ "]"
   | Void -> "void"
+  | Addressable e ->
+    mixed_block_element_to_lowercase_string e ^ " addressable"
 
 (**** Definitions for backtracking ****)
 
@@ -1417,11 +1403,12 @@ let best_effort_compare_type_expr te1 te2 =
         | Tfield (_, _, _, _)
         | Tnil
         | Tvariant _
-        | Tpackage (_, _)
+        | Tpackage _
         | Tarrow (_, _, _, _)
         | Tquote _
         | Tsplice _
         | Tquote_eval _
+        | Tbox _
         (* CR layouts v2.8: we can actually see Tsubst here in certain cases, eg during
            [Ctype.copy] when copying the types inside of with_bounds. We also can't
            compare Tsubst structurally, because the Tsubsts that are created in
@@ -1434,9 +1421,10 @@ let best_effort_compare_type_expr te1 te2 =
         | Ttuple _ -> 2
         | Tunboxed_tuple _ -> 3
         | Tconstr (_, _, _) -> 5
-        | Tpoly (_, _) -> 6
-        | Tof_kind _ -> 7
-        | Trepr (_, _) -> 8
+        | Tmod (_, _) -> 6
+        | Tpoly (_, _) -> 7
+        | Tof_kind _ -> 8
+        | Trepr (_, _) -> 9
         (* Types we should never see *)
         | Tlink _ -> Misc.fatal_error "Tlink encountered in With_bounds_types"
       in
@@ -1455,6 +1443,9 @@ let best_effort_compare_type_expr te1 te2 =
         if p = 0
         then List.compare (aux (depth + 1)) args1 args2
         else p
+      | Tmod (t1, mod_bounds1), Tmod (t2, mod_bounds2) ->
+        let c = aux (depth + 1) t1 t2 in
+        if c = 0 then Stdlib.compare mod_bounds1 mod_bounds2 else c
       | Tpoly (t1, ts1), Tpoly (t2, ts2) ->
         (* NOTE: this is mostly broken according to the semantics of type_expr, but probably
            fine for the particular "best-effort" comparison we want. *)
@@ -1500,7 +1491,6 @@ module With_bounds_types : sig
   val update : type_expr -> (info option -> info option) -> t -> t
   val find_opt : type_expr -> t -> info option
   val for_all : (type_expr -> info -> bool) -> t -> bool
-  val exists : (type_expr -> info -> bool) -> t -> bool
 end = struct
   module M = Map.Make(struct
       (* CR layouts v2.8: A [Map] with mutable values (of which [type_expr] is
@@ -1535,37 +1525,11 @@ end = struct
   let update te f t = update te f (to_map t) |> of_map
   let find_opt te t = find_opt te (to_map t)
   let for_all f t = for_all f (to_map t)
-  let exists f t = exists f (to_map t)
   let map_with_key f t =
     fold (fun key value acc ->
       let key, value = f key value in
       M.add key value acc) (to_map t) M.empty |> of_map
 end
-
-let equal_unsafe_mode_crossing
-      ~type_equal
-      { unsafe_mod_bounds = mc1; unsafe_with_bounds = wb2 }
-      umc2 =
-  Misc.Le_result.equal ~le:Mode.Crossing.le mc1 umc2.unsafe_mod_bounds
-  && (match wb2, umc2.unsafe_with_bounds with
-    | No_with_bounds, No_with_bounds -> true
-    | No_with_bounds, With_bounds _ | With_bounds _, No_with_bounds -> false
-    | With_bounds wb1, With_bounds wb2 ->
-      (* It's tough (impossible?) to do better than a double subset check here because of
-         the fact that these maps are best-effort. But in practice these will usually not
-         be huge, and the attribute triggering this check is (hopefully) rare. *)
-      With_bounds_types.for_all
-        (fun ty1 _info ->
-           With_bounds_types.exists
-             (fun ty2 _info -> type_equal ty1 ty2)
-             wb2)
-        wb1
-      && With_bounds_types.for_all
-        (fun ty2 _info ->
-           With_bounds_types.exists
-             (fun ty1 _info -> type_equal ty1 ty2)
-             wb1)
-        wb2)
 
 (* Constructor and accessors for [row_desc] *)
 
@@ -1688,8 +1652,7 @@ let match_row_field ~present ~absent ~either (f : row_field) =
         | RFnone -> None
         | RFeither _ | RFpresent _ | RFabsent as e -> Some e
       in
-      either no_arg arg_type matched e
-
+      either no_arg arg_type matched (ext,e)
 
 (**** Some type creators ****)
 
@@ -1697,12 +1660,9 @@ let new_id = Local_store.s_ref (-1)
 
 let create_expr = Transient_expr.create
 
-let newty3 ~level ~scope desc  =
+let proto_newty3 ~level ~scope desc  =
   incr new_id;
   create_expr desc ~level ~scope ~id:!new_id
-
-let newty2 ~level desc =
-  newty3 ~level ~scope:Ident.lowest_scope desc
 
                   (**********************************)
                   (*  Utilities for backtracking    *)

@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 open Ast_builder.Default
 module Attrs = Attrs
@@ -101,7 +101,7 @@ let pexp_function_with_exclaves ~loc cases =
     List.map cases ~f:(fun case ->
       { case with pc_rhs = wrap_with_exclave ~loc:case.pc_rhs.pexp_loc case.pc_rhs })
   in
-  pexp_function ~loc cases
+  pexp_function_cases ~loc cases
 ;;
 
 let maybe_wrap_with_exclave ~(config : Config.t) ~loc expr =
@@ -111,7 +111,7 @@ let maybe_wrap_with_exclave ~(config : Config.t) ~loc expr =
 let pexp_function_maybe_exclave ~(config : Config.t) ~loc cases =
   if config.exclave_regions
   then pexp_function_with_exclaves ~loc cases
-  else pexp_function ~loc cases
+  else pexp_function_cases ~loc cases
 ;;
 
 let ( --> ) lhs rhs = case ~guard:None ~lhs ~rhs
@@ -149,7 +149,7 @@ module Fun_or_match = struct
   let expr ~loc t =
     match t with
     | Fun f -> f
-    | Match cases -> pexp_function ~loc cases
+    | Match cases -> pexp_function_cases ~loc cases
   ;;
 
   let unroll ~loc e t =
@@ -205,7 +205,7 @@ module Renaming : sig
   val of_gadt : string list -> constructor_declaration -> t
 end = struct
   type error = string Loc.t
-  type t = (string, error) Result.t Map.M(String).t option
+  type t = (string, error) Result.t String.Map.t option
 
   let identity = None
 
@@ -217,14 +217,14 @@ end = struct
     let name = name.txt in
     match t with
     | None -> None
-    | Some map -> Some (Map.set ~key:name ~data:(Ok name) map)
+    | Some map -> Some (String.Map.set ~key:name ~data:(Ok name) map)
   ;;
 
   let binding_kind t var =
     match t with
     | None -> Universally_bound var
     | Some map ->
-      (match Map.find map var with
+      (match String.Map.find map var with
        | None -> Existentially_bound
        | Some (Ok value) -> Universally_bound value
        | Some (Error { loc; txt }) -> Location.raise_errorf ~loc "%s" txt)
@@ -255,7 +255,7 @@ end = struct
     (* Add all type variables of a type to a map. *)
     let add_typevars =
       object
-        inherit [(string, error) Result.t Map.M(String).t] Ast_traverse.fold as super
+        inherit [(string, error) Result.t String.Map.t] Ast_traverse.fold as super
 
         method! core_type ty map =
           match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ty.ptyp_desc with
@@ -266,7 +266,7 @@ end = struct
                   "ppx_jsonaf_conv: variable is not a parameter of the type constructor"
               }
             in
-            Map.set map ~key:var ~data:(Error error)
+            String.Map.set map ~key:var ~data:(Error error)
           | _ -> super#core_type ty map
       end
     in
@@ -274,13 +274,13 @@ end = struct
       match Ppxlib_jane.Shim.Core_type_desc.of_parsetree tp_in_return_type.ptyp_desc with
       | Ptyp_var (var, _) ->
         let data =
-          if Map.mem map var
+          if String.Map.mem map var
           then (
             let loc = tp_in_return_type.ptyp_loc in
             Error { loc; txt = "ppx_jsonaf_conv: duplicate variable" })
           else Ok tp_name
         in
-        Map.set map ~key:var ~data
+        String.Map.set map ~key:var ~data
       | _ -> add_typevars#core_type tp_in_return_type map
     in
     fun tps cd ->
@@ -292,12 +292,7 @@ end = struct
            if List.length params <> List.length tps
            then None
            else
-             Some
-               (Stdlib.ListLabels.fold_left2
-                  tps
-                  params
-                  ~init:(Map.empty (module String))
-                  ~f:aux)
+             Some (Stdlib.ListLabels.fold_left2 tps params ~init:String.Map.empty ~f:aux)
          | _ -> None)
   ;;
 end
@@ -429,7 +424,7 @@ module Sig_generate_jsonaf_of = struct
   let type_of_jsonaf_of ~loc t = [%type: [%t t] -> Ppx_jsonaf_conv_lib.Jsonaf_kernel.t]
   let mk_type td = combinator_type_of_type_declaration td ~f:type_of_jsonaf_of
 
-  let mk_sig ~loc:_ ~path:_ (_rf, tds) =
+  let mk_sig ~loc ~path:_ (_rf, tds) =
     List.map tds ~f:(fun td ->
       let loc = td.ptype_loc in
       psig_value
@@ -439,6 +434,7 @@ module Sig_generate_jsonaf_of = struct
            ~name:(Located.map (fun x -> "jsonaf_of_" ^ x) td.ptype_name)
            ~type_:(mk_type td)
            ~prim:[]))
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_signature ~loc tds
   ;;
 end
 
@@ -521,8 +517,9 @@ module Sig_generate_of_jsonaf = struct
       ]
   ;;
 
-  let mk_sig ~config ~poly ~loc:_ ~path:_ (_rf, tds) =
+  let mk_sig ~config ~poly ~loc ~path:_ (_rf, tds) =
     List.concat_map tds ~f:(sig_of_td ~config poly)
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_signature ~loc tds
   ;;
 end
 
@@ -799,7 +796,7 @@ module Str_generate_jsonaf_of = struct
             method! core_type_desc =
               function
               | Ptyp_constr ({ loc = _; txt = Lident s }, _) as t ->
-                if Set.mem types_being_defined s
+                if String.Set.mem types_being_defined s
                 then
                   Location.raise_errorf
                     ~loc
@@ -1168,7 +1165,7 @@ module Str_generate_jsonaf_of = struct
         (* Prevent violation of value restriction and problems with recursive types by
            eta-expanding function definitions *)
         | Fun fun_expr -> [%expr fun v -> [%e eapply ~loc fun_expr [ [%expr v] ]]]
-        | Match matchings -> pexp_function ~loc matchings)
+        | Match matchings -> pexp_function_cases ~loc matchings)
     in
     let typ = Sig_generate_jsonaf_of.mk_type td in
     let func_name = "jsonaf_of_" ^ type_name in
@@ -1190,13 +1187,13 @@ module Str_generate_jsonaf_of = struct
       match rec_flag with
       | Nonrecursive -> `Nonrecursive
       | Recursive ->
-        `Recursive
-          (Set.of_list (module String) (List.map tds ~f:(fun td -> td.ptype_name.txt)))
+        `Recursive (String.Set.of_list (List.map tds ~f:(fun td -> td.ptype_name.txt)))
     in
     let bindings =
       List.concat_map tds ~f:(jsonaf_of_td ~types_being_defined ~capitalization)
     in
     pstr_value_list ~loc rec_flag bindings
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_structure ~loc tds
   ;;
 end
 
@@ -2317,17 +2314,34 @@ module Str_generate_of_jsonaf = struct
   (* Generate code from type definitions *)
   let tds_of_jsonaf ~config ~loc ~poly ~path (rec_flag, tds) capitalization =
     let typevar_handling = `ok in
-    let singleton =
-      match tds with
-      | [ _ ] -> true
-      | _ -> false
-    in
-    if singleton
-    then (
-      let rec_flag = really_recursive rec_flag tds in
-      match rec_flag with
-      | Recursive ->
-        let bindings =
+    let stris =
+      let singleton =
+        match tds with
+        | [ _ ] -> true
+        | _ -> false
+      in
+      if singleton
+      then (
+        let rec_flag = really_recursive rec_flag tds in
+        match rec_flag with
+        | Recursive ->
+          let bindings =
+            List.concat_map tds ~f:(fun td ->
+              let internals, externals =
+                td_of_jsonaf
+                  ~config
+                  ~typevar_handling
+                  ~capitalization
+                  ~loc
+                  ~poly
+                  ~path
+                  ~rec_flag
+                  td
+              in
+              internals @ externals)
+          in
+          pstr_value_list ~loc Recursive bindings
+        | Nonrecursive ->
           List.concat_map tds ~f:(fun td ->
             let internals, externals =
               td_of_jsonaf
@@ -2340,41 +2354,27 @@ module Str_generate_of_jsonaf = struct
                 ~rec_flag
                 td
             in
+            pstr_value_list ~loc Nonrecursive internals
+            @ pstr_value_list ~loc Nonrecursive externals))
+      else (
+        let bindings =
+          List.concat_map tds ~f:(fun td ->
+            let internals, externals =
+              td_of_jsonaf
+                ~config
+                ~typevar_handling
+                ~capitalization
+                ~poly
+                ~loc
+                ~path
+                ~rec_flag
+                td
+            in
             internals @ externals)
         in
-        pstr_value_list ~loc Recursive bindings
-      | Nonrecursive ->
-        List.concat_map tds ~f:(fun td ->
-          let internals, externals =
-            td_of_jsonaf
-              ~config
-              ~typevar_handling
-              ~capitalization
-              ~loc
-              ~poly
-              ~path
-              ~rec_flag
-              td
-          in
-          pstr_value_list ~loc Nonrecursive internals
-          @ pstr_value_list ~loc Nonrecursive externals))
-    else (
-      let bindings =
-        List.concat_map tds ~f:(fun td ->
-          let internals, externals =
-            td_of_jsonaf
-              ~config
-              ~typevar_handling
-              ~capitalization
-              ~poly
-              ~loc
-              ~path
-              ~rec_flag
-              td
-          in
-          internals @ externals)
-      in
-      pstr_value_list ~loc rec_flag bindings)
+        pstr_value_list ~loc rec_flag bindings)
+    in
+    Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_structure ~loc tds stris
   ;;
 
   let type_of_jsonaf_with_path ~config ~typevar_handling ~capitalization ~path ctyp =

@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open! Ppxlib
 open Ppx_html_syntax
 open Model
@@ -8,19 +8,19 @@ let sanitize_ocaml_keyword s = if Ppxlib.Keyword.is_keyword s then s ^ "_" else 
 let is_capitalized s = (not (String.is_empty s)) && Char.is_uppercase s.[0]
 
 let rec node_expr
-  :  html_syntax_module:longident loc option -> runtime_kind:Runtime_kind.t -> Node.t
-  -> expression
+  :  text_node_behavior:Shared.Text_node_kind.t -> html_syntax_module:longident loc option
+  -> runtime_kind:Runtime_kind.t -> Node.t -> expression
   =
-  fun ~html_syntax_module ~runtime_kind -> function
+  fun ~text_node_behavior ~html_syntax_module ~runtime_kind -> function
   | Text { txt; loc } ->
     [%expr
-      [%e Shared.node_fn ~loc ~html_syntax_module ~primitive:true "text"]
+      [%e Shared.text_node_fn ~loc ~html_syntax_module text_node_behavior]
         [%e C.estring ~loc txt]]
   | Expr { expr; interpolation_kind } ->
     Expr_code_gen.expr
       ~html_syntax_module
       ~runtime_kind
-      ~type_:(Node { interpolation_kind })
+      ~type_:(Node { interpolation_kind; text_node_behavior })
       expr
   | Element elmt -> element_expr ~html_syntax_module ~runtime_kind elmt
 
@@ -42,33 +42,26 @@ and argument_expr
       (match argument with
        | Model.Attr.Argument.Expr expr ->
          Expr_code_gen.expr ~runtime_kind ~html_syntax_module ~type_:Argument expr
-       | Model.Attr.Argument.Element elmt ->
-         element_expr ~runtime_kind ~html_syntax_module elmt)
+       | Model.Attr.Argument.Element { element; loc = _ } ->
+         element_expr ~runtime_kind ~html_syntax_module element)
   in
   label, expr
 
 and element_expr
   ~html_syntax_module
   ~runtime_kind
-  ({ tag
-   ; attrs
-   ; inner
-   ; loc = full_loc
-   ; open_loc = loc
-   ; open_string_relative_location = _
-   ; closing_tag = _
-   } :
+  ({ tag = element_tag; attrs; inner; loc = full_loc; open_loc = loc; closing_tag = _ } :
     Element.t)
   =
   let tag =
-    match tag with
+    match element_tag with
     | Literal (Literal name) ->
       Shared.node_fn
         ~loc:name.loc
         ~html_syntax_module
         ~primitive:false
         (sanitize_ocaml_keyword name.txt)
-    | Literal (Component { name; string_relative_location; code }) ->
+    | Literal (Component { name; code }) ->
       let expr =
         let expr =
           let name =
@@ -79,13 +72,7 @@ and element_expr
           in
           Ppxlib.Ast_builder.Default.pexp_ident ~loc:name.loc name
         in
-        { Expr.expr
-        ; string_relative_location
-        ; code
-        ; to_t = None
-        ; loc = code.loc
-        ; escape_kind = Not_escaped
-        }
+        { Expr.expr; code; to_t = None; loc = code.loc; escape_kind = Not_escaped }
       in
       Expr_code_gen.expr ~runtime_kind ~html_syntax_module expr
     | Expr e -> Expr_code_gen.expr ~runtime_kind ~html_syntax_module e
@@ -175,6 +162,12 @@ and element_expr
                 let first, last = Node.loc first, Node.loc last in
                 { loc_start = first.loc_start; loc_end = last.loc_end; loc_ghost = false }
             in
+            let text_node_behavior =
+              match element_tag with
+              | Literal (Literal { txt = "style" | "script"; _ }) ->
+                Shared.Text_node_kind.create ~runtime_kind `Unescaped
+              | _ -> Shared.Text_node_kind.default
+            in
             let expr =
               List.fold_right inner ~init:None ~f:(fun node acc ->
                 let node_expr =
@@ -182,10 +175,17 @@ and element_expr
                   | Node.Expr { interpolation_kind = List; expr; _ } ->
                     `List
                       (Expr_code_gen.node_list_expr
+                         ~text_node_behavior
                          ~html_syntax_module
                          ~runtime_kind
                          expr)
-                  | node -> `Node (node_expr ~html_syntax_module ~runtime_kind node)
+                  | node ->
+                    `Node
+                      (node_expr
+                         ~text_node_behavior
+                         ~html_syntax_module
+                         ~runtime_kind
+                         node)
                 in
                 match node_expr, acc with
                 | `List node_expr, None ->
@@ -231,7 +231,18 @@ let code ~loc ~html_syntax_module ~(runtime_kind : Runtime_kind.t) (model : Node
   in
   match model with
   | [] -> Shared.node_fn ~html_syntax_module ~loc ~primitive:true "none"
-  | [ t ] -> { (node_expr ~html_syntax_module ~runtime_kind t) with pexp_loc = loc }
+  | [ t ] ->
+    { (node_expr
+         ~text_node_behavior:Shared.Text_node_kind.default
+           (* Passing [default] here because we should only unescape stringified
+              interpolated nodes AND html text nodes that are nested within script or
+              style tags and only in [ppx_html_kernel] *)
+         ~html_syntax_module
+         ~runtime_kind
+         t)
+      with
+      pexp_loc = loc
+    }
   | _ :: _ as elements ->
     Location.raise_errorf
       ~loc

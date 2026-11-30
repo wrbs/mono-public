@@ -1,5 +1,9 @@
 open! Core
-open Wisc.Ints
+open! Wisc
+
+open struct
+  module Cpu_simulator = Wisc_hw.Cpu_simulator
+end
 
 let%expect_test "fib" =
   let source =
@@ -21,14 +25,14 @@ alias %i,  %d
   sto 0xFFFF, 1
 |}
   in
-  let prog = Wisc.Asm.assemble source in
+  let prog = Wisc_asm.assemble source in
   let ram =
     Array.create ~len:U16.max_int (* not plus 1! last = io *) (U16.of_int_exn 0)
   in
   Iarray.iteri prog ~f:(fun idx n -> ram.(idx) <- n);
   let io_addr = U16.of_int_exn 0xFFFF in
-  let (Simulator (state, sim)) = Wisc.Simulator.create ~init_pc:(U16.of_int_exn 0) in
-  let rec aux (T { current_io; step } : Wisc.Simulator.t) ~steps_left =
+  let (Simulator (state, sim)) = Cpu_simulator.create ~init_pc:(U16.of_int_exn 0) in
+  let rec aux (T { current_io; step } : Cpu_simulator.t) ~steps_left =
     if steps_left <= 0 then failwith "used too many steps!";
     let next input = aux (step input) ~steps_left:(steps_left - 1) in
     match current_io with
@@ -41,9 +45,10 @@ alias %i,  %d
     | Nope -> next ()
   in
   aux sim ~steps_left:1024;
-  Expectree.sexp_to_string [%sexp (state : Wisc.Simulator.Current_state.t)]
+  Expectree.sexp_to_string [%sexp (state : Cpu_simulator.Current_state.t)]
   |> print_endline;
-  [%expect {|
+  [%expect
+    {|
     ╭─╴pc╶╴000e
     ├─╴r1╶╴0000[0]
     ├─╴r2╶╴0000[0]
@@ -64,25 +69,23 @@ alias %i,  %d
 
 (* IO convention for the tests below, [define]d by [prelude]: [sto out, x] prints [x] and
    [sto halt, x] stops the simulation. *)
-let prelude =
-  {|
+let prelude = {|
 define out, 0xFFFF
 define halt, 0xFFFE
 |}
-;;
 
 let out_addr = U16.of_int_exn 0xFFFF
 let halt_addr = U16.of_int_exn 0xFFFE
 
 (* [origin] is where the program is loaded and starts; the assembler always assumes 0. *)
 let run ?(max_cycles = 100_000) ?(origin = 0) source =
-  match Wisc.Asm.assemble (prelude ^ source) with
+  match Wisc_asm.assemble (prelude ^ source) with
   | exception exn -> print_s [%message "Assembly failed" (exn : exn)]
   | prog ->
     let ram = Array.create ~len:(U16.max_int + 1) (U16.of_int_exn 0) in
     Iarray.iteri prog ~f:(fun idx n -> ram.(origin + idx) <- n);
-    let (Simulator (_, sim)) = Wisc.Simulator.create ~init_pc:(U16.of_int_exn origin) in
-    let rec aux (T { current_io; step } : Wisc.Simulator.t) ~cycles_left =
+    let (Simulator (_, sim)) = Cpu_simulator.create ~init_pc:(U16.of_int_exn origin) in
+    let rec aux (T { current_io; step } : Cpu_simulator.t) ~cycles_left =
       if cycles_left <= 0
       then print_endline "did not halt"
       else (
@@ -123,7 +126,8 @@ let%expect_test "arithmetic" =
   sto out, 42           ; immediates in both operands
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     006b[107]
     005d[93]
     ffa3[-93]
@@ -171,7 +175,8 @@ let%expect_test "bitwise and shifts" =
   sto out, %1
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     0008[8]
     000e[14]
     0006[6]
@@ -219,7 +224,8 @@ let%expect_test "arithmetic edge cases" =
   sto out, %1
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     0000[0]
     ffff[-1]
     ffeb[-21]
@@ -267,7 +273,8 @@ let%expect_test "every register" =
   sto out, %e
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     0001[1]
     0002[2]
     0003[3]
@@ -306,7 +313,8 @@ let%expect_test "immediate in each operand position" =
   sto out, %1
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     0007[7]
     fff9[-7]
     001b[27]
@@ -390,7 +398,8 @@ let%expect_test "pseudo-instructions" =
   bnz %3, 2b
   sto halt, 0
 |};
-  [%expect {|
+  [%expect
+    {|
     0001[1]
     0000[0]
     0001[1]
@@ -540,9 +549,7 @@ let%expect_test "branch range" =
     run [%string "  bez 0, 1f\n%{dats n}.1\n  sto out, 1\n  sto halt, 0"]
   in
   let backwards n =
-    run
-      [%string
-        "  j 2f\n.1\n  sto out, 1\n  sto halt, 0\n%{dats n}.2\n  bez 0, 1b"]
+    run [%string "  j 2f\n.1\n  sto out, 1\n  sto halt, 0\n%{dats n}.2\n  bez 0, 1b"]
   in
   (* the largest offsets in each direction: +63 and -64 *)
   forwards 61;
@@ -854,8 +861,8 @@ alias %ra, %e
 ;;
 
 (* Calls, branches and [j] are pc-relative already; data and computed jumps need the
-   program's runtime address, which [jal] gives us. The assembler only knows absolute label
-   values, but the difference of two is position-independent. *)
+   program's runtime address, which [jal] gives us. The assembler only knows absolute
+   label values, but the difference of two is position-independent. *)
 let%expect_test "position-independent code" =
   let program =
     {|
@@ -897,7 +904,8 @@ let%expect_test "position-independent code" =
   List.iter [ 0; 0x3000; 0xabc ] ~f:(fun origin ->
     printf "origin %#x\n" origin;
     run ~origin program);
-  [%expect {|
+  [%expect
+    {|
     origin 0
     0014[20]
     0028[40]
@@ -1007,31 +1015,48 @@ define b, a             ; unused, so never expanded
 |};
   [%expect {| |}];
   run "  j nowhere";
-  [%expect {|
+  [%expect
+    {|
     ("Assembly failed"
      (exn (Not_found_s ("Hashtbl.find_exn: not found" nowhere))))
     |}];
   run ":x\n:x";
   [%expect {| ("Assembly failed" (exn ("Hashtbl.add_exn got key already present" x))) |}];
   run "define out, 3";
-  [%expect {| ("Assembly failed" (exn ("Hashtbl.add_exn got key already present" out))) |}];
+  [%expect
+    {| ("Assembly failed" (exn ("Hashtbl.add_exn got key already present" out))) |}];
   run "define x, 1b";
-  [%expect {| ("Assembly failed" (exn (Failure "local labels can't be used in a define"))) |}];
+  [%expect
+    {| ("Assembly failed" (exn (Failure "local labels can't be used in a define"))) |}];
   run "  add %1, %2";
   [%expect {| ("Assembly failed" (exn (Failure "Too few operands"))) |}];
   run "  nop 1";
   [%expect {| ("Assembly failed" (exn (Failure "too many operands"))) |}];
   run "  bogus %1";
-  [%expect {|
+  [%expect
+    {|
     ("Assembly failed"
-     (exn ("Asm.IR.Op.of_string: invalid string" (value bogus))))
+     (exn
+      ("Wisc_asm.IR.Op.of_string: invalid string" (value bogus)
+       (nested_parse_failures
+        ((base
+          ("Instruction.Op.of_string: invalid string" (value BOGUS)
+           (nested_parse_failures
+            ((arith
+              ("Instruction.Op.arith_of_string: invalid string" (value BOGUS)))
+             (branch
+              ("Instruction.Op.branch_of_string: invalid string" (value BOGUS)))
+             (jump
+              ("Instruction.Op.jump_of_string: invalid string" (value BOGUS))))))))))))
     |}];
   run "  mov %1, %nope";
-  [%expect {| ("Assembly failed" (exn (Not_found_s ("Hashtbl.find_exn: not found" %nope)))) |}];
+  [%expect
+    {| ("Assembly failed" (exn (Not_found_s ("Hashtbl.find_exn: not found" %nope)))) |}];
   run "  mov 1, 2";
   [%expect {| ("Assembly failed" (exn (Failure "expected register"))) |}];
   run "  mov %1, 0x10000";
-  [%expect {|
+  [%expect
+    {|
     ("Assembly failed"
      (exn (Failure "U16.of_int_exn: value out of range 65536")))
     |}]

@@ -1,3 +1,5 @@
+open Import
+
 module Dune_config : sig
   (** Dune configuration (visible to the user) *)
 
@@ -43,6 +45,7 @@ module Dune_config : sig
         -> t Dune_lang.Decoder.t
 
       val to_string : t -> string
+      val to_dyn : t -> Dyn.t
     end
 
     module Storage_mode : sig
@@ -55,7 +58,29 @@ module Dune_config : sig
   end
 
   module Pkg_enabled : sig
-    type t = bool
+    (** Configuration for Dune's package management features.
+        
+        - [Set (loc, `Enabled)]: Package management is explicitly enabled. Forces package 
+          management to be active even if no lock directories are present.
+
+        - [Set (loc, `Disabled)]: Package management is explicitly disabled. Forces package 
+          management to be inactive even if lock directories are present.
+
+        - [Unset]: Package management enablement is not explicitly configured.
+        
+        [loc] is only relevant for error reporting. *)
+
+    type where =
+      | Cli
+      | Loc of Loc.t
+
+    type t =
+      | Set of where * Config.Toggle.t
+      | Unset
+
+    val all : where -> (string * t) list
+    val to_dyn : t -> Dyn.t
+    val equal : t -> t -> bool
   end
 
   module Terminal_persistence : sig
@@ -116,7 +141,7 @@ module Dune_config : sig
 
   val superpose : t -> Partial.t -> t
   val default : t
-  val user_config_file : Path.t
+  val user_config_file : Path.t Lazy.t
 
   (** We return a [Partial.t] here so that the result can easily be merged with
       other sources of configurations. *)
@@ -141,7 +166,6 @@ module Dune_config : sig
   val for_scheduler
     :  t
     -> watch_exclusions:string list
-    -> Dune_stats.t option
     -> print_ctrl_c_warning:bool
-    -> Dune_engine.Scheduler.Config.t
+    -> Scheduler.Config.t
 end

@@ -55,7 +55,7 @@ module Mutex = struct
   module Expert = struct
     let with_access parallel t ~f =
       let parallel = magic_unyielding_parallel parallel in
-      Sync.Mutex.with_access (Parallel_kernel.sync parallel) t ~f:(fun _sync access ->
+      Sync.Mutex.with_access (Parallel_kernel.sync parallel) t ~f:(fun #(_sync, access) ->
         f parallel access)
       [@nontail]
     ;;
@@ -65,7 +65,7 @@ module Mutex = struct
       Sync.Mutex.with_access_poisoning
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -75,7 +75,7 @@ module Mutex = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -85,14 +85,16 @@ module Mutex = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
     let with_password parallel t ~f =
       let parallel = magic_unyielding_parallel parallel in
-      Sync.Mutex.with_password (Parallel_kernel.sync parallel) t ~f:(fun _sync password ->
-        f parallel password)
+      Sync.Mutex.with_password
+        (Parallel_kernel.sync parallel)
+        t
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -101,7 +103,7 @@ module Mutex = struct
       Sync.Mutex.with_password_poisoning
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -111,7 +113,7 @@ module Mutex = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -121,7 +123,7 @@ module Mutex = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -133,7 +135,7 @@ module Mutex = struct
        (Sync.Mutex.with_key_poisoning [@mode l])
          (Parallel_kernel.sync parallel)
          t
-         ~f:(fun _sync key ->
+         ~f:(fun #(_sync, key) ->
            f parallel key [@exclave_if_local l ~reasons:[ May_return_local ]])
        [@nontail])
       [@exclave_if_local l ~reasons:[ May_return_local ]]
@@ -145,7 +147,7 @@ module Mutex = struct
          (Parallel_kernel.sync parallel)
          cancellation
          t
-         ~f:(fun _sync key ->
+         ~f:(fun #(_sync, key) ->
            f parallel key [@exclave_if_local l ~reasons:[ May_return_local ]])
        [@nontail])
       [@exclave_if_local l ~reasons:[ May_return_local ]]
@@ -297,7 +299,7 @@ module Rwlock = struct
       Sync.Rwlock.with_access_shared
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -306,7 +308,7 @@ module Rwlock = struct
       Sync.Rwlock.with_access_shared_freezing
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -316,7 +318,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -326,14 +328,16 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
     let with_access parallel t ~f =
       let parallel = magic_unyielding_parallel parallel in
-      Sync.Rwlock.with_access (Parallel_kernel.sync parallel) t ~f:(fun _sync access ->
-        f parallel access)
+      Sync.Rwlock.with_access
+        (Parallel_kernel.sync parallel)
+        t
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -342,7 +346,7 @@ module Rwlock = struct
       Sync.Rwlock.with_access_poisoning
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -352,7 +356,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -362,7 +366,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync access -> f parallel access)
+        ~f:(fun #(_sync, access) -> f parallel access)
       [@nontail]
     ;;
 
@@ -371,7 +375,7 @@ module Rwlock = struct
       Sync.Rwlock.with_password_shared
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, { modal = password }) -> f parallel password)
       [@nontail]
     ;;
 
@@ -380,7 +384,7 @@ module Rwlock = struct
       Sync.Rwlock.with_password_shared_freezing
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, { modal = password }) -> f parallel password)
       [@nontail]
     ;;
 
@@ -390,7 +394,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, { modal = password }) -> f parallel password)
       [@nontail]
     ;;
 
@@ -400,7 +404,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, { modal = password }) -> f parallel password)
       [@nontail]
     ;;
 
@@ -409,7 +413,7 @@ module Rwlock = struct
       Sync.Rwlock.with_password
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -418,7 +422,7 @@ module Rwlock = struct
       Sync.Rwlock.with_password_poisoning
         (Parallel_kernel.sync parallel)
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -428,7 +432,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -438,7 +442,7 @@ module Rwlock = struct
         (Parallel_kernel.sync parallel)
         cancellation
         t
-        ~f:(fun _sync password -> f parallel password)
+        ~f:(fun #(_sync, password) -> f parallel password)
       [@nontail]
     ;;
 
@@ -450,8 +454,11 @@ module Rwlock = struct
        (Sync.Rwlock.with_key_poisoning [@mode l])
          (Parallel_kernel.sync parallel)
          t
-         ~f:(fun _sync key ->
-           f parallel key [@exclave_if_local l ~reasons:[ May_return_local ]])
+         ~f:(fun #(_sync, key) ->
+           f
+             parallel
+             (Capsule.Prim.Key.globalize_unique key)
+           [@exclave_if_local l ~reasons:[ May_return_local ]])
        [@nontail])
       [@exclave_if_local l ~reasons:[ May_return_local ]]
     ;;
@@ -462,8 +469,11 @@ module Rwlock = struct
          (Parallel_kernel.sync parallel)
          cancellation
          t
-         ~f:(fun _sync key ->
-           f parallel key [@exclave_if_local l ~reasons:[ May_return_local ]])
+         ~f:(fun #(_sync, key) ->
+           f
+             parallel
+             (Capsule.Prim.Key.globalize_unique key)
+           [@exclave_if_local l ~reasons:[ May_return_local ]])
        [@nontail])
       [@exclave_if_local l ~reasons:[ May_return_local ]]
     ;;]

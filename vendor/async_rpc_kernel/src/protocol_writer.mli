@@ -23,8 +23,9 @@ module For_handshake : sig
       or if the protocol version doesn't support sending the connection metadata. *)
   val send_connection_metadata_if_supported
     :  t
-    -> Menu.t or_null
+    -> Menu.With_kinds.t or_null
     -> identification:Bigstring.t or_null
+    -> metadata:Rpc_metadata.V2.t or_null
     -> (unit, Handshake_error.t) Result.t
 end
 

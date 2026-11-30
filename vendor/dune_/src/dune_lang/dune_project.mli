@@ -1,5 +1,4 @@
 open Import
-open Dune_config
 module Pin_stanza := Pin_stanza
 module Execution_parameters := Dune_engine.Execution_parameters
 
@@ -16,10 +15,11 @@ type t
 
 val to_dyn : t -> Dyn.t
 val packages : t -> Package.t Package.Name.Map.t
+val exclusive_package : t -> dir:Path.Source.t -> Package_id.t option
 val name : t -> Dune_project_name.t
 val version : t -> Package_version.t option
 val root : t -> Path.Source.t
-val stanza_parser : t -> Stanza.t list Decoder.t
+val stanza_parser : t -> dir:Path.Source.t -> Stanza.t list Decoder.t
 val generate_opam_files : t -> bool
 val set_generate_opam_files : bool -> t -> t
 
@@ -51,7 +51,13 @@ module Lang : sig
       what stanzas the user can write in [dune] files. *)
 
   val register : Syntax.t -> Stanza.Parser.t list -> unit
+
+  module Instance : sig
+    type t
+  end
 end
+
+val workspace_instance : syntax:Syntax.t -> version:Syntax.Version.t -> Lang.Instance.t
 
 module Extension : sig
   type 'a t
@@ -76,8 +82,22 @@ module Extension : sig
   val register_simple : Syntax.t -> Stanza.Parser.t list Decoder.t -> unit
 
   (** Register experimental extensions that were deleted *)
-  val register_deleted : name:string -> deleted_in:Syntax.Version.t -> unit
+  val register_deleted : name:Syntax.Name.t -> deleted_in:Syntax.Version.t -> unit
+
+  (** An instantiated extension with captured arguments *)
+  type instance
+
+  val parse_extensions
+    :  lang_version:Syntax.Version.t
+    -> (instance Syntax.Name.Map.t * instance list) Decoder.fields_parser
 end
+
+(** Interpret extensions and build parsing context. Returns the parsing context,
+    stanza parser, and extension arguments. *)
+val interpret_lang_and_extensions
+  :  lang:Lang.Instance.t
+  -> explicit_extensions:Extension.instance list
+  -> Univ_map.t * Stanza.t list Decoder.t * Univ_map.t
 
 (** Create an anonymous project at the given directory
 
@@ -97,18 +117,12 @@ val default_dune_language_version : Syntax.Version.t ref
 
 val get_exn : unit -> (t, 'k) Decoder.parser
 val get : unit -> (t option, 'k) Decoder.parser
-
-(** Find arguments passed to (using). [None] means that the extension was not
-    written in dune-project. *)
-val find_extension_args : t -> 'a Extension.t -> 'a option
-
 val find_extension_version : t -> Syntax.t -> Syntax.Version.t option
 val is_extension_set : t -> 'a Extension.t -> bool
 val set_parsing_context : t -> 'a Decoder.t -> 'a Decoder.t
 val implicit_transitive_deps : t -> Ocaml.Version.t -> Implicit_transitive_deps.t
 val dune_version : t -> Syntax.Version.t
 val wrapped_executables : t -> bool
-val map_workspace_root : t -> bool
 val executables_implicit_empty_intf : t -> bool
 val accept_alternative_dune_file_name : t -> bool
 val strict_package_deps : t -> bool
@@ -129,7 +143,7 @@ val filter_packages : t -> f:(Package.Name.t -> bool) -> t
 val including_hidden_packages : t -> Package.t Package.Name.Map.t
 
 module Melange_syntax : sig
-  val name : string
+  val name : Syntax.Name.t
 end
 
 (** Load a project description from the following directory. [files] is the set

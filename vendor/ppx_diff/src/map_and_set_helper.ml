@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 
 let key_or_elt_heuristic ~module_ ~type_name map_or_set =
   let return module_ =

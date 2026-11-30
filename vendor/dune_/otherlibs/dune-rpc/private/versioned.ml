@@ -1,58 +1,12 @@
 open Import
 open Types
-
-module Version_error = struct
-  type t =
-    { payload : Csexp.t option
-    ; message : string
-    }
-
-  let payload t = t.payload
-  let message t = t.message
-
-  let to_dyn { payload; message } =
-    Dyn.record
-      [ "message", Dyn.string message; "payload", Dyn.(option Sexp.to_dyn) payload ]
-  ;;
-
-  let create ?payload ~message () = { payload; message }
-
-  exception E of t
-
-  let () =
-    Printexc.register_printer (function
-      | E { payload; message } ->
-        Some
-          (let messages =
-             match payload with
-             | None -> []
-             | Some payload -> [ Sexp.pp payload ]
-           in
-           Format.asprintf "%a@." Pp.to_fmt
-           @@ Pp.concat
-           @@ (Pp.textf "Version_error: %s" message :: messages))
-      | _ -> None)
-  ;;
-
-  let to_response_error { payload; message } =
-    Response.Error.create ~kind:Invalid_request ?payload ~message ()
-  ;;
-end
-
-module Staged = struct
-  type ('req, 'resp) request =
-    { encode_req : 'req -> Call.t
-    ; decode_resp : Csexp.t -> ('resp, Response.Error.t) result
-    }
-
-  type 'payload notification = { encode : 'payload -> Call.t }
-end
+open Versioned_intf
 
 let raise_version_bug ~method_ ~selected ~verb ~known =
   Code_error.raise
     "bug with version negotiation; selected bad method version"
     [ "message", Dyn.String ("version is " ^ verb)
-    ; "method", Dyn.String method_
+    ; "method", Method.Name.to_dyn method_
     ; "implemented versions", Dyn.list Dyn.int known
     ; "selected version", Dyn.Int selected
     ]
@@ -63,60 +17,16 @@ let raise_version_bug ~method_ ~selected ~verb ~known =
    listing. *)
 type packed = T : 'a Method.Version.Map.t Univ_map.Key.t -> packed
 
-module type S = sig
-  type 'a fiber
+module Make (Fiber : sig
+    type 'a t
 
-  module Handler : sig
-    type 'state t
+    val return : 'a -> 'a t
 
-    val handle_request : 'state t -> 'state -> Request.t -> Response.t fiber
-
-    val handle_notification
-      :  'state t
-      -> 'state
-      -> Call.t
-      -> (unit, Response.Error.t) result fiber
-
-    val prepare_request
-      :  'a t
-      -> ('req, 'resp) Decl.Request.witness
-      -> (('req, 'resp) Staged.request, Version_error.t) result
-
-    val prepare_notification
-      :  'a t
-      -> 'payload Decl.Notification.witness
-      -> ('payload Staged.notification, Version_error.t) result
-  end
-
-  module Builder : sig
-    type 'state t
-
-    val to_handler
-      :  'state t
-      -> session_version:('state -> Version.t)
-      -> menu:Menu.t
-      -> 'state Handler.t
-
-    val create : unit -> 'state t
-    val registered_procedures : 'a t -> (Method.Name.t * Method.Version.t list) list
-    val declare_notification : 'state t -> 'payload Decl.notification -> unit
-    val declare_request : 'state t -> ('req, 'resp) Decl.request -> unit
-
-    val implement_notification
-      :  'state t
-      -> 'payload Decl.notification
-      -> ('state -> 'payload -> unit fiber)
-      -> unit
-
-    val implement_request
-      :  'state t
-      -> ('req, 'resp) Decl.request
-      -> ('state -> 'req -> 'resp fiber)
-      -> unit
-  end
-end
-
-module Make (Fiber : Fiber_intf.S) = struct
+    module O : sig
+      val ( let+ ) : 'a t -> ('a -> 'b) -> 'b t
+    end
+  end) =
+struct
   module Handler = struct
     type 'state t =
       { menu : Menu.t
@@ -188,9 +98,10 @@ module Make (Fiber : Fiber_intf.S) = struct
     type 'state t =
       { mutable declared_requests : packed list Method.Name.Map.t * Univ_map.t
       ; mutable declared_notifications : packed list Method.Name.Map.t * Univ_map.t
-      ; implemented_requests : 'state r_handler Method.Version.Map.t Method.Name.Table.t
+      ; implemented_requests :
+          (Method.Name.t, 'state r_handler Method.Version.Map.t) Table.t
       ; implemented_notifications :
-          'state n_handler Method.Version.Map.t Method.Name.Table.t
+          (Method.Name.t, 'state n_handler Method.Version.Map.t) Table.t
       }
 
     (* A [('state, 'key, 'output) field_witness] is a first-class representation
@@ -229,8 +140,8 @@ module Make (Fiber : Fiber_intf.S) = struct
               * ('a, unit) Decl.Generation.t Method.Version.Map.t Univ_map.Key.t
             , ('a, unit) Decl.Generation.t )
             field_witness
-      | Impl_requests : ('state, string, 'state r_handler) field_witness
-      | Impl_notifs : ('state, string, 'state n_handler) field_witness
+      | Impl_requests : ('state, Method.Name.t, 'state r_handler) field_witness
+      | Impl_notifs : ('state, Method.Name.t, 'state n_handler) field_witness
 
     let get (type st a b) (t : st t) (witness : (st, a, b) field_witness) (key : a)
       : b Method.Version.Map.t option
@@ -244,8 +155,8 @@ module Make (Fiber : Fiber_intf.S) = struct
         let _, key = key in
         let _, table = t.declared_notifications in
         Univ_map.find table key
-      | Impl_requests -> Method.Name.Table.find t.implemented_requests key
-      | Impl_notifs -> Method.Name.Table.find t.implemented_notifications key
+      | Impl_requests -> Table.find t.implemented_requests key
+      | Impl_notifs -> Table.find t.implemented_notifications key
     ;;
 
     let set
@@ -266,8 +177,8 @@ module Make (Fiber : Fiber_intf.S) = struct
         let known_keys, table = t.declared_notifications in
         t.declared_notifications
         <- Method.Name.Map.add_multi known_keys name (T key), Univ_map.set table key value
-      | Impl_requests -> Method.Name.Table.set t.implemented_requests key value
-      | Impl_notifs -> Method.Name.Table.set t.implemented_notifications key value
+      | Impl_requests -> Table.set t.implemented_requests key value
+      | Impl_notifs -> Table.set t.implemented_notifications key value
     ;;
 
     let registered_procedures
@@ -288,7 +199,7 @@ module Make (Fiber : Fiber_intf.S) = struct
                 Code_error.raise
                   "versioning: method found in versioning table without actually being \
                    declared"
-                  [ "method_", Dyn.String name
+                  [ "method_", Method.Name.to_dyn name
                   ; "table", Dyn.String ("known_" ^ which ^ "_table")
                   ])
           in
@@ -304,7 +215,7 @@ module Make (Fiber : Fiber_intf.S) = struct
           declared_notification_table
       in
       let batch_implementations table =
-        Method.Name.Table.foldi table ~init:[] ~f:(fun name listing acc ->
+        Table.foldi table ~init:[] ~f:(fun name listing acc ->
           (name, Method.Version.Map.keys listing) :: acc)
       in
       let implemented_requests = batch_implementations implemented_requests in
@@ -320,8 +231,8 @@ module Make (Fiber : Fiber_intf.S) = struct
     let create () =
       let declared_requests = Method.Name.Map.empty, Univ_map.empty in
       let declared_notifications = Method.Name.Map.empty, Univ_map.empty in
-      let implemented_requests = Method.Name.Table.create 16 in
-      let implemented_notifications = Method.Name.Table.create 16 in
+      let implemented_requests = Table.create (module Method.Name) 16 in
+      let implemented_notifications = Table.create (module Method.Name) 16 in
       { declared_requests
       ; declared_notifications
       ; implemented_requests
@@ -344,7 +255,7 @@ module Make (Fiber : Fiber_intf.S) = struct
         |> Option.iter ~f:(fun _ ->
           Code_error.raise
             "attempted to implement and declare method"
-            [ "method", Dyn.String method_ ])
+            [ "method", Method.Name.to_dyn method_ ])
       in
       let prior_registered_generations =
         get t registry registry_key |> Option.value ~default:Method.Version.Map.empty
@@ -363,7 +274,7 @@ module Make (Fiber : Fiber_intf.S) = struct
       else
         Code_error.raise
           "attempted to register duplicate generations for RPC method"
-          [ "method", Dyn.String method_
+          [ "method", Method.Name.to_dyn method_
           ; "duplicated", Method.Version.Set.to_dyn duplicate_generations
           ]
     ;;
@@ -420,10 +331,10 @@ module Make (Fiber : Fiber_intf.S) = struct
       match get t table key, Menu.find menu method_ with
       | Some subtable, Some version -> s (subtable, version)
       | None, _ ->
-        let payload = Sexp.record [ "method", Atom method_ ] in
+        let payload = Sexp.record [ "method", Atom (Method.Name.to_string method_) ] in
         k (Version_error.create ~message:"invalid method" ~payload ())
       | _, None ->
-        let payload = Sexp.record [ "method", Atom method_ ] in
+        let payload = Sexp.record [ "method", Atom (Method.Name.to_string method_) ] in
         k
           (Version_error.create
              ~message:"remote and local have no common version for method"
@@ -432,7 +343,6 @@ module Make (Fiber : Fiber_intf.S) = struct
     ;;
 
     let to_handler t ~session_version =
-      let open Fiber.O in
       let handle_request menu state (_id, (n : Call.t)) =
         lookup_method_generic
           t
@@ -444,6 +354,7 @@ module Make (Fiber : Fiber_intf.S) = struct
           (fun (handlers, version) ->
              match Method.Version.Map.find handlers version with
              | None ->
+               (* CR-soon rgrinberg: we should still report something to the caller about this *)
                raise_version_bug
                  ~method_:n.method_
                  ~selected:version
@@ -453,8 +364,29 @@ module Make (Fiber : Fiber_intf.S) = struct
                (match Conv.of_sexp gen.req ~version:(session_version state) n.params with
                 | Error e -> Fiber.return (Error (Response.Error.of_conv e))
                 | Ok req ->
-                  let+ resp = f state (gen.upgrade_req req) in
-                  Ok (Conv.to_sexp gen.resp (gen.downgrade_resp resp))))
+                  let open Fiber.O in
+                  (match gen.upgrade_req req with
+                   | exception e ->
+                     let payload = Sexp.Atom (Printexc.to_string e) in
+                     Fiber.return
+                       (Error
+                          (Response.Error.create
+                             ~message:"Unable to decode request"
+                             ~kind:Code_error
+                             ~payload
+                             ()))
+                   | req ->
+                     let+ resp = f state req in
+                     (match gen.downgrade_resp resp with
+                      | resp -> Ok (Conv.to_sexp gen.resp resp)
+                      | exception e ->
+                        let payload = Sexp.Atom (Printexc.to_string e) in
+                        Error
+                          (Response.Error.create
+                             ~message:"Unable to encode response"
+                             ~kind:Code_error
+                             ~payload
+                             ())))))
       in
       let handle_notification menu state (n : Call.t) =
         lookup_method_generic
@@ -476,6 +408,7 @@ module Make (Fiber : Fiber_intf.S) = struct
                (match Conv.of_sexp gen.req ~version:(session_version state) n.params with
                 | Error e -> Fiber.return (Error (Response.Error.of_conv e))
                 | Ok req ->
+                  let open Fiber.O in
                   let+ () = f state (gen.upgrade_req req) in
                   Ok ()))
       in

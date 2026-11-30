@@ -98,6 +98,10 @@ let app ~dimensions (local_ graph) =
       ~total_size:(Bonsai.return total_size)
       graph
   in
+  let handler =
+    let%arr.Bonsai handler in
+    fun event -> Bonsai_term.Captured_or_ignored.capture (handler event)
+  in
   ~view, ~handler
 ;;
 
@@ -106,5 +110,5 @@ let command =
   Command.async_or_error
     ~summary:{|Bonsai_term ncdu demo!|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start ~target_frames_per_second:10.0 app)
+     fun () -> Bonsai_term_devtools_kernel.start ~target_frames_per_second:10.0 app)
 ;;

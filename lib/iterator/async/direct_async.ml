@@ -1,10 +1,10 @@
 open! Core
 open! Async
 
-type _ effect = Await : 'a Deferred.t -> 'a aliased many effect
+type _ op = Await : 'a Deferred.t -> 'a aliased many op
 
 module E = Handled_effect.Make (struct
-    type 'a t = 'a effect
+    type 'a t = 'a op
   end)
 
 type async = E.t

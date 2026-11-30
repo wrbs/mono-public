@@ -1,0 +1,6 @@
+(library
+ (name ppx_trace_types_runtime)
+ (public_name ppx_trace_types.runtime)
+ (libraries binable_and_sexpable core higher_kinded trace_types_pearson_hash)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

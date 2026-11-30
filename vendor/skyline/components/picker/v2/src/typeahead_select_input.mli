@@ -58,14 +58,28 @@ type ('a, 'selection) render_selection =
     - [?test_selector] - test selector for the anchor button
     - [?attrs] - additional attributes on the anchor button
     - [~placeholder] - text shown on the button when nothing is selected
+    - [?popover_size] - the size popover contents render at, including suggestion rows and
+      the search input (default [`Sm]). This should match the [size] used by the enclosing
+      [Skyline_field_v2.view]; the popover renders outside the field, so it cannot inherit
+      it.
+    - [?render_popover_contents] - wraps the suggestions list inside the popover (below
+      the search input). When omitted, the suggestions list is rendered directly.
     - [?render_selection] - rendering for the anchor button. Use [Render] with [Single_ux]
       controllers or [Render_multi] with [Multi_ux] controllers. When omitted, the string
       representation from [to_string] is used.
+    - [?render_suggestion] - custom rendering for each suggestion row. When omitted, the
+      controller's [to_string] is used, with query-match highlighting.
     - [~controller] - the typeahead controller, see [Typeahead_controller.component]. *)
 val content
   :  ?test_selector:Test_selector.t
   -> ?attrs:Vdom.Attr.t list
+  -> ?popover_size:Skyline_size.t
+  -> ?render_popover_contents:(Vdom.Node.t -> Vdom.Node.t)
   -> ?render_selection:('a, 'selection) render_selection
+  -> ?render_suggestion:
+       ('a
+        -> highlight:(string -> Typeahead_controller.Highlighted_splits.t)
+        -> Vdom.Node.t)
   -> placeholder:string
   -> controller:('a, 'selection) Typeahead_controller.t
   -> unit
@@ -73,8 +87,18 @@ val content
 
 (** Interaction attributes for a custom select anchor driven by an [Effect_only]
     controller. Can be used in combination with [Elements.anchor] or any other vdom
-    element. Note that this attr depends on [on_click] events firing to open the popover. *)
-val attr : ('a, unit) Typeahead_controller.t -> Vdom.Attr.t
+    element. Note that this attr depends on [on_click] events firing to open the popover.
+
+    The optional arguments match those on [content]. *)
+val attr
+  :  ?popover_size:Skyline_size.t
+  -> ?render_popover_contents:(Vdom.Node.t -> Vdom.Node.t)
+  -> ?render_suggestion:
+       ('a
+        -> highlight:(string -> Typeahead_controller.Highlighted_splits.t)
+        -> Vdom.Node.t)
+  -> ('a, unit) Typeahead_controller.t
+  -> Vdom.Attr.t
 
 module Elements : sig
   (** Renders only the button-like select anchor shell. Use to build a custom select which

@@ -5,8 +5,7 @@
   re
   decompress.gz
   core_kernel.iobuf
-  expectree
-  heterogeneous_list)
+  expectree)
  (inline_tests)
  (preprocess
   (pps ppx_jane ppx_typed_fields)))

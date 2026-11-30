@@ -5,3 +5,8 @@
   (pps ppx_jane bonsai.ppx_bonsai))
  (libraries bonsai_web bonsai_web_components.bonsai_clipboard
    bonsai_web_components.codicons core skyline_button_v1 skyline_theme_v1))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

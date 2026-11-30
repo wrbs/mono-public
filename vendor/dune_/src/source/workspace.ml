@@ -17,7 +17,8 @@ let default_repositories = [ Repository.overlay; Repository.upstream ]
 
 module Lock_dir = struct
   type t =
-    { path : Path.Source.t
+    { loc : Loc.t
+    ; path : Path.Source.t
     ; version_preference : Dune_pkg.Version_preference.t option
     ; solver_env : Solver_env.t option
     ; unset_solver_vars : Package_variable_name.Set.t option
@@ -29,7 +30,8 @@ module Lock_dir = struct
     }
 
   let to_dyn
-        { path
+        { loc
+        ; path
         ; version_preference
         ; solver_env
         ; unset_solver_vars
@@ -41,7 +43,8 @@ module Lock_dir = struct
         }
     =
     Dyn.record
-      [ "path", Path.Source.to_dyn path
+      [ "loc", Loc.to_dyn loc
+      ; "path", Path.Source.to_dyn path
       ; ( "version_preference"
         , Dyn.option Dune_pkg.Version_preference.to_dyn version_preference )
       ; "solver_env", Dyn.option Solver_env.to_dyn solver_env
@@ -58,7 +61,8 @@ module Lock_dir = struct
   ;;
 
   let hash
-        { path
+        { loc
+        ; path
         ; version_preference
         ; solver_env
         ; unset_solver_vars
@@ -70,7 +74,8 @@ module Lock_dir = struct
         }
     =
     Poly.hash
-      ( path
+      ( loc
+      , path
       , version_preference
       , solver_env
       , unset_solver_vars
@@ -82,7 +87,8 @@ module Lock_dir = struct
   ;;
 
   let equal
-        { path
+        { loc
+        ; path
         ; version_preference
         ; solver_env
         ; unset_solver_vars
@@ -94,7 +100,8 @@ module Lock_dir = struct
         }
         t
     =
-    Path.Source.equal path t.path
+    Loc.equal loc t.loc
+    && Path.Source.equal path t.path
     && Option.equal
          Dune_pkg.Version_preference.equal
          version_preference
@@ -122,7 +129,8 @@ module Lock_dir = struct
           (List.map default_repositories ~f:(fun d -> Loc.none, Repository.name d))
     in
     let decode =
-      let+ path =
+      let+ loc = loc
+      and+ path =
         let+ path = field ~default:"dune.lock" "path" string in
         Path.Source.relative dir path
       and+ solver_env = field_o "solver_env" Solver_env.decode
@@ -173,7 +181,8 @@ module Lock_dir = struct
         Option.map unset_solver_vars ~f:(fun x ->
           List.map x ~f:snd |> Package_variable_name.Set.of_list)
       in
-      { path
+      { loc
+      ; path
       ; solver_env
       ; unset_solver_vars
       ; version_preference
@@ -267,7 +276,7 @@ module Lock_dir_selection = struct
   let eval t ~dir ~f =
     let open Memo.O in
     match t with
-    | Name name -> Memo.return (Path.Source.relative dir name)
+    | Name name -> Path.Source.relative dir name |> Memo.return
     | Cond cond ->
       let+ value = Cond_expand.eval cond ~dir:(Path.source dir) ~f in
       (match (value : Value.t option) with
@@ -283,29 +292,65 @@ end
 
 module Context = struct
   module Target = struct
+    type named =
+      { name : Context_name.t
+      ; target_exec : (string * string list) option
+      }
+
     type t =
       | Native
-      | Named of Context_name.t
+      | Named of named
 
     let equal x y =
       match x, y with
       | Native, Native -> true
       | Native, _ | _, Native -> false
-      | Named x, Named y -> Context_name.equal x y
+      | Named x, Named y -> Context_name.equal x.name y.name
     ;;
 
     let t =
-      let+ context_name = Context_name.decode in
-      match Context_name.to_string context_name with
-      | "native" -> Native
-      | _ -> Named context_name
+      let open Dune_lang.Decoder in
+      peek
+      >>= function
+      | Some (List _) ->
+        enter
+          (fields
+             (let+ name = field "name" Context_name.decode
+              and+ target_exec =
+                field_o
+                  "target_exec"
+                  (Dune_lang.Syntax.since Stanza.syntax (3, 22)
+                   >>>
+                   let+ prog = string
+                   and+ args = repeat string in
+                   prog, args)
+              in
+              match Context_name.to_string name, target_exec with
+              | "native", Some _ ->
+                User_error.raise
+                  [ Pp.text "Native target cannot have target_exec specified" ]
+              | "native", None -> Native
+              | _ -> Named { name; target_exec }))
+      | _ ->
+        let+ context_name = Context_name.decode in
+        (match Context_name.to_string context_name with
+         | "native" -> Native
+         | _ -> Named { name = context_name; target_exec = None })
     ;;
 
     let to_dyn =
       let open Dyn in
       function
       | Native -> variant "Native" []
-      | Named name -> variant "Named" [ Context_name.to_dyn name ]
+      | Named ({ name; target_exec } : named) ->
+        variant
+          "Named"
+          [ record
+              [ "name", Context_name.to_dyn name
+              ; ( "target_exec"
+                , option (fun (prog, args) -> list string (prog :: args)) target_exec )
+              ]
+          ]
     ;;
 
     let add ts x =
@@ -337,6 +382,31 @@ module Context = struct
     ;;
   end
 
+  module Cms_cmt_dependency = struct
+    type t =
+      | No_dependency
+      | Depends_on_cms
+      | Depends_on_cmt
+
+    let equal x y =
+      match x, y with
+      | No_dependency, No_dependency
+      | Depends_on_cms, Depends_on_cms
+      | Depends_on_cmt, Depends_on_cmt -> true
+      | (No_dependency | Depends_on_cms | Depends_on_cmt), _ -> false
+    ;;
+
+    let to_dyn : t -> Dyn.t = function
+      | No_dependency -> String "none"
+      | Depends_on_cms -> String "cms"
+      | Depends_on_cmt -> String "cmt"
+    ;;
+
+    let decode =
+      enum [ "none", No_dependency; "cms", Depends_on_cms; "cmt", Depends_on_cmt ]
+    ;;
+  end
+
   module Common = struct
     type t =
       { loc : Loc.t
@@ -351,6 +421,7 @@ module Context = struct
       ; dynamically_linked_foreign_archives : bool
       ; instrument_with : Lib_name.t list
       ; merlin : Merlin.t
+      ; cms_cmt_dependency : Cms_cmt_dependency.t
       }
 
     let to_dyn { name; targets; host_context; _ } =
@@ -374,6 +445,7 @@ module Context = struct
           ; dynamically_linked_foreign_archives
           ; instrument_with
           ; merlin
+          ; cms_cmt_dependency
           }
           t
       =
@@ -390,6 +462,7 @@ module Context = struct
            t.dynamically_linked_foreign_archives
       && List.equal Lib_name.equal instrument_with t.instrument_with
       && Merlin.equal merlin t.merlin
+      && Cms_cmt_dependency.equal cms_cmt_dependency t.cms_cmt_dependency
     ;;
 
     let fdo_suffix t =
@@ -419,7 +492,7 @@ module Context = struct
       and+ fdo_target_exe =
         let f file =
           let ext = Filename.extension file in
-          if ext = ".exe"
+          if Filename.Extension.Or_empty.check ext Filename.Extension.exe
           then Path.(relative root file)
           else
             User_error.raise
@@ -430,7 +503,7 @@ module Context = struct
                       "expects executable filename ending with .exe extension, not %s. \n\
                        Please specify the name of the executable to optimize, including \
                        path from <root>."
-                      ext
+                      (Filename.Extension.Or_empty.to_string ext)
                   ]
                 |> Pp.hovbox
               ]
@@ -460,6 +533,12 @@ module Context = struct
         field_b
           ~check:(Dune_lang.Syntax.since Stanza.syntax (3, 16))
           "generate_merlin_rules"
+      and+ cms_cmt_dependency =
+        field
+          "cms_cmt_dependency"
+          ~default:Cms_cmt_dependency.No_dependency
+          (Dune_lang.Syntax.since Dune_lang.Oxcaml.syntax (0, 1)
+           >>> Cms_cmt_dependency.decode)
       in
       fun ~profile_default ~instrument_with_default ->
         let profile = Option.value profile ~default:profile_default in
@@ -492,6 +571,7 @@ module Context = struct
                (match generate_merlin_rules with
                 | true -> Rules_only
                 | false -> Not_selected))
+        ; cms_cmt_dependency
         }
     ;;
   end
@@ -512,7 +592,7 @@ module Context = struct
     ;;
 
     let name_hint_opt name =
-      if String.is_prefix ~prefix:"/" name
+      if String.starts_with ~prefix:"/" name
       then (
         let context_name = Filename.basename name in
         Some [ Pp.textf "(name %s) would be a valid context name" context_name ])
@@ -644,7 +724,7 @@ module Context = struct
     n
     :: List.filter_map (targets t) ~f:(function
       | Native -> None
-      | Named s -> Some (Context_name.target n ~toolchain:s))
+      | Named { name; _ } -> Some (Context_name.target n ~toolchain:name))
   ;;
 
   let default ~x ~profile ~instrument_with =
@@ -663,6 +743,7 @@ module Context = struct
           ; dynamically_linked_foreign_archives = true
           ; instrument_with = Option.value instrument_with ~default:[]
           ; merlin = Not_selected
+          ; cms_cmt_dependency = Cms_cmt_dependency.No_dependency
           }
       }
   ;;
@@ -673,7 +754,7 @@ module Context = struct
     native
     :: List.filter_map (targets t) ~f:(function
       | Native -> None
-      | Named toolchain ->
+      | Named { name = toolchain; _ } ->
         let name = Context_name.target name ~toolchain in
         Some (Build_context.create ~name))
   ;;
@@ -727,12 +808,30 @@ let hash { merlin_context; contexts; env; config; repos; lock_dirs; dir; pins } 
     , Pin_stanza.Workspace.hash pins )
 ;;
 
+let source_path_of_lock_dir_path path =
+  match (path : Path.t) with
+  | In_source_tree s -> s
+  | In_build_dir b ->
+    (match Path.Build.explode b with
+     | [ _; _; ".lock"; lock_dir ] -> Path.Source.of_string lock_dir
+     | [ ".dev-tools.locks"; dev_tool ] ->
+       Path.Source.L.relative Path.Source.root [ "_build"; ".dev-tools.locks"; dev_tool ]
+     | components ->
+       Code_error.raise
+         "Unsupported build path"
+         [ "dir", Path.Build.to_dyn b; "components", Dyn.(list string) components ])
+  | External e -> Dune_pkg.Pkg_workspace.dev_tool_path_to_source_dir e
+;;
+
 let find_lock_dir t path =
+  let path = source_path_of_lock_dir_path path in
   List.find t.lock_dirs ~f:(fun lock_dir -> Path.Source.equal lock_dir.path path)
 ;;
 
 let add_repo t repo = { t with repos = repo :: t.repos }
 
+(* Why do we even have a separate versioned file here if we're using the same
+   syntax as the dune project? *)
 include Dune_lang.Versioned_file.Make (struct
     type t = unit
   end)
@@ -868,7 +967,57 @@ module Step1 = struct
     }
 end
 
-let step1 clflags =
+let check_repos_no_dupes repos =
+  match
+    Repository.Name.Map.of_list_map repos ~f:(fun repo -> Repository.name repo, repo)
+  with
+  | Ok _ -> ()
+  | Error (name, repo1, repo2) ->
+    let loc1, _ = Repository.opam_url repo1 in
+    let loc2, _ = Repository.opam_url repo2 in
+    User_error.raise
+      ~loc:loc2
+      [ Pp.textf
+          "Repository %S is defined multiple times:"
+          (Repository.Name.to_string name)
+      ; Pp.enumerate ~f:Loc.pp_file_colon_line [ loc1; loc2 ]
+      ]
+;;
+
+let check_no_default_repo_redefinition user_defined_repos =
+  let default_repo_names =
+    Repository.Name.Set.of_list_map default_repositories ~f:Repository.name
+  in
+  List.iter user_defined_repos ~f:(fun repo ->
+    let name = Repository.name repo in
+    if Repository.Name.Set.mem default_repo_names name
+    then (
+      let loc, _ = Repository.opam_url repo in
+      User_error.raise
+        ~loc
+        [ Pp.textf
+            "Repository %S is a default repository and cannot be redefined."
+            (Repository.Name.to_string name)
+        ]))
+;;
+
+let check_lock_dirs_no_dupes lock_dirs =
+  match
+    Path.Source.Map.of_list_map lock_dirs ~f:(fun ({ Lock_dir.path; _ } as ld) ->
+      path, ld)
+  with
+  | Ok _ -> ()
+  | Error (path, { Lock_dir.loc = loc1; _ }, { Lock_dir.loc = loc2; _ }) ->
+    User_error.raise
+      ~loc:loc2
+      [ Pp.textf
+          "Lock directory %S is defined multiple times:"
+          (Path.Source.to_string path)
+      ; Pp.enumerate ~f:Loc.pp_file_colon_line [ loc1; loc2 ]
+      ]
+;;
+
+let step1 ~(lang : Lang.Instance.t) clflags =
   let { Clflags.x
       ; profile = cl_profile
       ; instrument_with = cl_instrument_with
@@ -891,11 +1040,26 @@ let step1 clflags =
          Path.Source.root
        | Some (In_source_dir s) -> s)
   in
-  let x = Option.map x ~f:(fun s -> Context.Target.Named s) in
+  let x =
+    Option.map x ~f:(fun s -> Context.Target.Named { name = s; target_exec = None })
+  in
   let superpose_with_command_line cl field =
     let+ x = field in
     lazy (Option.value cl ~default:(Lazy.force x))
   in
+  (* This is all dodgy but we get away with it because we don't really allow
+     extensions to inject their own stanza into the workspace. *)
+  let* parsing_context, _stanza_parser, _extension_args =
+    let+ _, explicit_extensions =
+      Dune_project.Extension.parse_extensions ~lang_version:lang.version
+    in
+    let lang =
+      Dune_project.workspace_instance ~syntax:lang.syntax ~version:lang.version
+    in
+    Dune_lang.Dune_project.interpret_lang_and_extensions ~lang ~explicit_extensions
+  in
+  Dune_lang.Decoder.set_many parsing_context
+  @@
   let* () = Dune_lang.Versioned_file.no_more_lang
   and+ env = env_field_lazy
   and+ profile =
@@ -934,7 +1098,12 @@ let step1 clflags =
        in
        let defined_names = ref Context_name.Set.empty in
        let env = Lazy.force env in
-       let repos = default_repositories @ List.map ~f:Lazy.force repos in
+       let repos =
+         let user_defined_repos = List.map ~f:Lazy.force repos in
+         check_no_default_repo_redefinition user_defined_repos;
+         check_repos_no_dupes user_defined_repos;
+         default_repositories @ user_defined_repos
+       in
        let merlin_context =
          List.fold_left contexts ~init:None ~f:(fun acc ctx ->
            let name = Context.name ctx in
@@ -979,6 +1148,7 @@ let step1 clflags =
            then Some Context_name.default
            else None
        in
+       check_lock_dirs_no_dupes lock_dirs;
        { merlin_context
        ; contexts = top_sort (List.rev contexts)
        ; env
@@ -992,7 +1162,7 @@ let step1 clflags =
   { Step1.t; config }
 ;;
 
-let step1 clflags = fields (step1 clflags)
+let step1 ~lang clflags = fields (step1 ~lang clflags)
 
 let default clflags =
   let { Clflags.x
@@ -1005,7 +1175,9 @@ let default clflags =
     =
     clflags
   in
-  let x = Option.map x ~f:(fun s -> Context.Target.Named s) in
+  let x =
+    Option.map x ~f:(fun s -> Context.Target.Named { name = s; target_exec = None })
+  in
   let config =
     create_final_config
       ~config_from_config_file
@@ -1036,7 +1208,7 @@ let load_step1 clflags p =
       parse_contents lb ~f:(fun lang ->
         String_with_vars.set_decoding_env
           (Pform.Env.initial ~stanza:lang.version ~extensions:[])
-          (step1 clflags)))
+          (step1 ~lang clflags)))
 ;;
 
 let filename = "dune-workspace"

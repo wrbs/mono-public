@@ -74,7 +74,7 @@ val component
   -> ?print_full_document:bool Bonsai.t
   -> ?custom_extension:Codemirror.State.Extension.t Bonsai.t
   -> string Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t
 
 (** Similar to the above, but with a handler to catch exceptions from the CodeMirror
@@ -94,5 +94,5 @@ val component_or_error
   -> ?print_full_document:bool Bonsai.t
   -> ?custom_extension:Codemirror.State.Extension.t Bonsai.t
   -> string Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> (Vdom.Node.t, clear_error:unit Effect.t * Error.t) Result.t Bonsai.t

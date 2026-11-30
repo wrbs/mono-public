@@ -55,8 +55,7 @@ let convert_generic
       ~input
       ~(model : model Incr.t)
       ~(inject : action Bonsai_action.t -> unit Ui_effect.t)
-      ~apply_action
-      run
+      { Bonsai.Private.Computation.run; apply_action; _ }
       =
       let environment =
         Bonsai.Private.Environment.(empty |> add_exn ~key:fresh ~data:input)
@@ -113,8 +112,8 @@ let convert_generic
         Vdom.Effect.Expert.handle_non_dom_event_exn after_display;
         Bonsai.Time_source.Private.trigger_after_display
           Incr_dom.Start_app.Private.time_source;
-        For_introspection.Profiling
-        .log_all_computation_watcher_nodes_in_javascript_console
+        For_introspection.Profiling.Computation_watcher
+        .log_all_nodes_in_javascript_console
           ()
       in
       Incr_dom.Component.create_with_extra
@@ -132,7 +131,7 @@ let convert_generic
         ~computation
         ~time_source
         ~recursive_scopes
-        ~f:(create_generic ~fresh ~input ~model ~inject ~apply_action:info.apply_action)
+        ~f:(create_generic ~fresh ~input ~model ~inject)
         info
     ;;
   end)
@@ -151,16 +150,19 @@ let convert_with_extra
   ?(optimize = false)
   component
   =
+  let module Profiling = Incr_dom.Start_app.For_profiling.Performance_measure in
   let fresh = Bonsai.Private.Var_id.create () in
   let var = Bonsai.Private.(Value.named App_input fresh |> conceal_value) in
   let start_timer event =
-    let event = Bonsai.Private.Timer.string_of_event event in
-    For_introspection.Profiling.default_instrumentation_for_incr_dom_start_app.start_timer
-      event
+    let event =
+      match event with
+      | `Graph_application -> Profiling.Bonsai_graph_application
+      | `Preprocess -> Bonsai_preprocess
+      | `Gather -> Bonsai_gather
+    in
+    Profiling.timer_start event ~debug:false ~profile:true
   in
-  let stop_timer =
-    For_introspection.Profiling.default_instrumentation_for_incr_dom_start_app.stop_timer
-  in
+  let stop_timer = Profiling.timer_stop in
   let timer = Bonsai.Private.Timer.create ~start_timer ~stop_timer in
   Bonsai.Private.Timer.set_timer ~timer;
   let maybe_optimize = if optimize then Bonsai.Private.pre_process else Fn.id in

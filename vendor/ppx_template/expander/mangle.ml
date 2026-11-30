@@ -46,10 +46,7 @@ module Suffix = struct
              name mangling scheme. *)
           match (explicitness : Explicitness.t) with
           | Drop_axis_if_all_defaults
-            when List.for_all manglers ~f:(fun (Value.Basic.P value) ->
-                   match Value.defaultness value with
-                   | Actual_default | Default_for_standard_mangling -> true
-                   | Not_a_default -> false) -> []
+            when Value.all_default { explicitness; what = manglers } -> []
           | Drop_axis_if_all_defaults | Explicit | Explicit_plus_unmangled ->
             List.map manglers ~f:(fun (P value) ->
               let mangler = mangle_value value in
@@ -71,13 +68,17 @@ module Suffix = struct
   ;;
 end
 
-let suffix_for_manual_mangling ?modes ?kinds () =
+let suffix_for_manual_mangling ?allocs ?modes ?kinds () =
   let kind_explicitness, (kinds : jkind_annotation list) =
     Option.value kinds ~default:(Explicitness.Drop_axis_if_all_defaults, [])
   in
   let mode_explicitness, (modes : modes) =
     Option.value modes ~default:(Explicitness.Drop_axis_if_all_defaults, [])
   in
+  let alloc_explicitness, (allocs : string loc list) =
+    Option.value allocs ~default:(Explicitness.Drop_axis_if_all_defaults, [])
+  in
+  let env = Lazy.force Env.initial in
   let open Result.Let_syntax in
   let* kinds =
     List.map kinds ~f:(fun ({ pjka_loc; _ } as jkind) ->
@@ -86,18 +87,22 @@ let suffix_for_manual_mangling ?modes ?kinds () =
         |> Result.map_error ~f:(fun { loc; txt } ->
           Syntax_error.createf ~loc "%s expected" txt)
       in
-      let+ jkind = Env.eval_singleton Env.initial { txt = jkind; loc = pjka_loc } in
+      let+ jkind = Env.eval_singleton env { txt = jkind; loc = pjka_loc } in
       (P jkind : Value.Basic.packed))
     |> Result.syntax_errors_of_list
   in
-  let+ modes =
+  let* modes =
     List.map modes ~f:(fun { txt = Mode mode; loc } ->
-      let+ mode =
-        Env.eval_singleton
-          Env.initial
-          { txt = Identifier { type_ = Non_tuple Mode; ident = mode }; loc }
-      in
+      let mode = Expression.Identifier { type_ = Non_tuple Mode; ident = mode } in
+      let+ mode = Env.eval_singleton env { txt = mode; loc } in
       (P mode : Value.Basic.packed))
+    |> Result.syntax_errors_of_list
+  in
+  let+ allocs =
+    List.map allocs ~f:(fun { txt = alloc; loc } ->
+      let alloc = Expression.Identifier { type_ = Non_tuple Alloc; ident = alloc } in
+      let+ alloc = Env.eval_singleton env { txt = alloc; loc } in
+      (P alloc : Value.Basic.packed))
     |> Result.syntax_errors_of_list
   in
   let suffix =
@@ -107,6 +112,8 @@ let suffix_for_manual_mangling ?modes ?kinds () =
            , { Explicitness.With.explicitness = kind_explicitness; what = kinds } )
          ; ( P (Singleton Mode)
            , { Explicitness.With.explicitness = mode_explicitness; what = modes } )
+         ; ( P (Singleton Alloc)
+           , { Explicitness.With.explicitness = alloc_explicitness; what = allocs } )
          ])
   in
   String.concat ~sep:"__" ("" :: suffix.txt)
@@ -241,7 +248,7 @@ let t =
 
     method! module_type_desc suffix =
       function
-      | Pmty_ident _ as desc -> super#module_type_desc suffix desc
+      | (Pmty_ident _ | Pmty_alias _) as desc -> super#module_type_desc suffix desc
       | mod_type_desc ->
         ( Pmty_extension
             (mangle_error
@@ -368,4 +375,35 @@ let mangle
         (Attribute_handler.Context.mono_to_any attr_ctx)
         node
         (Syntax_error.combine (err :: List.map alist ~f:snd)))
+;;
+
+let expected_suffixes =
+  lazy
+    (let builtins =
+       Env.entries (Lazy.force Env.initial)
+       |> List.filter_map ~f:(fun (Env.Entry.P entry) ->
+         match Env.Entry.value entry with
+         | Identifier ident ->
+           Identifier.equal_witness ident (Env.Entry.identifier entry)
+           |> Option.map ~f:(fun Stdlib.Type.Equal -> Identifier.P ident)
+         | _ -> None)
+     in
+     let alloc_names =
+       List.filter_map builtins ~f:(function
+         | P { ident; type_ = Non_tuple Alloc } -> Some ident
+         | _ -> None)
+     in
+     let synchro_names =
+       List.filter_map builtins ~f:(function
+         | P { ident; type_ = Non_tuple Synchro } -> Some ident
+         | _ -> None)
+     in
+     let layout_names =
+       List.map Modes_lib.Layout.all_abbreviations ~f:Modes_lib.Layout.to_string
+     in
+     let modal_names = List.map Modes_lib.Modal.all ~f:Modes_lib.Modal.to_string in
+     [ alloc_names; layout_names; modal_names; synchro_names ]
+     |> List.concat
+     |> List.sort_uniq ~cmp:String.compare
+     |> List.map ~f:(Printf.sprintf "__%s"))
 ;;

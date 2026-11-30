@@ -3,9 +3,9 @@ open! Skyline_tokens_v2
 (* $MDX part-begin=ppx_css_usage *)
 let _styles =
   {%css|
-    color: %{Colors.Text.primary#Css_gen.Color};
-    background-color: %{Colors.Background.one#Css_gen.Color};
-    border: 1px solid %{Colors.Border.default#Css_gen.Color};
+    color: #{Colors.Text.primary#Css_gen.Color};
+    background-color: #{Colors.Background.one#Css_gen.Color};
+    border: 1px solid #{Colors.Border.default#Css_gen.Color};
     padding: 16px;
   |}
 ;;

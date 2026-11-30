@@ -23,7 +23,7 @@ module Style = struct
 
   let border_color ~base ~hover ~active =
     {%css|
-      border-color: %{base#Css_gen.Color};
+      border-color: %{base};
       @media not (prefers-reduced-motion: reduce) {
         transition: border-color 150ms ease-in-out;
         transition: box-shadow 150ms ease-in-out;
@@ -31,12 +31,12 @@ module Style = struct
 
       &:hover,
       &.for-testing--force-hover {
-        border-color: %{hover#Css_gen.Color};
+        border-color: %{hover};
       }
 
       &:active,
       &.for-testing--force-active {
-        border-color: %{active#Css_gen.Color};
+        border-color: %{active};
       }
     |}
   ;;
@@ -48,7 +48,7 @@ module Style = struct
       }
       &:focus,
       &.for-testing--force-focus-visible {
-        box-shadow: 0 0 0 3px %{color#Css_gen.Color};
+        box-shadow: 0 0 0 3px %{color};
         outline: none;
       }
     |}
@@ -79,7 +79,7 @@ module Style = struct
         | `Warning -> Classes.text_on_filled_warning
       in
       let border =
-        let open Colors.Border in
+        let open Colors.Css_values.Border in
         match filled with
         | true ->
           let base =
@@ -101,7 +101,7 @@ module Style = struct
           border_color ~base:default ~hover:default_alt ~active
       in
       let shadow =
-        let open Colors.Shadow in
+        let open Colors.Css_values.Shadow in
         match intent with
         | `Primary -> focus_shadow primary
         | `Danger -> focus_shadow danger
@@ -122,7 +122,7 @@ let content ?test_selector ?(attrs = []) ?(indeterminate = false) ~state () =
         Some
           {%html|
             <Bonsai_web_icon.view
-              style="font-size: calc(1em - 2px)"
+              css="font-size: calc(1em - 2px)"
               ~size:%{`Em 1}
               ~icon:%{Lucide.minus}
             />
@@ -132,7 +132,7 @@ let content ?test_selector ?(attrs = []) ?(indeterminate = false) ~state () =
         Some
           {%html|
             <Bonsai_web_icon.view
-              style="font-size: calc(1em - 2px)"
+              css="font-size: calc(1em - 2px)"
               ~size:%{`Em 1}
               ~icon:%{Lucide.check}
             />
@@ -152,7 +152,13 @@ let content ?test_selector ?(attrs = []) ?(indeterminate = false) ~state () =
        - the element needs a text baseline so that it lines up well next to text labels *)
     {%html|
       <Skyline_text_v2.view *{attrs} ~size:%{text_size} ?test_selector>
-        <div style="display: flex; height: 1lh; align-items: center">
+        <div
+          css="
+            display: flex;
+            height: 1lh;
+            align-items: center;
+          "
+        >
           <Bonsai_web_checkbox.component
             %{Style.base}
             %{Style.size size}
@@ -171,8 +177,9 @@ let content ?test_selector ?(attrs = []) ?(indeterminate = false) ~state () =
               %{Vdom.Attr.bool_property "checked" checked}
               %{Vdom.Attr.bool_property "indeterminate" indeterminate}
               %{if disabled then Classes.disabled else Vdom.Attr.empty}
-              on_change=%{fun _event _value -> if disabled then Effect.Ignore else on_change (not checked)}
-              style="display: none"
+              on_change_js_of_ocaml=%{fun _event _value ->
+                if disabled then Effect.Ignore else on_change (not checked)}
+              css="display: none"
             />
             ?{icon}
           </>

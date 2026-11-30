@@ -22,7 +22,7 @@ module Protocol : sig
           callback in {!Connection.create}. The validation error [Error.t] provided by the
           peer can be found in [user_reason] unmodified ([Error.to_info] is the identity
           function). *)
-    [@@deriving sexp, compare, variants, bin_io]
+    [@@deriving sexp, compare ~localize, variants, bin_io]
   end
 
   (** The reason that a connection was closed.
@@ -34,7 +34,7 @@ module Protocol : sig
     ; debug_info : Info_with_local_bin_io.t option
     ; user_reason : Info_with_local_bin_io.t option
     }
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 
   (** Create a close reason.
 

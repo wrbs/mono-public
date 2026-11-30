@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 let maybe_wrap_in_submodule structure_items ~loc ~submodule =

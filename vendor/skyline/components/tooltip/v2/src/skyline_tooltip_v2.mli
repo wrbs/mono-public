@@ -28,11 +28,12 @@ open! Bonsai_web
 
 module Position : sig
   (** Determines the position of the tooltip relative to the anchor element. [Auto]
-      chooses the placement with the most available space, while the other options prefer
-      to place the popover at the given position (falling back to a different position if
-      the popover would otherwise overflow the page). *)
+      chooses the placement with the most available space, and [Auto_vertical] does the
+      same while only considering [Top] and [Bottom]. The other options prefer the given
+      position and fall back to the opposite side when necessary. *)
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -103,6 +104,10 @@ end
       - [`Always_closed] — disables the tooltip (same as not attaching the attr). Default:
         [`Non_interactive].
 
+    - [?show_delay] How long the anchor must be hovered before the tooltip appears. Only
+      applies to [`Interactive] and [`Non_interactive]; [`Always_show] and
+      [`Always_closed] ignore it. Default: 150ms.
+
     - [?arrow] Controls whether the tooltip has a callout arrow that points to the anchor.
       - [`None] — no arrow; the tooltip appears as a floating surface.
       - [`Default] — show a standard arrow (some call it a "caret"). It is automatically
@@ -114,9 +119,9 @@ end
       short, ideally a single line.
 
     Notes:
-    - Internally, a small show delay (~250ms) and a hide grace period (~120ms) may be
-      applied to reduce flicker on quick cursor passes. Values are chosen for sensible UX
-      and may change over time.
+    - Internally, a small show delay (150ms by default) and a hide grace period (~120ms)
+      may be applied to reduce flicker on quick cursor passes. Values are chosen for
+      sensible UX and may change over time.
     - Tooltips are rendered in the browser top layer and are not DOM-children of the
       anchor. Use global styles or tokens for styling.
     - If you need a fully custom arrow, use [Bonsai_web_toplayer.tooltip ~arrow] directly
@@ -131,6 +136,7 @@ val attr
   -> ?offset:Offset.t
   -> ?alignment:Alignment.t
   -> ?behavior:[ `Interactive | `Non_interactive | `Always_show | `Always_closed ]
+  -> ?show_delay:Time_ns.Span.t
   -> ?arrow:[ `None | `Default ]
   -> Vdom.Node.t
   -> Vdom.Attr.t
@@ -139,7 +145,8 @@ val attr
     takes [string] content directly (internally rendered as a text node).
 
     For the meaning, defaults, and interaction of most parameters (test_selector, attrs,
-    color, position, offset, alignment, behavior, arrow), see the documentation on [attr]. *)
+    color, position, offset, alignment, behavior, show_delay, arrow), see the
+    documentation on [attr]. *)
 val text_attr
   :  ?test_selector:Test_selector.t
   -> ?attrs:Vdom.Attr.t list
@@ -148,6 +155,7 @@ val text_attr
   -> ?offset:Offset.t
   -> ?alignment:Alignment.t
   -> ?behavior:[ `Interactive | `Non_interactive | `Always_show | `Always_closed ]
+  -> ?show_delay:Time_ns.Span.t
   -> ?arrow:[ `None | `Default ]
   -> string
   -> Vdom.Attr.t

@@ -250,7 +250,7 @@ end
 [%%expect
   {|
 Line _, characters _-_:
-Error: This expression has type a -> a but an expression was expected of type
+Error: The value f has type a -> a but an expression was expected of type
          'a -> 'a
        The layout of a is float64
          because of the annotation on the abstract type declaration for a.
@@ -428,7 +428,7 @@ Error: ([%template]
          ("The following reasons are valid"
           (May_return_local May_return_regional Will_return_unboxed))))
 Line _, characters _-_:
-  ("Invalid reason" Not_a_reason)
+("Invalid reason" Not_a_reason)
 |}]
 
 (* ...and the error message is reasonable given multiple invalid reasons *)
@@ -442,9 +442,9 @@ Error: ([%template]
          ("The following reasons are valid"
           (May_return_local May_return_regional Will_return_unboxed))))
 Line _, characters _-_:
-  ("Invalid reason" No)
+("Invalid reason" No)
 Line _, characters _-_:
-  ("Invalid reason" Neither)
+("Invalid reason" Neither)
 |}]
 
 (* [@exclave_if_stack] does not accept any reasons *)
@@ -885,9 +885,9 @@ Error: ([%template]
         ("Type mismatch" (kind expression) (value (Product value value))
          ("expected type" Mode) ("expected sets" singleton)))
 Line _, characters _-_:
-  ([%template]
-   ("Type mismatch" (kind expression) (value (Product value value))
-    ("expected type" (Alloc @ Mode)) ("expected sets" singleton)))
+([%template]
+ ("Type mismatch" (kind expression) (value (Product value value))
+  ("expected type" (Alloc @ Mode)) ("expected sets" singleton)))
 |}]
 
 let%template f = (f [@mode (value & value) (value mod portable)])
@@ -899,9 +899,9 @@ Error: ([%template]
         ("Type mismatch" (kind expression) (value (Product value value))
          ("expected type" Mode) ("expected sets" singleton)))
 Line _, characters _-_:
-  ([%template]
-   ("Type mismatch" (kind expression) (value (Mod value (portable)))
-    ("expected type" Mode) ("expected sets" singleton)))
+([%template]
+ ("Type mismatch" (kind expression) (value (Mod value (portable)))
+  ("expected type" Mode) ("expected sets" singleton)))
 |}]
 
 module%template _ = struct

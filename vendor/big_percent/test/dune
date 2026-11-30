@@ -3,4 +3,4 @@
  (libraries big_percent bignum core expect_test_helpers_core
    sexp_grammar.validation)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

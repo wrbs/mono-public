@@ -152,6 +152,33 @@ module%test Location_tracking = struct
       ~transform_regions:(fun region f -> f region)
   ;;
 
+  let display_tag_region view =
+    match View.Tag.find view ~id:tag_id () with
+    | None -> print_endline "tag not found!"
+    | Some region ->
+      let { Dimensions.width; height } = View.dimensions view in
+      let diagram =
+        List.init (height + 2) ~f:(fun diagram_y ->
+          List.init (width + 2) ~f:(fun diagram_x ->
+            let position = { Position.x = diagram_x - 1; y = diagram_y - 1 } in
+            let is_inside_view =
+              position.x >= 0
+              && position.y >= 0
+              && position.x < width
+              && position.y < height
+            in
+            match is_inside_view, Region.contains region position with
+            | true, true -> "#"
+            | true, false -> " "
+            | false, true -> "!"
+            | false, false -> "·")
+          |> List.map ~f:View.text
+          |> View.hcat)
+        |> View.vcat
+      in
+      display ~dimensions:{ width = width + 2; height = height + 2 } diagram
+  ;;
+
   let%expect_test "mark" =
     let marked_view = View.Tag.mark (rect ~w:3 ~h:2 'x') ~id:tag_id ~key:() ~f:Fn.id in
     display marked_view;
@@ -429,6 +456,87 @@ module%test Location_tracking = struct
        (y      2)
        (width  3)
        (height 2))
+      |}]
+  ;;
+
+  let%expect_test "crop clips tag regions on every edge" =
+    let marked_view =
+      View.Tag.mark (rect ~w:2 ~h:2 'x') ~id:tag_id ~key:() ~f:Fn.id
+      |> View.pad ~r:1 ~l:1 ~t:1 ~b:1
+    in
+    print_endline "· = outside crop; # = tag inside crop; ! = tag outside crop";
+    let view = View.crop ~l:2 marked_view in
+    display_tag_region view;
+    print_location view tag_id ();
+    [%expect
+      {|
+      · = outside crop; # = tag inside crop; ! = tag outside crop
+      ┌────┐
+      │····│
+      │·  ·│
+      │·# ·│
+      │·# ·│
+      │·  ·│
+      │····│
+      └────┘
+
+      ((x      0)
+       (y      1)
+       (width  1)
+       (height 2))
+      |}];
+    let view = View.crop ~r:2 marked_view in
+    display_tag_region view;
+    print_location view tag_id ();
+    [%expect
+      {|
+      ┌────┐
+      │····│
+      │·  ·│
+      │· #·│
+      │· #·│
+      │·  ·│
+      │····│
+      └────┘
+
+      ((x      1)
+       (y      1)
+       (width  1)
+       (height 2))
+      |}];
+    let view = View.crop ~t:2 marked_view in
+    display_tag_region view;
+    print_location view tag_id ();
+    [%expect
+      {|
+      ┌──────┐
+      │······│
+      │· ## ·│
+      │·    ·│
+      │······│
+      └──────┘
+
+      ((x      1)
+       (y      0)
+       (width  2)
+       (height 1))
+      |}];
+    let view = View.crop ~b:2 marked_view in
+    display_tag_region view;
+    print_location view tag_id ();
+    [%expect
+      {|
+      ┌──────┐
+      │······│
+      │·    ·│
+      │· ## ·│
+      │······│
+      └──────┘
+
+      ((x      1)
+       (y      1)
+       (width  2)
+       (height 1))
       |}]
   ;;
 

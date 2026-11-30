@@ -3,4 +3,4 @@
  (public_name stored_reversed.test)
  (libraries core stored_reversed)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

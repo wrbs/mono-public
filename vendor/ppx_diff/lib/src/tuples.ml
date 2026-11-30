@@ -12,6 +12,30 @@ module Modes = struct
   end
 end
 
+module Labeled_element = struct
+  type ('label, 'a) t = 'a [@@deriving bin_io, quickcheck]
+
+  let[@inline] create (type label a) (_ : label) (value : a) : (label, a) t = value
+  let[@inline] value (type label a) (_ : label) (t : (label, a) t) : a = t
+  let[@inline] values (type label a) (_ : label) (ts : (label, a) t list) : a list = ts
+
+  (* Ideally we'd be able to display the actual label, but there is no such thing as a
+     labeled singleton. Using a fake label so that if the type system ever does support
+     something akin to a labeled element, we'll be able to easily upgrade the sexp
+     representation by supporting both the old and new format. *)
+  let label = "~"
+  let sexp_of_t _sexp_of_label sexp_of_a t = Sexp.List [ Atom label; sexp_of_a t ]
+
+  let t_of_sexp _label_of_sexp a_of_sexp sexp =
+    match sexp with
+    | Sexp.List [ Atom label'; sexp ] when String.( = ) label' label -> a_of_sexp sexp
+    | sexp ->
+      Sexplib0.Sexp_conv.of_sexp_error
+        ("Expected two elements with the first being an atom " ^ label)
+        sexp
+  ;;
+end
+
 (*$
   open! Core
   open Diffable_cinaps

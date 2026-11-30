@@ -1,0 +1,6 @@
+(library
+ (name char_set)
+ (public_name unstring.char_set)
+ (libraries base unboxed.int64_u)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

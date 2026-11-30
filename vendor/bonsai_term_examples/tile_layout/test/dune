@@ -1,0 +1,7 @@
+(library
+ (name bonsai_term_tile_layout_example_test)
+ (public_name bonsai_term_examples.tile_layout_test)
+ (libraries bonsai_term bonsai_term_test bonsai_term_tile_layout_example
+   bonsai_test core)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai ppx_expect)))

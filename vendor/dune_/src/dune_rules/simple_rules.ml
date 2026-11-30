@@ -84,10 +84,11 @@ let add_user_rule
     let build = interpret_and_add_locks ~expander rule.locks action.build in
     { action with Action_builder.With_targets.build }
   in
-  Super_context.add_rule_get_targets sctx ~dir ~mode:rule.mode ~loc:rule.loc action
+  let* mode = Rule_mode_expand.expand_path ~expander ~dir rule.mode in
+  Super_context.add_rule_get_targets sctx ~dir ~mode ~loc:rule.loc action
 ;;
 
-let user_rule sctx ?extra_bindings ~dir ~expander (rule : Rule_conf.t) =
+let user_rule sctx ~dir ~expander (rule : Rule_conf.t) =
   Expander.eval_blang expander rule.enabled_if
   >>= function
   | false ->
@@ -114,15 +115,11 @@ let user_rule sctx ?extra_bindings ~dir ~expander (rule : Rule_conf.t) =
         in
         Targets_spec.Static { multiplicity; targets }
     in
-    let expander =
-      match extra_bindings with
-      | None -> expander
-      | Some bindings -> Expander.add_bindings expander ~bindings
-    in
     let* action =
       let chdir = Expander.dir expander in
       Action_unexpanded.expand
         (snd rule.action)
+        Sandbox_config.no_special_requirements
         ~loc:(fst rule.action)
         ~chdir
         ~expander
@@ -241,6 +238,7 @@ let copy_files sctx ~dir ~expander ~src_dir (def : Copy_files.t) =
   in
   if def.syntax_version >= (3, 17) && Filename_set.is_empty files
   then User_error.raise ~loc [ Pp.textf "Does not match any files" ];
+  let* mode = Rule_mode_expand.expand_path ~dir ~expander def.mode in
   (* CR-someday amokhov: We currently traverse the set [files] twice: first, to
      add the corresponding rules, and then to convert the files to [targets]. To
      do only one traversal we need [Memo.parallel_map_set]. *)
@@ -255,7 +253,7 @@ let copy_files sctx ~dir ~expander ~src_dir (def : Copy_files.t) =
           sctx
           ~loc
           ~dir
-          ~mode:def.mode
+          ~mode
           ((if def.add_line_directive
             then Copy_line_directive.builder context
             else Action_builder.copy)
@@ -284,7 +282,7 @@ let copy_files sctx ~dir ~expander ~src_dir (def : Copy_files.t) =
   | false -> Memo.return Path.Set.empty
 ;;
 
-let alias sctx ?extra_bindings ~dir ~expander (alias_conf : Alias_conf.t) =
+let alias sctx ~dir ~expander (alias_conf : Alias_conf.t) =
   let alias = Alias.make ~dir alias_conf.name in
   let loc = alias_conf.loc in
   Alias_rules.check_empty ~loc ~dir alias
@@ -294,18 +292,20 @@ let alias sctx ?extra_bindings ~dir ~expander (alias_conf : Alias_conf.t) =
   | true ->
     (match alias_conf.action with
      | None ->
-       let builder, _expander, _sandbox = Dep_conf_eval.named ~expander alias_conf.deps in
+       (* Sandboxing options don't make sense for deps, only for actions *)
+       let builder, _expander, _sandbox =
+         Dep_conf_eval.named
+           ~expander
+           Sandbox_config.no_special_requirements
+           alias_conf.deps
+       in
        Rules.Produce.Alias.add_deps alias ~loc builder
      | Some (action_loc, action) ->
        let action =
-         let expander =
-           match extra_bindings with
-           | None -> expander
-           | Some bindings -> Expander.add_bindings expander ~bindings
-         in
          let chdir = Expander.dir expander in
          Action_unexpanded.expand_no_targets
            action
+           Sandbox_config.no_special_requirements
            ~loc:action_loc
            ~expander
            ~chdir

@@ -75,6 +75,9 @@ module Flag = struct
 
   let effects = o ~name:"effects" ~default:false
 
+  let oxcaml_use_unyielding_debuginfo_for_effect_cps =
+    o ~name:"oxcaml-use-unyielding-debuginfo-for-effect-cps" ~default:true
+
   let staticeval = o ~name:"staticeval" ~default:true
 
   let share_constant = o ~name:"share" ~default:true
@@ -112,6 +115,12 @@ module Flag = struct
   let load_shapes_auto = o ~name:"load-shapes-auto" ~default:false
 
   let toplevel = o ~name:"toplevel" ~default:false
+
+  let wasi = o ~name:"wasi" ~default:false
+
+  let portable_int = o ~name:"portable-int" ~default:false
+
+  let split_toplevel = o ~name:"split-toplevel" ~default:true
 end
 
 module Param = struct
@@ -193,6 +202,14 @@ module Param = struct
          dispatch loop"
       (int 10)
 
+  let toplevel_split_size =
+    p
+      ~name:"toplevel_split_size"
+      ~desc:
+        "set the size (in AST nodes) above which a piece of the Wasm toplevel function \
+         is outlined into a separate function"
+      (int 10000)
+
   type tc =
     | TcNone
     | TcTrampoline
@@ -237,10 +254,15 @@ let target () =
   | `None -> failwith "target was not set"
   | (`JavaScript | `Wasm) as t -> t
 
-let set_target (t : [ `JavaScript | `Wasm ]) =
-  (match t with
-  | `JavaScript -> Targetint.set_num_bits 32
-  | `Wasm -> Targetint.set_num_bits 31);
+let set_target (t : [ `JavaScript | `Wasm ])  =
+  (match t, Flag.portable_int () with
+  | `JavaScript, false -> Targetint.set_num_bits 32; Targetnativeint.set_num_bits 32
+  | `JavaScript, true-> failwith "Portable int representation is incompatible with JavaScript"
+  | `Wasm, false -> Targetint.set_num_bits 31; Targetnativeint.set_num_bits 32
+  | `Wasm, true when Flag.wasi () ->
+      failwith "Portable int representation is currently incompatible with wasi";
+  | `Wasm, true ->
+      Targetint.set_num_bits 63; Targetnativeint.set_num_bits 64);
   target_ := (t :> [ `JavaScript | `Wasm | `None ])
 
 type effects_backend =

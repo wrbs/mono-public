@@ -550,7 +550,7 @@ module With_other_derivers = struct
     { num : int [@default 42]
     ; word : string
     }
-  [@@deriving compare, equal, or_default, sexp]
+  [@@deriving compare ~localize, equal ~localize, or_default, sexp]
 end
 
 let%expect_test "with other derivers including compare and equal" =
@@ -583,7 +583,7 @@ module With_stable = struct
     { num : int [@default 42]
     ; word : string
     }
-  [@@deriving bin_io, sexp, equal] [@@deriving_inline or_default ~stable]
+  [@@deriving bin_io, sexp, equal ~localize] [@@deriving_inline or_default ~stable]
 
   include struct
     [@@@ocaml.warning "-60"]
@@ -597,7 +597,7 @@ module With_stable = struct
         { num : int Or_default.Stable.V1.t
         ; word : string
         }
-      [@@deriving bin_io, sexp, equal]
+      [@@deriving bin_io, sexp, equal ~localize]
 
       let create =
         (fun { num; word } -> { num = Or_default.Custom num; word } : derived_on -> t)

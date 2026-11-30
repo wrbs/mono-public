@@ -21,7 +21,7 @@ let%bench_fun "stable_sort_base" =
 ;;
 
 module I64 = struct
-  type t = int64#
+  type t = int64_u
 
   let to_int = Int64_u.to_int_exn
   let of_int = Int64_u.of_int

@@ -6,6 +6,7 @@ module Info_with_local_bin_io = Async_rpc_kernel_types.Info_with_local_bin_io
 module Menu = Async_rpc_kernel_types.Menu
 module Nat0 = Async_rpc_kernel_types.Nat0
 module Protocol = Async_rpc_kernel_types.Protocol
+module Rpc_kind = Async_rpc_kernel_types.Rpc_kind
 module Rpc_shapes = Async_rpc_kernel_types.Rpc_shapes
 module Tracing_event = Async_rpc_kernel_types.Tracing_event
 module Version_dependent_feature = Async_rpc_kernel_types.Version_dependent_feature

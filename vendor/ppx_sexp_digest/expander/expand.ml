@@ -1,4 +1,4 @@
-open! Base
+open Stdppx
 open Ppxlib
 
 let unsupported_typ_error_extension ~loc ~typ =
@@ -11,8 +11,7 @@ let unsupported_typ_error_extension ~loc ~typ =
       ~sep:" "
       [ "Unsupported sexp_digest payload:"; unsupported; Ppxlib.string_of_core_type typ ]
   in
-  Ast_builder.Default.pexp_extension ~loc
-  @@ Location.error_extensionf ~loc "%s" string_msg
+  Ast_builder.Default.pexp_extension ~loc (Location.error_extensionf ~loc "%s" string_msg)
 ;;
 
 let expand ~ctxt typ =

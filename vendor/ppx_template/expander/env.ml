@@ -18,6 +18,24 @@ module Entry = struct
     }
 
   type packed = P : _ t -> packed
+
+  let identifier t = t.ident
+  let value t = t.preserve_atoms
+  let value_expanding_sets t = t.expand_atoms_bound_to_sets
+
+  let sexp_of_t { ident; preserve_atoms; expand_atoms_bound_to_sets; namespace } =
+    let value_sexp = Value.sexp_of_t preserve_atoms in
+    Sexp.List
+      (List.concat
+         [ [ Atom ident.ident
+           ; List [ Atom ":"; Axis.Namespace.sexp_of_t namespace ]
+           ; List [ Atom "="; value_sexp ]
+           ]
+         ; (match Nonempty_list.map expand_atoms_bound_to_sets ~f:Value.sexp_of_t with
+            | [ sexp ] when Sexp.equal sexp value_sexp -> []
+            | sexps -> [ List (Atom "~" :: Nonempty_list.to_list sexps) ])
+         ])
+  ;;
 end
 
 module Entry_set : sig
@@ -28,6 +46,7 @@ module Entry_set : sig
   val add_all : t -> Entry.packed list -> t
   val find : t -> 'a Identifier.t -> 'a Entry.t option
   val find_by_name : t -> string -> Entry.packed list
+  val fold : t -> init:'acc -> f:(Entry.packed -> 'acc -> 'acc) -> 'acc
 end = struct
   module String_map = Map.Make (String)
 
@@ -71,9 +90,24 @@ end = struct
     | Some packed_type_map ->
       Packed_type_map.fold (fun _ entry acc -> entry :: acc) packed_type_map []
   ;;
+
+  let fold t ~init ~f =
+    String_map.fold
+      (fun _ map acc -> Packed_type_map.fold (fun _ entry acc -> f entry acc) map acc)
+      t
+      init
+  ;;
 end
 
 type t = Entry_set.t
+
+let find_entry = Entry_set.find
+let fold_entries = Entry_set.fold
+let entries t = fold_entries t ~init:[] ~f:(fun entry acc -> entry :: acc) |> List.rev
+
+let sexp_of_t t =
+  Sexp.List (List.map (entries t) ~f:(fun (P entry) -> Entry.sexp_of_t entry))
+;;
 
 let value_entry ident value ~is_set : Entry.packed =
   P
@@ -101,81 +135,86 @@ let set_entry ident (values : _ Nonempty_list.t) : Entry.packed =
     }
 ;;
 
-let initial : t =
-  let open struct
-    type 'a _identifier = 'a Identifier.t =
-      { type_ : 'a Type.t
-      ; ident : string
-      }
-  end in
-  let alloc_mode_entries : Entry.packed list =
-    let heap_alloc = { ident = "heap"; type_ = Type.alloc } in
-    let stack_alloc = { ident = "stack"; type_ = Type.alloc } in
-    let global_mode = { ident = "global"; type_ = Type.mode } in
-    let local_mode = { ident = "local"; type_ = Type.mode } in
-    let heap_alloc_mode = { ident = "heap_global"; type_ = Type.(tuple2 alloc mode) } in
-    let stack_alloc_mode = { ident = "stack_local"; type_ = Type.(tuple2 alloc mode) } in
-    [ id_entry heap_alloc
-    ; id_entry stack_alloc
-    ; tuple_entry heap_alloc_mode [ Identifier heap_alloc; Identifier global_mode ]
-    ; tuple_entry stack_alloc_mode [ Identifier stack_alloc; Identifier local_mode ]
-    ]
-  in
-  let synchro_mode_entries : Entry.packed list =
-    let unsync = { ident = "unsync"; type_ = Type.synchro } in
-    let sync = { ident = "sync"; type_ = Type.synchro } in
-    let uncontended = { ident = "uncontended"; type_ = Type.mode } in
-    let shared = { ident = "shared"; type_ = Type.mode } in
-    let contended = { ident = "contended"; type_ = Type.mode } in
-    let unsync_uncontended =
-      { ident = "unsync_uncontended"; type_ = Type.(tuple2 synchro mode) }
-    in
-    let sync_shared = { ident = "sync_shared"; type_ = Type.(tuple2 synchro mode) } in
-    let sync_contended =
-      { ident = "sync_contended"; type_ = Type.(tuple2 synchro mode) }
-    in
-    [ id_entry unsync
-    ; id_entry sync
-    ; tuple_entry unsync_uncontended [ Identifier unsync; Identifier uncontended ]
-    ; tuple_entry sync_shared [ Identifier sync; Identifier shared ]
-    ; tuple_entry sync_contended [ Identifier sync; Identifier contended ]
-    ]
-  in
-  let kind_set_entries : Entry.packed list =
-    let kind_ident k = { ident = k; type_ = Type.kind } in
-    let kind k : _ Value.t = Identifier (kind_ident k) in
-    let base_non_value : _ Nonempty_list.t =
-      [ kind "bits64"; kind "bits32"; kind "word"; kind "float64"; kind "float32" ]
-    in
-    (* [value] is last so that, when templating record or variant types, the fields and
-       constructors for the untemplated type are the ones in scope. *)
-    let value_with_imm : _ Nonempty_list.t =
-      [ kind "immediate"; kind "immediate64"; kind "value" ]
-    in
-    let value_or_null_with_imm : _ Nonempty_list.t =
-      [ kind "immediate"; kind "immediate64"; kind "value_or_null" ]
-    in
-    let kind_set_ident = kind_ident in
-    [ set_entry (kind_set_ident "base_non_value") base_non_value
-    ; set_entry (kind_set_ident "value_with_imm") value_with_imm
-    ; set_entry (kind_set_ident "value_or_null_with_imm") value_or_null_with_imm
-    ; set_entry
-        (kind_set_ident "base")
-        (Nonempty_list.concat [ base_non_value; [ kind "value" ] ])
-    ; set_entry
-        (kind_set_ident "base_with_imm")
-        (Nonempty_list.concat [ base_non_value; value_with_imm ])
-    ; set_entry
-        (kind_set_ident "base_or_null")
-        (Nonempty_list.concat [ base_non_value; [ kind "value_or_null" ] ])
-    ; set_entry
-        (kind_set_ident "base_or_null_with_imm")
-        (Nonempty_list.concat [ base_non_value; value_or_null_with_imm ])
-    ]
-  in
-  Entry_set.add_all
-    Entry_set.empty
-    (alloc_mode_entries @ synchro_mode_entries @ kind_set_entries)
+let initial : t Lazy.t =
+  lazy
+    (let open struct
+       type 'a _identifier = 'a Identifier.t =
+         { type_ : 'a Type.t
+         ; ident : string
+         }
+     end in
+     let alloc_mode_entries : Entry.packed list =
+       let heap_alloc = { ident = "heap"; type_ = Type.alloc } in
+       let stack_alloc = { ident = "stack"; type_ = Type.alloc } in
+       let global_mode = { ident = "global"; type_ = Type.mode } in
+       let local_mode = { ident = "local"; type_ = Type.mode } in
+       let heap_alloc_mode =
+         { ident = "heap_global"; type_ = Type.(tuple2 alloc mode) }
+       in
+       let stack_alloc_mode =
+         { ident = "stack_local"; type_ = Type.(tuple2 alloc mode) }
+       in
+       [ id_entry heap_alloc
+       ; id_entry stack_alloc
+       ; tuple_entry heap_alloc_mode [ Identifier heap_alloc; Identifier global_mode ]
+       ; tuple_entry stack_alloc_mode [ Identifier stack_alloc; Identifier local_mode ]
+       ]
+     in
+     let synchro_mode_entries : Entry.packed list =
+       let unsync = { ident = "unsync"; type_ = Type.synchro } in
+       let sync = { ident = "sync"; type_ = Type.synchro } in
+       let uncontended = { ident = "uncontended"; type_ = Type.mode } in
+       let shared = { ident = "shared"; type_ = Type.mode } in
+       let contended = { ident = "contended"; type_ = Type.mode } in
+       let unsync_uncontended =
+         { ident = "unsync_uncontended"; type_ = Type.(tuple2 synchro mode) }
+       in
+       let sync_shared = { ident = "sync_shared"; type_ = Type.(tuple2 synchro mode) } in
+       let sync_contended =
+         { ident = "sync_contended"; type_ = Type.(tuple2 synchro mode) }
+       in
+       [ id_entry unsync
+       ; id_entry sync
+       ; tuple_entry unsync_uncontended [ Identifier unsync; Identifier uncontended ]
+       ; tuple_entry sync_shared [ Identifier sync; Identifier shared ]
+       ; tuple_entry sync_contended [ Identifier sync; Identifier contended ]
+       ]
+     in
+     let kind_set_entries : Entry.packed list =
+       let kind_ident k = { ident = k; type_ = Type.kind } in
+       let kind k : _ Value.t = Identifier (kind_ident k) in
+       let base_non_value : _ Nonempty_list.t =
+         [ kind "bits64"; kind "bits32"; kind "word"; kind "float64"; kind "float32" ]
+       in
+       (* [value] is last so that, when templating record or variant types, the fields and
+          constructors for the untemplated type are the ones in scope. *)
+       let value_with_imm : _ Nonempty_list.t =
+         [ kind "immediate"; kind "immediate64"; kind "value" ]
+       in
+       let value_or_null_with_imm : _ Nonempty_list.t =
+         [ kind "immediate"; kind "immediate64"; kind "value_or_null" ]
+       in
+       let kind_set_ident = kind_ident in
+       [ set_entry (kind_set_ident "base_non_value") base_non_value
+       ; set_entry (kind_set_ident "value_with_imm") value_with_imm
+       ; set_entry (kind_set_ident "value_or_null_with_imm") value_or_null_with_imm
+       ; set_entry
+           (kind_set_ident "base")
+           (Nonempty_list.concat [ base_non_value; [ kind "value" ] ])
+       ; set_entry
+           (kind_set_ident "base_with_imm")
+           (Nonempty_list.concat [ base_non_value; value_with_imm ])
+       ; set_entry
+           (kind_set_ident "base_or_null")
+           (Nonempty_list.concat [ base_non_value; [ kind "value_or_null" ] ])
+       ; set_entry
+           (kind_set_ident "base_or_null_with_imm")
+           (Nonempty_list.concat [ base_non_value; value_or_null_with_imm ])
+       ]
+     in
+     Entry_set.add_all
+       Entry_set.empty
+       (alloc_mode_entries @ synchro_mode_entries @ kind_set_entries))
 ;;
 
 let find (type a) (t : t) (ident : a Identifier.t) =

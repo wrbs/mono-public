@@ -42,14 +42,15 @@ module Shared_derived = struct
 
   let[@inline always] bin_write_t buf ~pos t =
     (Bin_prot_unboxed_numbers.Float_u.bin_write_t [@mode m] [@inlined]) buf ~pos t
-  ;;]
+  ;;
+
+  let bin_writer_t = (Bin_prot_unboxed_numbers.Float_u.bin_writer_t [@mode m])]
 
   let[@inline always] bin_read_t buf ~pos_ref =
     (Bin_prot_unboxed_numbers.Float_u.bin_read_t [@inlined]) buf ~pos_ref
   ;;
 
   let __bin_read_t__ = Bin_prot_unboxed_numbers.Float_u.__bin_read_t__
-  let bin_writer_t = Bin_prot_unboxed_numbers.Float_u.bin_writer_t
   let bin_reader_t = Bin_prot_unboxed_numbers.Float_u.bin_reader_t
   let bin_t = Bin_prot_unboxed_numbers.Float_u.bin_t
   let[@inline] hash_fold_t state t = (F.hash_fold_t [@inlined hint]) state (to_float t)
@@ -128,22 +129,22 @@ let[@inline] of_int63 i : t = of_float ((F.of_int63 [@inlined hint]) i) [@@zero_
 let[@inline] of_int64 i : t = of_float ((F.of_int64 [@inlined hint]) i)
 let[@inline] to_int64 t : int64 = (F.to_int64 [@inlined hint]) (to_float t)
 
-external unbox_f32 : (float32[@local_opt]) -> float32# @@ portable = "%unbox_float32"
-external box_f32 : float32# -> (float32[@local_opt]) @@ portable = "%box_float32"
+external unbox_f32 : (float32[@local_opt]) -> float32_u @@ portable = "%unbox_float32"
+external box_f32 : float32_u -> (float32[@local_opt]) @@ portable = "%box_float32"
 
 external float32_of_float
-  :  local_ float
+  :  float @ local
   -> (float32[@local_opt])
   @@ portable
   = "%float32offloat"
 
 external float_of_float32
-  :  local_ float32
+  :  float32 @ local
   -> (float[@local_opt])
   @@ portable
   = "%floatoffloat32"
 
-let[@inline] [@zero_alloc] to_float32_u t : float32# =
+let[@inline] [@zero_alloc] to_float32_u t : float32_u =
   unbox_f32 (float32_of_float (to_float t))
 ;;
 
@@ -205,6 +206,19 @@ let[@inline] iround_up_exn t : int = (F.iround_up_exn [@inlined hint]) (to_float
 
 let[@inline] iround_nearest_exn t : int =
   (F.iround_nearest_exn [@inlined hint]) (to_float t)
+;;
+
+let[@inline] int63_round_down_or_null t : Base.Int63.t or_null =
+  (F.int63_round_down_or_null [@inlined hint]) (to_float t)
+;;
+
+let[@inline] int63_round_up_or_null t : Base.Int63.t or_null =
+  (F.int63_round_up_or_null [@inlined hint]) (to_float t)
+;;
+
+let[@inline] int63_round_nearest_or_null t : Base.Int63.t or_null =
+  (F.int63_round_nearest_or_null [@inlined hint]) (to_float t)
+[@@zero_alloc]
 ;;
 
 let[@inline] int63_round_down_exn t : Base.Int63.t =
@@ -530,8 +544,8 @@ let validate_non_positive t =
     (validate_bounded ~lower:unbounded ~upper:incl_zero t)
 ;;
 
-external box_int64 : int64# -> (int64[@local_opt]) @@ portable = "%box_int64"
-external unbox_int64 : (int64[@local_opt]) -> int64# @@ portable = "%unbox_int64"
+external box_int64 : int64_u -> (int64[@local_opt]) @@ portable = "%box_int64"
+external unbox_int64 : (int64[@local_opt]) -> int64_u @@ portable = "%unbox_int64"
 
 let[@inline] to_bits x = Base.Int64.bits_of_float (to_float x) |> unbox_int64
 let[@inline] of_bits x = Base.Int64.float_of_bits (box_int64 x) |> of_float
@@ -571,23 +585,23 @@ module type Array = sig
   type elt : float64
   type t
 
-  val get : local_ t -> int -> elt [@@zero_alloc]
-  val set : local_ t -> int -> elt -> unit [@@zero_alloc]
-  val unsafe_get : local_ t -> int -> elt [@@zero_alloc]
-  val unsafe_set : local_ t -> int -> elt -> unit [@@zero_alloc]
+  val get : t @ local -> int -> elt [@@zero_alloc]
+  val set : t @ local -> int -> elt -> unit [@@zero_alloc]
+  val unsafe_get : t @ local -> int -> elt [@@zero_alloc]
+  val unsafe_set : t @ local -> int -> elt -> unit [@@zero_alloc]
   val create : len:int -> elt -> t
-  val length : local_ t -> int
+  val length : t @ local -> int
 
   val unsafe_blit
-    :  src:local_ t
+    :  src:t @ local
     -> src_pos:int
-    -> dst:local_ t
+    -> dst:t @ local
     -> dst_pos:int
     -> len:int
     -> unit
 
   val compare : t -> t -> int
-  val globalize : local_ t -> t
+  val globalize : t @ local -> t
   val copy : t -> t
   val t_of_sexp : Core.Sexp.t -> t @@ portable
   val sexp_of_t : t -> Core.Sexp.t @@ portable
@@ -715,7 +729,7 @@ end
 
 let number_of_exponent_bits = 11
 let number_of_mantissa_bits = 52
-let sign_mask () : int64# = #0x8000_0000_0000_0000L
+let sign_mask () : int64_u = #0x8000_0000_0000_0000L
 
 let%test _ =
   let shift : int = Int.add number_of_mantissa_bits number_of_exponent_bits in
@@ -749,7 +763,7 @@ module Stable = struct
 end
 
 module Option = struct
-  type value = t [@@deriving compare]
+  type value = t [@@deriving compare ~localize]
 
   module Stable0 = struct
     module V1 = struct
@@ -763,7 +777,7 @@ module Option = struct
           [@@deriving bin_io ~localize, hash, typerep, globalize, stable_witness]
         end)
 
-      let compare = [%eta2 compare]
+      let%template[@mode m = (global, local)] compare = [%eta2 compare [@mode m]]
 
       (* We use [compare.equal] here because, the float compare function have the behavior
          that [compare nan nan = 0] (which is not the case for Float.equal). *)
@@ -771,7 +785,7 @@ module Option = struct
         (t1 @ m)
         (t2 @ m)
         =
-        [%compare.equal: value] t1 t2
+        ([%compare.equal: value] [@mode.explicit m]) t1 t2
       ;;
 
       let clamp_exn =
@@ -903,6 +917,10 @@ module Option = struct
       let t_of_sexp sexp =
         let o = [%of_sexp: Base.Float.t Base.Option.t] sexp in
         of_option o
+      ;;
+
+      let t_sexp_grammar =
+        Sexplib0.Sexp_grammar.coerce [%sexp_grammar: Base.Float.t Base.Option.t]
       ;;
     end
   end

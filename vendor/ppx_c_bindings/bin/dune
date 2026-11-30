@@ -4,4 +4,4 @@
  (public_names ppx-c-bindings)
  (libraries core_unix.command_unix ppx_c_bindings_common)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

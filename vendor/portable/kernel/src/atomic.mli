@@ -38,11 +38,12 @@ module Compare_failed_or_set_here : sig
   [@@deriving sexp_of ~stackify]
 end
 
-type (!'a : value_or_null) t : value mod contended portable =
-  'a Basement.Portable_atomic.t
+[@@@implicit_kind: ('a : value_or_null)]
 
-[%%rederive: type nonrec (!'a : value mod contended) t = 'a t [@@deriving sexp_of]]
-[%%rederive: type nonrec (!'a : value mod portable) t = 'a t [@@deriving of_sexp]]
+type !'a t : value mod contended portable unyielding = 'a Basement.Portable_atomic.t
+
+[%%rederive: type nonrec (!'a_mc : value mod contended) t = 'a_mc t [@@deriving sexp_of]]
+[%%rederive: type nonrec (!'a_mp : value mod portable) t = 'a_mp t [@@deriving of_sexp]]
 
 (** [make v] creates an atomic reference with initial value [v].
 
@@ -61,27 +62,30 @@ type (!'a : value_or_null) t : value mod contended portable =
     for a long time and are frequently accessed by multiple CPU cores and frequently
     written to by at least one CPU core. *)
 val make
-  : ('a : value_or_null).
-  ?padded:bool (** default:[false] *) @ local -> 'a @ contended portable -> 'a t
+  :  ?padded:bool (** default:[false] *) @ local
+  -> 'a @ contended portable
+  -> 'a t @ unique
   @@ stateless
 
 (** [get r] gets the the current value of [r]. *)
-external get
-  : ('a : value_or_null).
-  ('a t[@local_opt]) -> 'a @ contended portable
+external%template get
+  :  ('a t[@local_opt]) @ r
+  -> 'a @ contended portable r
   = "%atomic_load"
+[@@mode r = (read_write, read)]
 
 (** [set r v] sets the value of [r] to [v] *)
 external set
-  : ('a : value_or_null).
-  ('a t[@local_opt]) -> 'a @ contended portable -> unit
-  @@ portable
+  :  ('a t[@local_opt]) @ write
+  -> 'a @ contended portable
+  -> unit
   = "%atomic_set"
 
 (** [exchange r v] sets the value of [r] to [v], and returns the previous value *)
 external exchange
-  : ('a : value_or_null).
-  ('a t[@local_opt]) -> 'a @ contended portable -> 'a @ contended portable
+  :  ('a t[@local_opt])
+  -> 'a @ contended portable
+  -> 'a @ contended portable
   = "%atomic_exchange"
 
 (** [compare_and_set r ~if_phys_equal_to ~replace_with] sets the new value of [r] to
@@ -91,8 +95,7 @@ external exchange
     current value was not physically equal to [if_phys_equal_to] and hence the atomic
     reference was left unchanged. *)
 external compare_and_set
-  : ('a : value_or_null).
-  ('a t[@local_opt])
+  :  ('a t[@local_opt])
   -> if_phys_equal_to:'a @ contended
   -> replace_with:'a @ contended portable
   -> Compare_failed_or_set_here.t
@@ -103,8 +106,7 @@ external compare_and_set
     the comparison and the set occur atomically. Returns the previous value of [r], or the
     current (unchanged) value if the comparison failed. *)
 external compare_exchange
-  : ('a : value_or_null).
-  ('a t[@local_opt])
+  :  ('a t[@local_opt])
   -> if_phys_equal_to:'a @ contended
   -> replace_with:'a @ contended portable
   -> 'a @ contended portable
@@ -113,8 +115,7 @@ external compare_exchange
 (** [update t ~pure_f] atomically updates [t] to be the result of [pure_f (get t)].
     [pure_f] may be called multiple times, so should be free of side effects. *)
 val update
-  : ('a : value_or_null).
-  'a t @ local
+  :  'a t @ local
   -> pure_f:('a @ contended portable -> 'a @ contended portable) @ local
   -> unit
 
@@ -122,8 +123,7 @@ val update
     [pure_f (get t)]. [pure_f] may be called multiple times, so should be free of side
     effects. Returns the old value. *)
 val get_and_update
-  : ('a : value_or_null).
-  'a t @ local
+  :  'a t @ local
   -> pure_f:('a @ contended portable -> 'a @ contended portable) @ local
   -> 'a @ contended portable
 
@@ -138,10 +138,10 @@ external add : (int t[@local_opt]) -> int -> unit = "%atomic_add"
 external sub : (int t[@local_opt]) -> int -> unit = "%atomic_sub"
 
 (** [logand r i] atomically bitwise-ands [i] onto [r]. *)
-external logand : (int t[@local_opt]) -> int -> unit = "%atomic_land"
+external logand : (int t[@local_opt]) @ write -> int -> unit = "%atomic_land"
 
 (** [logor r i] atomically bitwise-ands [i] onto [r]. *)
-external logor : (int t[@local_opt]) -> int -> unit = "%atomic_lor"
+external logor : (int t[@local_opt]) @ write -> int -> unit = "%atomic_lor"
 
 (** [logxor r i] atomically bitwise-xors [i] onto [r]. *)
 external logxor : (int t[@local_opt]) -> int -> unit = "%atomic_lxor"
@@ -156,28 +156,28 @@ val decr : int t @ local -> unit
 
 (** Operations on atomic lists *)
 module List : sig
-  type nonrec ('a : value_or_null) t = 'a list t
+  type nonrec 'a t = 'a list t
 
   (** [push t a] atomically updates the atomic list [t] to have [a] as its first element. *)
-  val push : ('a : value_or_null). 'a t @ local -> 'a @ contended portable -> unit
+  val push : 'a t @ local -> 'a @ contended portable -> unit
 
   (** [pop t] atomically removes and returns the first element of the atomic list [t], or
       returns [Null] if it is empty. *)
-  val pop : 'a t @ local -> 'a Or_null.t @ contended portable
+  val pop : 'a_nn t @ local -> 'a_nn Or_null.t @ contended portable
 
   (** [pop_opt t] is like [pop], but it returns an [option] instead of [or_null], making
       it usable with lists of [value_or_null] elements. *)
-  val pop_opt : ('a : value_or_null). 'a t @ local -> 'a option @ contended portable
+  val pop_opt : 'a t @ local -> 'a option @ contended portable
 
   (** [pop_exn t] is like [pop], but it raises an exception if the list is empty. *)
-  val pop_exn : ('a : value_or_null). 'a t @ local -> 'a @ contended portable
+  val pop_exn : 'a t @ local -> 'a @ contended portable
 end
 
+(** Atomic "locations" *)
 module Loc : sig
-  type ('a : value_or_null mod contended portable) t : mutable_data with 'a =
-    'a Stdlib.Atomic.Loc.t
-  [@@ocaml.doc
-    {| A value of type ['a Atomic.Loc.t] represents an "atomic location" - a reference to
+  [@@@implicit_kind: ('a : value_or_null mod contended portable)]
+
+  (** A value of type ['a Atomic.Loc.t] represents an "atomic location" - a reference to
       an atomic mutable field within a record. They can be obtained using the
       [[%atomic.loc]] construct - for example, if you have a record like:
 
@@ -200,113 +200,119 @@ module Loc : sig
       the same guidance holds: if you have an atomic mutable field containing an integer,
       you should mutate it using the atomic operations on integers ([fetch_and_add],
       [add], [sub], [logand], [logor], [logxor], [incr], or [decr]). If you have an atomic
-      mutable field of some other type, you should use [update] or [get_and_update]. |}]
-  [@@deriving sexp_of]
+      mutable field of some other type, you should use [update] or [get_and_update]. *)
+  type 'a t : mutable_data with 'a = 'a Stdlib.Atomic.Loc.t [@@deriving sexp_of]
 
-  external get
-    : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> 'a
-    = "%atomic_load_loc"
-  [@@ocaml.doc {| [get [%atomic.loc r.f]] gets the current value of [r.f]. |}]
+  (** [get [%atomic.loc r.f]] gets the current value of [r.f]. *)
+  external%template get : ('a t[@local_opt]) @ contended r -> 'a @ r = "%atomic_load_loc"
+  [@@mode r = (read_write, read)]
 
-  external set
-    : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> 'a -> unit
-    = "%atomic_set_loc"
-  [@@ocaml.doc
-    {| [set [%atomic.loc r.f] v] sets the value of [r.f] to [v].
+  (** [set [%atomic.loc r.f] v] sets the value of [r.f] to [v].
 
       Use atomic operations, [update], or [get_and_update] instead of [get]ing the value,
-      modifying it in-place, then [set]ing it |}]
+      modifying it in-place, then [set]ing it *)
+  external set : ('a t[@local_opt]) @ contended write -> 'a -> unit = "%atomic_set_loc"
 
-  external exchange
-    : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> 'a -> 'a
-    = "%atomic_exchange_loc"
-  [@@ocaml.doc
-    {| [exchange [%atomic.loc] r.f v] sets the value of [r.f] to [v], and returns the
-      previous value |}]
+  (** [exchange [%atomic.loc] r.f v] sets the value of [r.f] to [v], and returns the
+      previous value *)
+  external exchange : ('a t[@local_opt]) @ contended -> 'a -> 'a = "%atomic_exchange_loc"
 
-  external compare_and_set
-    : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended
-    -> if_phys_equal_to:'a
-    -> replace_with:'a
-    -> Compare_failed_or_set_here.t
-    = "%atomic_cas_loc"
-  [@@ocaml.doc
-    {| [compare_and_set [%atomic.loc r.f] ~if_phys_equal_to ~replace_with] sets the new
+  (** [compare_and_set [%atomic.loc r.f] ~if_phys_equal_to ~replace_with] sets the new
       value of [r.f] to [replace_with] {i only} if its current value is physically equal
       to [if_phys_equal_to] -- the comparison and the set occur atomically. Returns
       [Set_here] if the value was set to [replace_with] by this call to [compare_and_set],
       or [Compare_failed] if the current value was not physically equal to
-      [if_phys_equal_to] and hence the atomic reference was left unchanged. |}]
+      [if_phys_equal_to] and hence the atomic reference was left unchanged. *)
+  external compare_and_set
+    :  ('a t[@local_opt]) @ contended
+    -> if_phys_equal_to:'a
+    -> replace_with:'a
+    -> Compare_failed_or_set_here.t
+    = "%atomic_cas_loc"
 
-  external compare_exchange
-    : ('a : value_or_null mod contended portable).
-    ('a t[@local_opt]) @ contended -> if_phys_equal_to:'a -> replace_with:'a -> 'a
-    = "%atomic_compare_exchange_loc"
-  [@@ocaml.doc
-    {| [compare_exchange [%atomic.loc r.f] ~if_phys_equal_to ~replace_with] sets the new
+  (** [compare_exchange [%atomic.loc r.f] ~if_phys_equal_to ~replace_with] sets the new
       value of [r.f] to [replace_with] only if its current value is physically equal to
       [if_phys_equal_to] -- the comparison and the set occur atomically. Returns the
-      previous value of [r.f], or the current (unchanged) value if the comparison failed. |}]
+      previous value of [r.f], or the current (unchanged) value if the comparison failed. *)
+  external compare_exchange
+    :  ('a t[@local_opt]) @ contended
+    -> if_phys_equal_to:'a
+    -> replace_with:'a
+    -> 'a
+    = "%atomic_compare_exchange_loc"
 
-  val update
-    : ('a : value_or_null mod contended portable).
-    'a t @ contended local -> pure_f:('a -> 'a) @ local -> unit
-  [@@ocaml.doc
-    {| [update t ~pure_f] atomically updates [t] to be the result of [pure_f (get t)].
-      [pure_f] may be called multiple times, so should be free of side effects. |}]
+  (** [update t ~pure_f] atomically updates [t] to be the result of [pure_f (get t)].
+      [pure_f] may be called multiple times, so should be free of side effects. *)
+  val update : 'a t @ contended local -> pure_f:('a -> 'a) @ local -> unit
 
-  val get_and_update
-    : ('a : value_or_null mod contended portable).
-    'a t @ contended local -> pure_f:('a -> 'a) @ local -> 'a
-  [@@ocaml.doc
-    {| [get_and_update t ~pure_f] atomically updates [t] to be the result of
+  (** [get_and_update t ~pure_f] atomically updates [t] to be the result of
       [pure_f (get t)]. [pure_f] may be called multiple times, so should be free of side
-      effects. Returns the old value. |}]
+      effects. Returns the old value. *)
+  val get_and_update : 'a t @ contended local -> pure_f:('a -> 'a) @ local -> 'a
 
+  (** [fetch_and_add [%atomic.loc r.f] n] atomically increments the value of [r.f] by [n],
+      and returns the previous value (before the increment). *)
   external fetch_and_add
     :  (int t[@local_opt]) @ contended
     -> int
     -> int
     = "%atomic_fetch_add_loc"
-  [@@ocaml.doc
-    {| [fetch_and_add [%atomic.loc r.f] n] atomically increments the value of [r.f] by [n],
-      and returns the previous value (before the increment). |}]
 
+  (** [add [%atomic.loc r.f] i] atomically adds [i] to the value of [r.f] *)
   external add : (int t[@local_opt]) @ contended -> int -> unit = "%atomic_add_loc"
-  [@@ocaml.doc {| [add [%atomic.loc r.f] i] atomically adds [i] to the value of [r.f] |}]
 
+  (** [sub [%atomic.loc r.f] i] atomically subtracts [i] from the value of [r.f] *)
   external sub : (int t[@local_opt]) @ contended -> int -> unit = "%atomic_sub_loc"
-  [@@ocaml.doc
-    {| [sub [%atomic.loc r.f] i] atomically subtracts [i] from the value of [r.f] |}]
 
-  external logand : (int t[@local_opt]) @ contended -> int -> unit = "%atomic_land_loc"
-  [@@ocaml.doc {| [logand [%atomic.loc r.f] i] atomically bitwise-ands [i] onto [r.f]. |}]
+  (** [logand [%atomic.loc r.f] i] atomically bitwise-ands [i] onto [r.f]. *)
+  external logand
+    :  (int t[@local_opt]) @ contended write
+    -> int
+    -> unit
+    = "%atomic_land_loc"
 
-  external logor : (int t[@local_opt]) @ contended -> int -> unit = "%atomic_lor_loc"
-  [@@ocaml.doc {| [logor [%atomic.loc r.f] i] atomically bitwise-ands [i] onto [r.f]. |}]
+  (** [logor [%atomic.loc r.f] i] atomically bitwise-ands [i] onto [r.f]. *)
+  external logor
+    :  (int t[@local_opt]) @ contended write
+    -> int
+    -> unit
+    = "%atomic_lor_loc"
 
+  (** [logxor [%atomic.loc r.f] i] atomically bitwise-xors [i] onto [r.f]. *)
   external logxor : (int t[@local_opt]) @ contended -> int -> unit = "%atomic_lxor_loc"
-  [@@ocaml.doc {| [logxor [%atomic.loc r.f] i] atomically bitwise-xors [i] onto [r.f]. |}]
 
+  (** [incr [%atomic.loc r.f]] atomically increments the value of [r.f] by [1]. *)
   val incr : int t @ contended local -> unit
-  [@@ocaml.doc
-    {| [incr [%atomic.loc r.f]] atomically increments the value of [r.f] by [1]. |}]
   [@@zero_alloc]
 
+  (** [decr [%atomic.loc r.f]] atomically decrements the value of [r.f] by [1]. *)
   val decr : int t @ contended local -> unit
-  [@@ocaml.doc
-    {| [decr [%atomic.loc r.f]] atomically decrements the value of [r.f] by [1]. |}]
   [@@zero_alloc]
+
+  (** Operations on atomic locations containing lists *)
+  module List : sig
+    type nonrec 'a t = 'a list t
+
+    (** [push t a] atomically updates the atomic list [t] to have [a] as its first
+        element. *)
+    val push : 'a t @ contended local -> 'a -> unit
+
+    (** [pop t] atomically removes and returns the first element of the atomic list [t],
+        or returns [Null] if it is empty. *)
+    val pop : 'a_nn t @ contended local -> 'a_nn Or_null.t
+
+    (** [pop_opt t] is like [pop], but it returns an [option] instead of [or_null], making
+        it usable with lists of [value_or_null] elements. *)
+    val pop_opt : 'a t @ contended local -> 'a option
+
+    (** [pop_exn t] is like [pop], but it raises an exception if the list is empty. *)
+    val pop_exn : 'a t @ contended local -> 'a
+  end
 end
-[@@ocaml.doc {| Atomic "locations" |}]
 
 val contents
-  : ('a : value_or_null mod contended).
-  'a t -> 'a Basement.Stdlib_shim.Modes.Portable.t Loc.t @ contended
+  : ('a_mc : value_or_null mod contended).
+  'a_mc t -> 'a_mc Basement.Stdlib_shim.Modes.Portable.t Loc.t @ contended
 [@@ocaml.doc
   {| [contents t] is a [Loc.t] referring to the contents of the atomic ref [t] |}]
 
@@ -317,6 +323,6 @@ module Expert : sig
       This is dubiously safe, and has no explicit semantics within the OCaml memory
       model - and may do the wrong thing entirely on backends with weak memory models such
       as ARM. Use with caution! *)
-  val fenceless_get : ('a : value_or_null). 'a t @ local -> 'a @ contended portable
-  [@@zero_alloc]
+  val%template fenceless_get : 'a t @ local r -> 'a @ contended portable r
+  [@@mode r = (read_write, read)] [@@zero_alloc]
 end

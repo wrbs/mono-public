@@ -401,7 +401,7 @@ let make_mapper conf ~ignore_doc_comments ~erase_jane_syntax =
   in
   let structure m str =
     List.filter str ~f:(function
-      | {pstr_desc= Pstr_kind_abbrev _; _} when erase_jane_syntax -> false
+      | {pstr_desc= Pstr_jkind _; _} when erase_jane_syntax -> false
       | {pstr_desc= Pstr_attribute a; _} when ignore_doc_comments && is_doc a
         ->
           false
@@ -412,7 +412,7 @@ let make_mapper conf ~ignore_doc_comments ~erase_jane_syntax =
     let psg_modalities = if erase_jane_syntax then [] else psg_modalities in
     let psg_items =
       List.filter psg_items ~f:(function
-        | {psig_desc= Psig_kind_abbrev _; _} when erase_jane_syntax -> false
+        | {psig_desc= Psig_jkind _; _} when erase_jane_syntax -> false
         | _ -> true )
       |> List.filter ~f:(function
            | {psig_desc= Psig_attribute a; _}
@@ -446,12 +446,17 @@ let make_mapper conf ~ignore_doc_comments ~erase_jane_syntax =
   let type_declaration (m : Ast_mapper.mapper) decl =
     let ptype_jkind_annotation, extra_attributes =
       match decl.ptype_jkind_annotation with
-      | Some {pjkind_desc= Abbreviation "immediate"; _} ->
+      | Some
+          { pjka_desc= Pjk_abbreviation {txt= Longident.Lident "immediate"; _}
+          ; _ } ->
           ( None
           , [ Ast_helper.Attr.mk
                 {txt= "immediate"; loc= Location.none}
                 (PStr []) ] )
-      | Some {pjkind_desc= Abbreviation "immediate64"; _} ->
+      | Some
+          { pjka_desc=
+              Pjk_abbreviation {txt= Longident.Lident "immediate64"; _}
+          ; _ } ->
           ( None
           , [ Ast_helper.Attr.mk
                 {txt= "immediate64"; loc= Location.none}
@@ -473,6 +478,14 @@ let make_mapper conf ~ignore_doc_comments ~erase_jane_syntax =
     in
     Ast_mapper.default_mapper.type_declaration m
       {decl with ptype_attributes; ptype_jkind_annotation; ptype_kind}
+  in
+  let jkind_annotation (m : Ast_mapper.mapper) jkind =
+    let jkind = Ast_mapper.default_mapper.jkind_annotation m jkind in
+    match jkind.pjka_desc with
+    | Pjk_operator ({pjka_desc= Pjk_operator (inner, ops1); _}, ops2) ->
+        (* Flatten nested operators such as [(k a) b] to [k a b] *)
+        {jkind with pjka_desc= Pjk_operator (inner, ops1 @ ops2)}
+    | _ -> jkind
   in
   let modes (m : Ast_mapper.mapper) ms =
     Ast_mapper.default_mapper.modes m
@@ -583,6 +596,7 @@ let make_mapper conf ~ignore_doc_comments ~erase_jane_syntax =
   ; typ
   ; type_declaration
   ; label_declaration
+  ; jkind_annotation
   ; modes
   ; modalities
   ; value_binding

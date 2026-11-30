@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 let pat_var ~loc name = ppat_var ~loc (Loc.make ~loc name)
@@ -30,6 +30,24 @@ let apply_streamable_dot ({ loc; rpc; version } : Ctx.t) ~functor_name ~argument
   in
   List.fold arguments ~init:functor_ ~f:(fun accum argument ->
     pmod_apply ~loc accum argument)
+;;
+
+(* [Base.List.chunks_of], which [Base_lite] does not provide *)
+let chunks_of list ~length =
+  assert (length > 0);
+  let rec split_n n list accum =
+    match n, list with
+    | 0, _ | _, [] -> List.rev accum, list
+    | _, hd :: rest -> split_n (n - 1) rest (hd :: accum)
+  in
+  let rec loop list accum =
+    match list with
+    | [] -> List.rev accum
+    | _ ->
+      let chunk, rest = split_n length list [] in
+      loop rest (chunk :: accum)
+  in
+  loop list []
 ;;
 
 (* We don't want to introduce a dependency on Nonempty_list and therefore Core, so instead
@@ -150,9 +168,9 @@ let streamable_of_streamable
 let name_of_num i ~starting_letter =
   assert (i >= 0);
   let q = i / 26 in
-  let r = i % 26 in
-  let c = Char.of_int_exn (r + Char.to_int starting_letter) in
-  let s = String.of_char c in
+  let r = i mod 26 in
+  let c = Char.chr (r + Char.code starting_letter) in
+  let s = Char.to_string c in
   if q = 0 then s else s ^ Int.to_string q
 ;;
 

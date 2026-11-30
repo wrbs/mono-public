@@ -2,10 +2,26 @@ open! Core
 include Hardcaml.Bits
 
 let to_bits_exn = Fn.id
+let to_bits_or_zero = Fn.id
 let of_bits = Fn.id
+let to_four_state_logic = Hardcaml.Four_state_logic.of_bits
 
+(* Two-state values are always pure, so [undefined] is unreachable and the X aware
+   primitives below degenerate to exactly the [to_bool] tests the simulator used before
+   four-state X semantics existed. *)
+let is_pure (_ : t) = true
+let undefined = zero
+let is_true t = to_bool t
+let is_false t = not (to_bool t)
+let is_rising_edge ~last t = to_bool t && not (to_bool last)
+let is_falling_edge ~last t = (not (to_bool t)) && to_bool last
+
+(* The 9-state alphabet is matched case insensitively: VHDL tools (GHDL) report upper case
+   [U X Z W L H], while Verilog VPI (Xcelium, Modelsim) conventionally reports lower case
+   [x z]. *)
 let of_string_9_state ?(strict = false) s =
-  String.map s ~f:(function
+  String.map s ~f:(fun c ->
+    match Char.uppercase c with
     | '0' -> '0'
     | '1' -> '1'
     | 'L' when not strict -> '0'

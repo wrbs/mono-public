@@ -2,7 +2,7 @@
  (name fzf_test)
  (libraries async core expect_test_helpers_async expect_test_helpers_core
    core_unix.filename_unix fzf_test_lib jane_term_types
-   jenga_rules_integration tmux)
+   build_rules_integration tmux)
  (preprocess
   (pps ppx_jane)))
 

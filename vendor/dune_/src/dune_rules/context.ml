@@ -76,8 +76,10 @@ type builder =
   ; env : Env.t Memo.t
   ; implicit : bool
   ; findlib_toolchain : Context_name.t option
+  ; target_exec : (string * string list) option
   ; for_host : (Context_name.t * t Memo.t) option
   ; path : Path.t list
+  ; cms_cmt_dependency : Workspace.Context.Cms_cmt_dependency.t
   }
 
 and t =
@@ -90,6 +92,15 @@ and t =
   ; builder : builder
   ; which : Filename.t -> Path.t option Memo.t
   }
+
+let default_target_exec ~target_exec toolchain =
+  match
+    target_exec, !Dune_engine.Clflags.target_exec, Context_name.to_string toolchain
+  with
+  | _, Some (name, prog, args), toolchain when name = toolchain -> Some (prog, args)
+  | Some target_exec, _, _ -> Some target_exec
+  | _ -> None
+;;
 
 module Builder = struct
   type t = builder
@@ -105,8 +116,10 @@ module Builder = struct
     ; env = Memo.return Env.empty
     ; implicit = false
     ; findlib_toolchain = None
+    ; target_exec = None
     ; for_host = None
     ; path = []
+    ; cms_cmt_dependency = Workspace.Context.Cms_cmt_dependency.No_dependency
     }
   ;;
 
@@ -143,6 +156,7 @@ module Builder = struct
         ; dynamically_linked_foreign_archives
         ; instrument_with
         ; merlin
+        ; cms_cmt_dependency
         }
     =
     let env =
@@ -161,6 +175,8 @@ module Builder = struct
     ; name
     ; env = Memo.return env
     ; findlib_toolchain = toolchain
+    ; target_exec = None
+    ; cms_cmt_dependency
     }
   ;;
 end
@@ -187,6 +203,7 @@ let fdo_target_exe t = t.builder.fdo_target_exe
 let instrument_with t = t.builder.instrument_with
 let merlin t = t.builder.merlin
 let profile t = t.builder.profile
+let cms_cmt_dependency t = t.builder.cms_cmt_dependency
 let equal x y = Context_name.equal x.builder.name y.builder.name
 let hash t = Context_name.hash t.builder.name
 let build_context t = t.build_context
@@ -567,12 +584,16 @@ module Group = struct
       in
       List.filter_map targets ~f:(function
         | Native -> None
-        | Named findlib_toolchain ->
+        | Named { name = findlib_toolchain; target_exec } ->
           Some
             (Memo.Lazy.create ~name:"findlib_toolchain" (fun () ->
                let name = Context_name.target builder.name ~toolchain:findlib_toolchain in
                create
-                 { builder with name; findlib_toolchain = Some findlib_toolchain }
+                 { builder with
+                   name
+                 ; findlib_toolchain = Some findlib_toolchain
+                 ; target_exec = default_target_exec ~target_exec findlib_toolchain
+                 }
                  ~kind
                |> Memo.return)))
     in
@@ -696,10 +717,7 @@ module DB = struct
           native :: targets)
       in
       let+ all = List.concat contexts |> Memo.parallel_map ~f:Memo.Lazy.force in
-      List.iter all ~f:(fun t ->
-        let open Pp.O in
-        Log.info
-          [ Pp.box ~indent:1 (Pp.text "Dune context:" ++ Pp.cut ++ Dyn.pp (to_dyn t)) ]);
+      List.iter all ~f:(fun t -> Log.info "Dune context" [ "context", to_dyn t ]);
       all
     in
     let memo = Memo.lazy_ ~name:"build-contexts" impl in
@@ -731,16 +749,34 @@ module DB = struct
   ;;
 end
 
-let map_exe (context : t) =
-  match context.builder.for_host with
-  | None -> fun exe -> exe
-  | Some (name, _) ->
-    fun exe ->
-      let build_dir = Context_name.build_dir name in
-      (match Path.extract_build_context_dir exe with
-       | Some (dir, exe) when Path.equal dir (Path.build context.build_dir) ->
-         Path.append_source (Path.build build_dir) exe
-       | _ -> exe)
+let map_exe ~force_host (context : t) =
+  match force_host, context.builder with
+  | false, { target_exec = Some (wrapper, wrapper_args); _ } ->
+    fun prog args ->
+      (match Path.extract_build_context_dir prog with
+       | Some (dir, _) when Path.equal dir (Path.build context.build_dir) ->
+         let args = wrapper_args @ (Path.to_absolute_filename prog :: args) in
+         let wrapper =
+           match Bin.which ~path:(Env_path.path Env.initial) wrapper with
+           | Some p -> p
+           | None ->
+             User_error.raise
+               [ Pp.textf "Target exec wrapper %s could not be found in the path!" wrapper
+               ]
+         in
+         prog, wrapper, args
+       | _ -> prog, prog, args)
+  | _, { for_host = None; _ } -> fun prog args -> prog, prog, args
+  | _, { for_host = Some (name, _); _ } ->
+    let build_dir = Context_name.build_dir name in
+    fun prog args ->
+      let prog =
+        match Path.extract_build_context_dir prog with
+        | Some (dir, prog) when Path.equal dir (Path.build context.build_dir) ->
+          Path.append_source (Path.build build_dir) prog
+        | _ -> prog
+      in
+      prog, prog, args
 ;;
 
 let roots =

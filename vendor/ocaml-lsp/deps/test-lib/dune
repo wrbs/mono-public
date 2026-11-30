@@ -1,0 +1,7 @@
+(library
+ (name ocaml_lsp_test_lib)
+ (modules ocaml_lsp_test_lib)
+ (libraries core expect_test_helpers_core
+  (select ocaml_lsp_test_lib.ml from
+   (basement -> ocaml_lsp_test_lib.core-v0.18.ml)
+   (-> ocaml_lsp_test_lib.core-v0.17.ml))))

@@ -8,7 +8,7 @@ module Example = struct
     | Basic_arg of string
     | Two_arg of string * int
     | Inline_record of { foo : int }
-  [@@deriving sexp_of, variants]
+  [@@deriving sexp_of, variants ~make_matcher]
 
   let no_arg_param = create_no_arg "no-arg" ~doc:"no arg"
   let basic_arg_param = string_option "basic-arg" ~doc:"basic arg"
@@ -138,7 +138,7 @@ let%expect_test "test if_nothing_chosen" =
 ;;
 
 module Two_arg_test = struct
-  type t = Two_arg of string * int [@@deriving sexp_of, variants]
+  type t = Two_arg of string * int [@@deriving sexp_of, variants ~make_matcher]
 
   let two_arg_param_a = string_option "two-arg-a" ~doc:"two arg string"
 
@@ -206,13 +206,13 @@ module None_requires_arg = struct
     type 'a t = 'a option =
       | None
       | Some of 'a
-    [@@deriving variants]
+    [@@deriving variants ~make_matcher]
   end
 
   type t =
     | A of int
     | B
-  [@@deriving variants, sexp]
+  [@@deriving variants ~make_matcher, sexp]
 
   let a_param =
     let open Roundtrippable_command_param in
@@ -249,10 +249,10 @@ module Multiple_arg_test = struct
       | Foo
       | Bar
       | Baz
-    [@@deriving compare, variants, sexp_of]
+    [@@deriving compare ~localize, variants ~make_matcher, sexp_of]
 
     include Comparable.Make_plain (struct
-        type nonrec t = t [@@deriving sexp_of, compare]
+        type nonrec t = t [@@deriving sexp_of, compare ~localize]
       end)
   end
 
@@ -332,7 +332,7 @@ module%test [@name "non_optional"] _ = struct
       | Basic_arg of string
       | Two_arg of string * int
       | Inline_record of { foo : int }
-    [@@deriving sexp_of, variants]
+    [@@deriving sexp_of, variants ~make_matcher]
 
     let no_arg_param = create_no_arg_required "no-arg" ~doc:"no arg"
     let basic_arg_param = string_required "basic-arg" ~doc:"basic arg"
@@ -464,7 +464,7 @@ module%test [@name "non_optional"] _ = struct
   ;;
 
   module Two_arg_test = struct
-    type t = Two_arg of string * int [@@deriving sexp_of, variants]
+    type t = Two_arg of string * int [@@deriving sexp_of, variants ~make_matcher]
 
     let two_arg_param_a = string_required "two-arg-a" ~doc:"two arg string"
 
@@ -546,10 +546,10 @@ module%test [@name "non_optional"] _ = struct
         | Foo
         | Bar
         | Baz
-      [@@deriving compare, variants, sexp_of]
+      [@@deriving compare ~localize, variants ~make_matcher, sexp_of]
 
       include Comparable.Make_plain (struct
-          type nonrec t = t [@@deriving sexp_of, compare]
+          type nonrec t = t [@@deriving sexp_of, compare ~localize]
         end)
     end
 

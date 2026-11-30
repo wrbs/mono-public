@@ -4,7 +4,7 @@ the supported 'github', 'gitlab', 'sourcehut', and 'bitbucket'.
 Test a generated 'github' user repo
 
   $ cat > dune-project <<EOF
-  > (lang dune 3.17)
+  > (lang dune 3.21)
   > (name foo)
   > (generate_opam_files true)
   > (source (github user/repo))
@@ -64,6 +64,15 @@ Test a generated 'codeberg' user repo
   bug-reports: "https://codeberg.org/user/repo/issues"
   dev-repo: "git+https://codeberg.org/user/repo.git"
 
+Test a generated 'tangled' user repo
+
+  $ sed -i -e '4s|.*|(source (tangled @user.domain/repo))|' dune-project
+  $ dune build
+  $ cat foo.opam | grep -i tangled.org
+  homepage: "https://tangled.org/@user.domain/repo"
+  bug-reports: "https://tangled.org/@user.domain/repo/issues"
+  dev-repo: "git+https://tangled.org/@user.domain/repo"
+
 Test that the creation of a source stanza of the form 'org/project/repo' is
 disallowed by any forge type other than gitlab and that associated error
 messages are provided
@@ -75,8 +84,8 @@ Test github forge.
   File "dune-project", line 4, characters 16-29:
   4 | (source (github org/proj/repo))
                       ^^^^^^^^^^^^^
-  Error: Github repository must be of form user/repo
-  Hint: The provided form 'org/proj/repo' is specific to Gitlab projects
+  Error: GitHub repository must be of form user/repo
+  Hint: The provided form 'org/proj/repo' is specific to GitLab projects
   [1]
 
 Test bitbucket forge.
@@ -87,7 +96,7 @@ Test bitbucket forge.
   4 | (source (bitbucket org/proj/repo))
                          ^^^^^^^^^^^^^
   Error: Bitbucket repository must be of form user/repo
-  Hint: The provided form 'org/proj/repo' is specific to Gitlab projects
+  Hint: The provided form 'org/proj/repo' is specific to GitLab projects
   [1]
 
 Test sourcehut forge.
@@ -97,8 +106,8 @@ Test sourcehut forge.
   File "dune-project", line 4, characters 19-32:
   4 | (source (sourcehut org/proj/repo))
                          ^^^^^^^^^^^^^
-  Error: Sourcehut repository must be of form user/repo
-  Hint: The provided form 'org/proj/repo' is specific to Gitlab projects
+  Error: SourceHut repository must be of form user/repo
+  Hint: The provided form 'org/proj/repo' is specific to GitLab projects
   [1]
 
 Test codeberg forge.
@@ -109,7 +118,7 @@ Test codeberg forge.
   4 | (source (codeberg org/proj/repo))
                         ^^^^^^^^^^^^^
   Error: Codeberg repository must be of form user/repo
-  Hint: The provided form 'org/proj/repo' is specific to Gitlab projects
+  Hint: The provided form 'org/proj/repo' is specific to GitLab projects
   [1]
 
 So far we have been using '(lang dune 3.17)' which supports gitlab organization
@@ -123,7 +132,7 @@ syntax.
   File "dune-project", line 4, characters 8-30:
   4 | (source (gitlab org/proj/repo))
               ^^^^^^^^^^^^^^^^^^^^^^
-  Error: Gitlab organization repo is only available since version 3.17 of the
+  Error: GitLab organization repo is only available since version 3.17 of the
   dune language. Please update your dune-project file to have (lang dune 3.17).
   [1]
 

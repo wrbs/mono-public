@@ -64,7 +64,7 @@ end
 module For_cont = struct
   open Bonsai.Let_syntax
 
-  let basic : height:int -> width:int -> local_ Bonsai.graph -> String.Set.t Bonsai.t =
+  let basic : height:int -> width:int -> Bonsai.graph @ local -> String.Set.t Bonsai.t =
     fun ~height ~width ->
     Fn.apply_n_times
       ~n:height
@@ -89,7 +89,7 @@ module For_cont = struct
   ;;
 
   let with_assoc
-    :  height:int -> width:int -> num_assocs:int -> local_ Bonsai.graph
+    :  height:int -> width:int -> num_assocs:int -> Bonsai.graph @ local
     -> String.Set.t String.Map.t Bonsai.t
     =
     fun ~height ~width ~num_assocs graph ->
@@ -105,7 +105,7 @@ module For_cont = struct
       graph
   ;;
 
-  let with_switch : height:int -> width:int -> local_ Bonsai.graph -> int Bonsai.t =
+  let with_switch : height:int -> width:int -> Bonsai.graph @ local -> int Bonsai.t =
     fun ~height ~width graph ->
     let paths = basic ~height ~width graph in
     let paths_list =

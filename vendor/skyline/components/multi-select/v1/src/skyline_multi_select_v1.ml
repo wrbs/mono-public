@@ -88,7 +88,7 @@ let chip ~selected ~on_click item =
     ~attrs:
       [ Style.chip
       ; (if selected then Style.selected else Vdom.Attr.empty)
-      ; Vdom.Attr.on_click (const on_click)
+      ; Vdom.Attr.on_click_js_of_ocaml (const on_click)
       ]
     [ item; Codicons.svg Close ]
 ;;
@@ -340,12 +340,16 @@ let component
       ~gap:(`Px 4)
       ~align:Center
       ~justify:Flex_start
-      ~attrs:[ Style.input; suggestions; Vdom.Attr.on_click on_click_focus_child_input ]
+      ~attrs:
+        [ Style.input
+        ; suggestions
+        ; Vdom.Attr.on_click_js_of_ocaml on_click_focus_child_input
+        ]
       [ Skyline_flex_v1.row
           ~wrap:Wrap
           ~align:Center
           ~gap:(`Px 4)
-          ~attrs:[ Vdom.Attr.on_click on_click_focus_sibling_input ]
+          ~attrs:[ Vdom.Attr.on_click_js_of_ocaml on_click_focus_sibling_input ]
           selected
       ; Vdom.Node.input
           ~key:"input"
@@ -354,14 +358,14 @@ let component
             ; autofocus
             ; Vdom.Attr.placeholder placeholder
             ; Vdom.Attr.value query
-            ; Vdom.Attr.on_input (fun _ input ->
+            ; Vdom.Attr.on_input_js_of_ocaml (fun _ input ->
                 let%bind.Effect () = set_query input in
                 inject Activate)
-            ; Vdom.Attr.on_focus (fun _ -> inject Activate)
-            ; Vdom.Attr.on_blur (fun _ ->
+            ; Vdom.Attr.on_focus_js_of_ocaml (fun _ -> inject Activate)
+            ; Vdom.Attr.on_blur_js_of_ocaml (fun _ ->
                 let%bind.Effect () = inject Deactivate in
                 update_focused_selection `Blur)
-            ; Vdom.Attr.on_keydown on_key_press
+            ; Vdom.Attr.on_keydown_js_of_ocaml on_key_press
             ; Test_selector.attr_of_opt test_selector
             ]
           ()

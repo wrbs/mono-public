@@ -14,11 +14,11 @@ module Failure_mode : sig
         the process exits with one of these codes. *)
     | Return : ('a, 'a * int) t (** Accept any error code and return it. *)
     | Timeout :
-        { timeout_seconds : float option
+        { timeout : Time.Span.t option
         ; failure_mode : ('a, 'b) t
         }
         -> ('a, ('b, [ `Timed_out ]) result) t
-    (** In addition to the [failure_mode], finish early if [timeout_seconds]
+    (** In addition to the [failure_mode], finish early if [timeout]
         was reached. *)
 end
 
@@ -74,25 +74,25 @@ type purpose =
     be attached to error messages. *)
 type metadata =
   { loc : Loc.t option
-  ; annots : User_message.Annots.t
+  ; compound : User_message.Compound.t list
   ; name : string option
     (** name when emitting stats. defaults to the basename of the executable *)
   ; categories : string list (** additional categories when emitting stats *)
   ; purpose : purpose
+  ; has_embedded_location : bool
+  ; promotion : User_message.Diff_annot.t option
   }
 
 val create_metadata
   :  ?loc:Loc.t
-  -> ?annots:User_message.Annots.t
+  -> ?compound:User_message.Compound.t list
+  -> ?has_embedded_location:bool
   -> ?name:string
   -> ?categories:string list
   -> ?purpose:purpose
+  -> ?promotion:User_message.Diff_annot.t
   -> unit
   -> metadata
-
-(* Dune overrides the TMPDIR for all running actions. At Jane Street, we change
-   this behaviour by setting [set_temp_dir_when_running_actions = false]. *)
-val set_temp_dir_when_running_actions : bool ref
 
 (** [run ?dir ?stdout_to prog args] spawns a sub-process and wait for its
     termination. [stdout_to] [stderr_to] are released *)

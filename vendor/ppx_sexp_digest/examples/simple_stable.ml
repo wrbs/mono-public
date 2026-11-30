@@ -3,9 +3,11 @@
 module Stable = struct
   open Base
   open Bin_prot.Std
+  open Stable_witness.Export
 
   module V1 = struct
-    type t = { value : int } [@@deriving bin_io, equal ~localize, sexp_grammar, sexp]
+    type t = { value : int }
+    [@@deriving bin_io, equal ~localize, sexp_grammar, sexp, stable_witness]
 
     let%expect_test _ =
       Stdio.print_endline [%bin_digest: t];

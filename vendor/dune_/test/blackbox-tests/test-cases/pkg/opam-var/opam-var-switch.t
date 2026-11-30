@@ -1,5 +1,3 @@
-  $ . ../helpers.sh
-
 These opam variables are known as "switch variables" in opam, but since in Dune we don't
 have switches, we consider them glboal variables. To keep inline with opam we consider
 there to be a single switch named "dune" and all the installation locations should be in
@@ -28,36 +26,38 @@ opam-var-unsupported.t
   > solve testpkg
   Solution for dune.lock:
   - testpkg.0.0.1
-  $ cat dune.lock/testpkg.pkg
+  $ cat ${default_lock_dir}/testpkg.0.0.1.pkg
   (version 0.0.1)
   
   (build
-   (progn
-    (run echo %{switch})
-    (run echo %{build})
-    (run echo %{prefix})
-    (run echo %{lib})
-    (run echo %{libexec})
-    (run echo %{bin})
-    (run echo %{sbin})
-    (run echo %{share})
-    (run echo %{doc})
-    (run echo %{etc})
-    (run echo %{man})
-    (run echo %{toplevel})
-    (run echo %{stublibs})))
+   (all_platforms
+    ((action
+      (progn
+       (run echo %{switch})
+       (run echo %{build})
+       (run echo %{prefix})
+       (run echo %{lib})
+       (run echo %{libexec})
+       (run echo %{bin})
+       (run echo %{sbin})
+       (run echo %{share})
+       (run echo %{doc})
+       (run echo %{etc})
+       (run echo %{man})
+       (run echo %{toplevel})
+       (run echo %{stublibs}))))))
 
-  $ build_pkg testpkg 2>&1 | sed -E 's#.*.sandbox/[^/]+#.sandbox/$SANDBOX#g'
+  $ build_pkg testpkg 2>&1 | dune_cmd subst '.*.sandbox/[^/]+' '.sandbox/$SANDBOX'
   dune
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/source
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/lib
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/lib
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/bin
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/sbin
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/share
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/doc
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/etc
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/man
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/lib/toplevel
-  .sandbox/$SANDBOX/_private/default/.pkg/testpkg/target/lib/stublibs
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/source
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/lib
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/lib
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/bin
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/sbin
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/share
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/doc
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/etc
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/man
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/lib/toplevel
+  .sandbox/$SANDBOX/_private/default/.pkg/testpkg.0.0.1-8eb2c3a16deb636e83b81bb607119976/target/lib/stublibs

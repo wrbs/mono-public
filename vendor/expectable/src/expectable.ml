@@ -9,7 +9,7 @@ module Leaf = struct
         }
     | String of string
     | Empty
-  [@@deriving sexp_of]
+  [@@deriving equal ~localize, sexp_of]
 
   let parse_string str =
     let is_num = ref true in
@@ -222,6 +222,7 @@ let trees_to_string
   ?limit_width_to
   ?prefer_split_on_spaces
   ?(nested_columns = `auto)
+  ?(pull_out_invariant_fields = false)
   ?(transpose = false)
   trees
   ~use_first_column_as_header_when_transposed
@@ -269,77 +270,118 @@ let trees_to_string
        that. *)
     if String.is_suffix value ~suffix:"\n" then value ^ " " else value
   in
-  let col_headers, string_rows =
-    match transpose with
-    | false ->
-      let max_opt = Option.map2 ~f:max in
-      let max_digits_before_decimal : int option Array.t =
-        Array.init (List.length columns) ~f:(fun i ->
-          List.fold rows ~init:(Some 0) ~f:(fun best row ->
-            max_opt
-              best
-              (List.fold row.(i) ~init:(Some 0) ~f:(fun best -> function
-                 | Number { str = _; digits_before_decimal } ->
-                   max_opt best (Some digits_before_decimal)
-                 | Empty -> best
-                 | String _ -> None))))
-      in
-      let cell_strings =
-        List.map rows ~f:(fun row ->
-          List.mapi columns ~f:(fun i _ ->
-            cell_to_string max_digits_before_decimal.(i) row.(i)))
-      in
-      let header_height =
-        List.fold columns ~init:1 ~f:(fun acc (_, col) -> max acc (height_of_string col))
-      in
-      let col_headers =
-        List.map columns ~f:(fun (_, display) -> vertical_pad display header_height)
-      in
-      col_headers, cell_strings
-    | true ->
-      (* No numeric alignment is applied since transposed columns mix different field
-         types. *)
-      let cell_to_string values = cell_to_string None values in
-      let col_names =
-        List.map columns ~f:(fun (key_path, _) ->
-          Column_display.render nested_columns (List.drop key_path drop_prefix))
-      in
-      (match use_first_column_as_header_when_transposed with
-       | false ->
-         let col_headers = List.init (List.length rows + 1) ~f:(Fn.const "") in
-         let string_rows =
-           List.mapi col_names ~f:(fun i col_name ->
-             col_name :: List.map rows ~f:(fun row -> cell_to_string row.(i)))
-         in
-         col_headers, string_rows
-       | true ->
-         (* Column 0 contains row labels (from [print_alist]). Promote them to column
-            headers and exclude column 0 from the data rows. *)
-         let col_headers = "" :: List.map rows ~f:(fun row -> cell_to_string row.(0)) in
-         let string_rows =
-           List.filter_mapi col_names ~f:(fun i col_name ->
-             if i = 0
-             then None
-             else Some (col_name :: List.map rows ~f:(fun row -> cell_to_string row.(i))))
-         in
-         col_headers, string_rows)
+  let column_does_not_vary i =
+    match rows with
+    (* Don't apply this to a table with only a single row *)
+    | [] | [ _ ] -> false
+    | first_row :: (_ :: _ as rest) ->
+      List.for_all rest ~f:(fun row ->
+        ([%equal: Leaf.t list] [@mode local]) first_row.(i) row.(i))
   in
-  let columns =
-    List.mapi col_headers ~f:(fun i header ->
-      Ascii_table_kernel.Column.create
-        ?max_width:max_column_width
-        ~align
-        header
-        (fun row -> row.(i)))
+  let invariant_columns, varying_columns =
+    List.mapi columns ~f:(fun i column -> i, column)
+    |> List.partition_tf ~f:(fun (i, (_, display)) ->
+      pull_out_invariant_fields
+      && (not (String.is_empty display))
+      && column_does_not_vary i)
   in
-  let rows = List.map string_rows ~f:Array.of_list in
-  table_to_string
-    ?display
-    ?separate_rows
-    ?limit_width_to
-    ?prefer_split_on_spaces
-    columns
-    rows
+  let table_to_string col_headers string_rows =
+    let columns =
+      List.mapi col_headers ~f:(fun i header ->
+        Ascii_table_kernel.Column.create
+          ?max_width:max_column_width
+          ~align
+          header
+          (fun row -> row.(i)))
+    in
+    let rows = List.map string_rows ~f:Array.of_list in
+    table_to_string
+      ?display
+      ?separate_rows
+      ?limit_width_to
+      ?prefer_split_on_spaces
+      columns
+      rows
+  in
+  let invariant_table =
+    match invariant_columns with
+    | [] -> None
+    | invariant_columns ->
+      let string_rows =
+        List.map invariant_columns ~f:(fun (i, (_, display)) ->
+          [ display; cell_to_string None (List.hd_exn rows).(i) ])
+      in
+      Some (table_to_string [ "invariant_field"; "constant_value" ] string_rows)
+  in
+  let varying_table =
+    match varying_columns, invariant_table with
+    | [], Some _ -> None
+    | _ ->
+      let col_headers, string_rows =
+        match transpose with
+        | false ->
+          let max_opt = Option.map2 ~f:max in
+          let max_digits_before_decimal : int option Array.t =
+            Array.of_list_map varying_columns ~f:(fun (i, _) ->
+              List.fold rows ~init:(Some 0) ~f:(fun best row ->
+                max_opt
+                  best
+                  (List.fold row.(i) ~init:(Some 0) ~f:(fun best -> function
+                     | Number { str = _; digits_before_decimal } ->
+                       max_opt best (Some digits_before_decimal)
+                     | Empty -> best
+                     | String _ -> None))))
+          in
+          let cell_strings =
+            List.map rows ~f:(fun row ->
+              List.mapi varying_columns ~f:(fun j (i, _) ->
+                cell_to_string max_digits_before_decimal.(j) row.(i)))
+          in
+          let header_height =
+            List.fold varying_columns ~init:1 ~f:(fun acc (_, (_, col)) ->
+              max acc (height_of_string col))
+          in
+          let col_headers =
+            List.map varying_columns ~f:(fun (_, (_, display)) ->
+              vertical_pad display header_height)
+          in
+          col_headers, cell_strings
+        | true ->
+          (* No numeric alignment is applied since transposed columns mix different field
+             types. *)
+          let cell_to_string values = cell_to_string None values in
+          let col_names =
+            List.map varying_columns ~f:(fun (i, (_, display)) -> i, display)
+          in
+          (match use_first_column_as_header_when_transposed with
+           | false ->
+             let col_headers = List.init (List.length rows + 1) ~f:(Fn.const "") in
+             let string_rows =
+               List.map col_names ~f:(fun (i, col_name) ->
+                 col_name :: List.map rows ~f:(fun row -> cell_to_string row.(i)))
+             in
+             col_headers, string_rows
+           | true ->
+             (* Column 0 contains row labels (from [print_alist]). Promote them to column
+                headers and exclude column 0 from the data rows. *)
+             let col_headers =
+               "" :: List.map rows ~f:(fun row -> cell_to_string row.(0))
+             in
+             let string_rows =
+               List.filter_map col_names ~f:(fun (i, col_name) ->
+                 if i = 0
+                 then None
+                 else
+                   Some (col_name :: List.map rows ~f:(fun row -> cell_to_string row.(i))))
+             in
+             col_headers, string_rows)
+      in
+      Some (table_to_string col_headers string_rows)
+  in
+  match invariant_table, varying_table with
+  | None, None -> table_to_string [] []
+  | Some table, None | None, Some table -> table
+  | Some invariant_table, Some varying_table -> invariant_table ^ "\n" ^ varying_table
 ;;
 
 let parse_tree ?max_depth ?align sexp =
@@ -364,6 +406,7 @@ module Format = struct
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?transpose
     =
     parse_trees ?align ?max_depth
@@ -375,6 +418,7 @@ module Format = struct
          ?limit_width_to
          ?prefer_split_on_spaces
          ?nested_columns
+         ?pull_out_invariant_fields
          ?transpose
          ~use_first_column_as_header_when_transposed:false
   ;;
@@ -388,6 +432,7 @@ module Format = struct
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?transpose
     sexp_of_t
     alist
@@ -402,6 +447,7 @@ module Format = struct
          ?limit_width_to
          ?prefer_split_on_spaces
          ?nested_columns
+         ?pull_out_invariant_fields
          ?transpose
          ~use_first_column_as_header_when_transposed:true
          ~drop_prefix:1
@@ -416,6 +462,7 @@ module Format = struct
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?(transpose = false)
     sexp
     =
@@ -429,6 +476,7 @@ module Format = struct
          ?limit_width_to
          ?prefer_split_on_spaces
          ?nested_columns
+         ?pull_out_invariant_fields
          ~transpose:(not transpose)
          Fn.id
   ;;
@@ -442,6 +490,7 @@ module Format = struct
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     sexp
     =
     print_record
@@ -453,6 +502,7 @@ module Format = struct
       ?limit_width_to
       ?prefer_split_on_spaces
       ?nested_columns
+      ?pull_out_invariant_fields
       ~transpose:true
       sexp
   ;;
@@ -467,6 +517,7 @@ module Format = struct
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ~sexp_of_input
     ~sexp_of_output
     ~f
@@ -490,6 +541,7 @@ module Format = struct
          ?limit_width_to
          ?prefer_split_on_spaces
          ?nested_columns
+         ?pull_out_invariant_fields
          ~use_first_column_as_header_when_transposed:false
   ;;
 end
@@ -503,6 +555,7 @@ let print
   ?limit_width_to
   ?prefer_split_on_spaces
   ?nested_columns
+  ?pull_out_invariant_fields
   ?transpose
   sexps
   =
@@ -515,6 +568,7 @@ let print
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?transpose
     sexps
   |> print_endline
@@ -529,6 +583,7 @@ let print_alist
   ?limit_width_to
   ?prefer_split_on_spaces
   ?nested_columns
+  ?pull_out_invariant_fields
   ?transpose
   sexp_of_t
   alist
@@ -542,6 +597,7 @@ let print_alist
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?transpose
     sexp_of_t
     alist
@@ -557,6 +613,7 @@ let print_record
   ?limit_width_to
   ?prefer_split_on_spaces
   ?nested_columns
+  ?pull_out_invariant_fields
   ?transpose
   sexp
   =
@@ -569,6 +626,7 @@ let print_record
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ?transpose
     sexp
   |> print_endline
@@ -583,6 +641,7 @@ let print_record_transposed
   ?limit_width_to
   ?prefer_split_on_spaces
   ?nested_columns
+  ?pull_out_invariant_fields
   sexp
   =
   Format.print_record_transposed
@@ -594,6 +653,7 @@ let print_record_transposed
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     sexp
   |> print_endline
 ;;
@@ -608,6 +668,7 @@ let print_cases
   ?limit_width_to
   ?prefer_split_on_spaces
   ?nested_columns
+  ?pull_out_invariant_fields
   ~sexp_of_input
   ~sexp_of_output
   ~f
@@ -623,6 +684,7 @@ let print_cases
     ?limit_width_to
     ?prefer_split_on_spaces
     ?nested_columns
+    ?pull_out_invariant_fields
     ~sexp_of_input
     ~sexp_of_output
     ~f

@@ -125,7 +125,7 @@ module%test [@tags "64-bits-only"] Arch64 = struct
   ;;
 end
 
-module%test [@tags "32-bits-only", "js-only"] Arch32 = struct
+module%test [@tags "32-bits-only", "wasm-only"] Arch31 = struct
   let%expect_test "clz int" =
     let open Int in
     let numbers =
@@ -161,6 +161,77 @@ module%test [@tags "32-bits-only", "js-only"] Arch32 = struct
       clz2 0x7 = 28
       clz2 0x3fff_ffff = 1
       clz2 -0x4000_0000 = 0
+      clz2 -0x1 = 0
+      |}]
+  ;;
+
+  let%expect_test "clz nativeint" =
+    let open Nativeint in
+    let numbers =
+      [ 0n (* Int.num_bits *)
+      ; 1n (* Int.num_bits - 1 *)
+      ; 7n (* Int.num_bits - 3 *)
+      ; max_value
+      ; min_value
+      ; -1n
+      ]
+    in
+    let f =
+      test
+        (module Nativeint.Hex)
+        (module Nativeint)
+        ~op:I.Nativeint.count_leading_zeros
+        ~name:"clz"
+    in
+    List.iter ~f numbers;
+    [%expect
+      {|
+      clz 0x0 = 32
+      clz 0x1 = 31
+      clz 0x7 = 29
+      clz 0x7fff_ffff = 1
+      clz -0x8000_0000 = 0
+      clz -0x1 = 0
+      |}]
+  ;;
+end
+
+module%test [@tags "js-only", "no-wasm"] Arch32 = struct
+  let%expect_test "clz int" =
+    let open Int in
+    let numbers =
+      [ 0 (* Int.num_bits *)
+      ; 1 (* Int.num_bits - 1 *)
+      ; 7 (* Int.num_bits - 3 *)
+      ; max_value
+      ; min_value
+      ; -1
+      ]
+    in
+    let f =
+      test (module Int.Hex) (module Int) ~op:I.Int.count_leading_zeros ~name:"clz"
+    in
+    List.iter ~f numbers;
+    [%expect
+      {|
+      clz 0x0 = 32
+      clz 0x1 = 31
+      clz 0x7 = 29
+      clz 0x7fff_ffff = 1
+      clz -0x8000_0000 = 0
+      clz -0x1 = 0
+      |}];
+    let f =
+      test (module Int.Hex) (module Int) ~op:I.Int.count_leading_zeros2 ~name:"clz2"
+    in
+    List.iter ~f numbers;
+    [%expect
+      {|
+      clz2 0x0 = 32
+      clz2 0x1 = 31
+      clz2 0x7 = 29
+      clz2 0x7fff_ffff = 1
+      clz2 -0x8000_0000 = 0
       clz2 -0x1 = 0
       |}]
   ;;

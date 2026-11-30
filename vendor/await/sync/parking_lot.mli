@@ -1,5 +1,6 @@
 @@ portable
 
+open! Base
 open Import
 
 module Random_key : sig

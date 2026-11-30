@@ -1,5 +1,6 @@
 open! Core
 open! Bonsai_web
+module View = Bonsai_web_legacy_view
 open! Bonsai.Let_syntax
 
 module Style = struct
@@ -163,9 +164,9 @@ module Action = struct
             ~hover
             ~color:(Css_gen.Color.to_string_css intent)
         ; tooltip
-        ; Vdom.Attr.on_click (fun _ -> on_click)
+        ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
         ]
-      [ Skyline_icon_v1.component ~intent icon ]
+      [ Codicons.svg ~color:intent icon ]
   ;;
 end
 
@@ -288,7 +289,7 @@ let component
             ; Vdom.Attr.type_ (Input_type.to_string type_)
             ; Vdom.Attr.value value
             ; Vdom.Attr.placeholder placeholder
-            ; Vdom.Attr.on_input (fun _ input -> update input)
+            ; Vdom.Attr.on_input_js_of_ocaml (fun _ input -> update input)
             ; autofocus
             ; manual_focus
             ; maybe_disabled

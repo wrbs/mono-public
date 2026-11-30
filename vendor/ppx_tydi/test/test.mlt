@@ -3,6 +3,10 @@ module T = struct
   type b = B
   type r = { foo : int }
   type s = { bar : int }
+
+  type u =
+    | U of int
+    | V of int
 end
 
 include struct
@@ -12,6 +16,7 @@ include struct
   let b = B
   let r = { foo = 1 }
   let s = { bar = 1 }
+  let u = U 1
 end
 
 (* $MDX part-begin=simple-bad *)
@@ -55,18 +60,18 @@ Line _:
 Error: [let rec] is not supported.
 |}]
 
-(* ppx_tydi is not allowed on a top-level let (structure item). *)
-let%tydi A = a
+(* ppx_tydi works on top-level let bindings (structure items). *)
+let%tydi { foo } = r
+let (_ : int) = foo
 
-[%%expect
-  {|
-Line _, characters _-_:
-Error: Extension `tydi' was not translated.
-       Hint: `tydi' is available for expressions but is used here in the
-       context of
-       a structure item.
-       Did you put it at the wrong level?
-|}]
+let%tydi { foo = top_level_foo_from_and } = r
+and { bar = top_level_bar_from_and } = s
+
+let (_ : int) = top_level_foo_from_and + top_level_bar_from_and
+let%tydi (U duplicate | V duplicate) = u
+let (_ : int) = duplicate
+let%tydi ({ foo = alias_foo } as alias_r) = r
+let (_ : int) = alias_foo + alias_r.foo
 
 (* works on variants too *)
 

@@ -20,6 +20,7 @@ depends: [
   "flexible_sexp"
   "pipe_with_writer_error"
   "ppx_jane"
+  "ppx_stable_witness"
   "protocol_version_header"
   "sexplib"
   "dune"                    {>= "3.17.0"}

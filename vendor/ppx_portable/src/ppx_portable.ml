@@ -117,10 +117,14 @@ module Let_rec_extension = struct
                 (Ppxlib_jane.Language_feature_name.of_expression_desc pexp_desc)))
     in
     let ty =
-      match ppat_desc, pexp_desc with
-      | Ppat_constraint (_, Some core_type, _), _ -> Typed (ghost#core_type core_type)
-      | _, Pexp_constraint (_, Some core_type, _) -> Typed (ghost#core_type core_type)
-      | _ -> Untyped { tyvar = gensym "tyvar_" }
+      match value_binding.pvb_constraint with
+      | Some (Pvc_constraint { locally_abstract_univars = []; typ }) ->
+        Typed (ghost#core_type typ)
+      | Some _ | None ->
+        (match ppat_desc, pexp_desc with
+         | Ppat_constraint (_, Some core_type, _), _ -> Typed (ghost#core_type core_type)
+         | _, Pexp_constraint (_, Some core_type, _) -> Typed (ghost#core_type core_type)
+         | _ -> Untyped { tyvar = gensym "tyvar_" })
     in
     { loc; field_name; value; ty }
   ;;
@@ -224,10 +228,12 @@ module Let_rec_extension = struct
     let lazy_name = { loc; txt = gensym "_portable_lazy_" } in
     let nonrec_binds =
       List.map fields ~f:(fun { loc; field_name; value; ty } ->
-        let pat =
+        let constraint_ =
           match ty with
-          | Untyped _ -> pvar_loc field_name
-          | Typed ty -> ppat_constraint ~loc (pvar_loc field_name) (Some ty) []
+          | Untyped _ -> None
+          | Typed ty ->
+            Some
+              (Pvc_constraint { locally_abstract_univars = []; typ = ghost#core_type ty })
         in
         let expr =
           match value with
@@ -236,7 +242,12 @@ module Let_rec_extension = struct
           | Fun { args; expr = _ } -> nonrec_function ~loc ~args ~field_name ~lazy_name
           | Lazy _ -> nonrec_lazy ~loc ~field_name ~lazy_name
         in
-        value_binding ~loc ~pat:(ghost#pattern pat) ~expr ~modes:[])
+        value_binding
+          ~loc
+          ~pat:(ghost#pattern (pvar_loc field_name))
+          ~expr
+          ~constraint_
+          ~modes:[])
     in
     let inner_record_expr =
       let alist =

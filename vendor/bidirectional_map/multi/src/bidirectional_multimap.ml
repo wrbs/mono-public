@@ -210,30 +210,30 @@ include struct
     [%of_sexp: (L.t * R.t) list] sexp |> of_alist (module L) (module R)
   ;;
 
-  let compare_m__t
+  let%template[@mode m = (global, local)] compare_m__t
     (type l r)
-    (module L : With_compare with type t = l)
-    (module R : With_compare with type t = r)
-    t1
-    t2
+    ((module L) : ((module With_compare with type t = l)[@mode m]))
+    ((module R) : ((module With_compare with type t = r)[@mode m]))
+    (t1 @ m)
+    (t2 @ m)
     =
-    Map.compare_m__t
+    (Map.compare_m__t [@mode m])
       (module L)
-      (Set.compare_m__t (module R))
+      ((Set.compare_m__t [@mode m]) (module R))
       t1.left_to_right
       t2.left_to_right
   ;;
 
-  let equal_m__t
+  let%template[@mode m = (global, local)] equal_m__t
     (type l r)
-    (module L : With_equal with type t = l)
-    (module R : With_equal with type t = r)
-    t1
-    t2
+    ((module L) : ((module With_equal with type t = l)[@mode m]))
+    ((module R) : ((module With_equal with type t = r)[@mode m]))
+    (t1 @ m)
+    (t2 @ m)
     =
-    Map.equal_m__t
+    (Map.equal_m__t [@mode m])
       (module L)
-      (Set.equal_m__t (module R))
+      ((Set.equal_m__t [@mode m]) (module R))
       t1.left_to_right
       t2.left_to_right
   ;;

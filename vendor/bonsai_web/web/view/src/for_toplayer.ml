@@ -27,8 +27,8 @@ let arrow ~element_type ~intent (constants : Constants.t) =
     ~attrs:
       ([ [%css
            {|
-             height: %{side_len#Css_gen.Length};
-             width: %{side_len#Css_gen.Length};
+             height: #{side_len#Css_gen.Length};
+             width: #{side_len#Css_gen.Length};
              transform: rotate(45deg);
              border-bottom: none;
              border-right: none;

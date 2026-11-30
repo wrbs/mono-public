@@ -24,11 +24,7 @@ struct
     [@@deriving sexp_of]
 
     let execute
-      : type a b.
-        (a, b) t
-        -> #(pos:int * input:G.input)
-        -> a Heterogeneous_list.t
-        -> b Heterogeneous_list.t
+      : type a b. (a, b) t -> #(pos:int * input:G.input) -> a Hlist.t -> b Hlist.t
       = function
       | No_op -> fun _ stack -> stack
       | Map f -> fun _ (a :: stack) -> f a :: stack
@@ -61,11 +57,7 @@ struct
     ;;
 
     let rec execute
-      : type a b.
-        (a, b) t
-        -> #(pos:int * input:G.input)
-        -> a Heterogeneous_list.t
-        -> b Heterogeneous_list.t
+      : type a b. (a, b) t -> #(pos:int * input:G.input) -> a Hlist.t -> b Hlist.t
       =
       fun t #(~pos, ~input) a ->
       match t with
@@ -92,11 +84,7 @@ struct
     ;;
 
     let rec execute
-      : type a b.
-        (a, b) t
-        -> input:G.input
-        -> a Heterogeneous_list.t * pos:int
-        -> b Heterogeneous_list.t * pos:int
+      : type a b. (a, b) t -> input:G.input -> a Hlist.t * pos:int -> b Hlist.t * pos:int
       =
       fun t ~input (a, ~pos) ->
       match t with

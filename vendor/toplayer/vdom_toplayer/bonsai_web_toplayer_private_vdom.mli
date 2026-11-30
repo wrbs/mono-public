@@ -56,7 +56,17 @@ val popover
   -> ?match_anchor_side_length:Match_anchor_side.t
   -> ?restore_focus_on_close:Restore_focus_on_close.t
   -> ?overflow_auto_wrapper:bool
+  -> ?positioning_strategy:[ `Absolute | `Fixed ]
   -> ?arrow:Vdom.Node.t
+  -> Vdom.Node.t
+  -> Vdom.Attr.t
+
+(** Like [popover], but applies no automatic positioning: [popover_attrs] are required to
+    force the caller to provide positioning via CSS (e.g. fixed coordinates, or CSS anchor
+    positioning). The popover is still portalled into the top layer and shown on mount. *)
+val popover_css
+  :  popover_attrs:Vdom.Attr.t list
+  -> ?restore_focus_on_close:Restore_focus_on_close.t
   -> Vdom.Node.t
   -> Vdom.Attr.t
 

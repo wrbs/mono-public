@@ -4,6 +4,7 @@ open! Private_skyline_prelude
 module Position = struct
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -27,6 +28,8 @@ module Match_anchor_side = struct
   [@@deriving sexp_of, equal, to_string]
 end
 
+module Close_on_click_outside = Bonsai_web_toplayer.Close_on_click_outside
+
 module Controller = struct
   type t =
     { autoclose : Vdom.Attr.t
@@ -35,7 +38,11 @@ module Controller = struct
     }
   [@@deriving fields ~getters]
 
-  let component ?(close_on_click_outside = return true) ?state (local_ graph) =
+  let component
+    ?(close_on_click_outside = return Close_on_click_outside.Yes)
+    ?state
+    (local_ graph)
+    =
     (* [Bonsai_web_toplayer.Popover.*] does this too: mounting the toplayer root early
        avoids an expensive whole-document style recalculation when the first popover
        opens. *)
@@ -49,11 +56,6 @@ module Controller = struct
       let close =
         let%arr set_is_open in
         set_is_open false
-      in
-      let close_on_click_outside =
-        if%arr close_on_click_outside
-        then Bonsai_web_toplayer.Close_on_click_outside.Yes
-        else No
       in
       Bonsai_web_toplayer.Autoclose.create
         ~close
@@ -198,7 +200,7 @@ let component
           <Skyline_card_v2.view
             ~elevation:%{Two}
             ~size:%{`Xs}
-            style="min-width: 0"
+            css="min-width: 0"
           >
             <Skyline_card_v2.Section.text> %{content} </>
           </>

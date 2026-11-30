@@ -59,11 +59,13 @@ let test ?html_syntax_module s =
   | Error error -> Error.to_string_hum error |> print_endline
 ;;
 
-let test_raise s =
-  match test s with
+let require_raise f =
+  match f () with
   | () -> print_endline "Expected an error but test succeeded."
   | exception exn ->
     (match Ppxlib.Location.Error.of_exn exn with
      | Some error -> print_endline (Ppxlib.Location.Error.message error)
      | None -> print_s [%sexp (exn : exn)])
 ;;
+
+let test_raise s = require_raise (fun () -> test s)

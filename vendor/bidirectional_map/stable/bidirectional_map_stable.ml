@@ -9,8 +9,14 @@ module V1 = struct
 
   (* Comparisons, etc.: provided for deriving, do not actually have to be stable *)
 
-  let compare_m__t = Bidirectional_map.compare_m__t
-  let equal_m__t = Bidirectional_map.equal_m__t
+  let%template[@mode m = (global, local)] compare_m__t =
+    (Bidirectional_map.compare_m__t [@mode m])
+  ;;
+
+  let%template[@mode m = (global, local)] equal_m__t =
+    (Bidirectional_map.equal_m__t [@mode m])
+  ;;
+
   let hash_fold_m__t = Bidirectional_map.hash_fold_m__t
   let hash_m__t = Bidirectional_map.hash_m__t
 

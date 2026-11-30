@@ -1,12 +1,12 @@
 open! Core
-module Graph_info = Bonsai.Private.Graph_info
 module Interaction = Bonsai_bench_scenario.Interaction
 
 module Id = struct
+  type t = int [@@deriving sexp, equal, compare]
+
   let instance = String.Table.create ()
 
-  let of_node_path node_path =
-    let key = Bonsai.Private.Node_path.to_string node_path in
+  let of_string key =
     match Hashtbl.find instance key with
     | Some id -> id
     | None ->
@@ -32,7 +32,7 @@ module Measurement = struct
         | Gather
         | Run_eval_fun
         | First_stabilization
-        | Incremental_recompute of string
+        | Incremental_recompute of Id.t * string
         | Stabilize_for_clock
         | Apply_actions
         | Stabilize_for_action
@@ -59,7 +59,7 @@ module Measurement = struct
     (* We don't record while printing results, so allocating strings in here should be
        fine. *)
     let to_string = function
-      | Incremental_recompute label -> label
+      | Incremental_recompute (_, label) -> label
       | Graph_application -> "[startup] Graph Application"
       | Preprocess -> "[startup] Preprocess"
       | Gather -> "[startup] Gather"
@@ -75,31 +75,15 @@ module Measurement = struct
   type t =
     { kind : Kind.t
     ; duration : Time_ns.Span.t
-    ; id : int option
+    ; id : Id.t option
     }
   [@@deriving sexp]
 
   let create kind ~duration = { kind; duration; id = None }
 
-  let annotate
-    ~(source_locations : Graph_info.Node_info.t Bonsai.Private.Node_path.Map.t)
-    measurement
-    =
+  let annotate measurement =
     match measurement.kind with
-    | Incremental_recompute label ->
-      let with_source_position =
-        let%bind.Option node_path =
-          Bonsai.Private.Instrumentation.extract_node_path_from_entry_label label
-        in
-        let%bind.Option { node_type; here } = Map.find source_locations node_path in
-        let%map.Option here in
-        { measurement with
-          kind =
-            Incremental_recompute [%string "%{node_type} (%{here#Source_code_position})"]
-        ; id = Some (Id.of_node_path node_path)
-        }
-      in
-      Option.value with_source_position ~default:measurement
+    | Incremental_recompute (id, _) -> { measurement with id = Some id }
     | Graph_application
     | Preprocess
     | Gather
@@ -117,7 +101,7 @@ module Accumulated_measurement = struct
     { kind : Measurement.Kind.t
     ; total_duration : Time_ns.Span.t
     ; count : int
-    ; id : int option
+    ; id : Id.t option
     }
   [@@deriving sexp]
 
@@ -216,9 +200,9 @@ let print_statistics ~duration data =
     (create_snapshot_table sorted_measurements ~total_time:duration ~let_arr_time)
 ;;
 
-let accumulate_measurements ~source_locations measurements =
+let accumulate_measurements measurements =
   let with_ids, without_ids =
-    List.map measurements ~f:(Measurement.annotate ~source_locations)
+    List.map measurements ~f:Measurement.annotate
     |> List.fold
          ~init:(Int.Map.empty, Measurement.Kind.Map.empty)
          ~f:(fun (with_ids, without_ids) measurement ->
@@ -244,23 +228,17 @@ let accumulate_measurements ~source_locations measurements =
     Map.set acc ~key:id ~data:measurement)
 ;;
 
-let take_profile_snapshot ~duration ~name graph_info recorded_measurements =
+let take_profile_snapshot ~duration ~name recorded_measurements =
   match !recorded_measurements with
   | [] ->
     print_endline [%string "Not printing profile of %{name} because nothing happened"]
   | _ ->
     print_endline [%string "Bonsai_bench Profile: %{name}"];
-    let source_locations =
-      Graph_info.pull_source_locations_from_nearest_parent graph_info
-    in
-    print_statistics
-      ~duration
-      (accumulate_measurements ~source_locations !recorded_measurements);
+    print_statistics ~duration (accumulate_measurements !recorded_measurements);
     recorded_measurements := []
 ;;
 
 let profile' ~time_source ~get_inject ~interaction ~component =
-  let graph_info = ref Graph_info.empty in
   let recorded_measurements = ref [] in
   let store_entry entry = recorded_measurements := entry :: !recorded_measurements in
   let timer_since_last_snapshot = ref None in
@@ -274,7 +252,7 @@ let profile' ~time_source ~get_inject ~interaction ~component =
             ([%here] : Source_code_position.t)]
     | Some timer ->
       let duration = stop_timer timer in
-      take_profile_snapshot ~duration ~name !graph_info recorded_measurements;
+      take_profile_snapshot ~duration ~name recorded_measurements;
       timer_since_last_snapshot := Some (Javascript_profiling.Timer.start ())
   in
   let runner =
@@ -287,14 +265,24 @@ let profile' ~time_source ~get_inject ~interaction ~component =
             Ui_incr.return Bonsai.Private.Instrumentation.Profiling.Profiling
         ; computation_watcher_queue =
             Queue.create ( (* We don't use the computation watcher. *) )
-        ; set_latest_graph_info = (fun gi -> graph_info := gi)
         ; start_timer = (fun evt -> evt, Javascript_profiling.Timer.start ())
         ; stop_timer =
             (fun (evt, timer) ->
               let duration = stop_timer timer in
               let measurement_kind =
                 match evt with
-                | Profiling_entry s -> Measurement.Kind.Incremental_recompute s
+                | Profiling_entry { node_id; metadata; here } ->
+                  let id =
+                    node_id
+                    |> Bonsai.Private.Instrumentation.Profiled_event.Node_id.to_string
+                    |> Id.of_string
+                  in
+                  let node_type =
+                    Bonsai.Private.Instrumentation.Profiled_event.Metadata.node_type
+                      metadata
+                  in
+                  let label = [%string "%{node_type} (%{here#Source_code_position})"] in
+                  Measurement.Kind.Incremental_recompute (id, label)
                 | Graph_application -> Graph_application
                 | Preprocess -> Preprocess
                 | Gather -> Gather
@@ -313,11 +301,7 @@ let profile' ~time_source ~get_inject ~interaction ~component =
               let timer = Javascript_profiling.Timer.start () in
               let driver = create_driver () in
               let duration = stop_timer timer in
-              take_profile_snapshot
-                ~duration
-                ~name:"startup"
-                !graph_info
-                recorded_measurements;
+              take_profile_snapshot ~duration ~name:"startup" recorded_measurements;
               driver)
         }
       ~time_source

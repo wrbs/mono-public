@@ -39,7 +39,7 @@ module For_stanza : sig
 
   val of_stanzas
     :  Stanza.t list
-    -> cctxs:(Loc.t * Compilation_context.t) list
+    -> cctxs:Compilation_context.t Loc.Map.t
     -> sctx:Super_context.t
     -> src_dir:Path.Source.t
     -> ctx_dir:Path.Build.t
@@ -47,7 +47,7 @@ module For_stanza : sig
     -> dir_contents:Dir_contents.t
     -> expander:Expander.t
     -> ( Merlin.t list
-         , (Loc.t * Compilation_context.t) list
+         , Compilation_context.t Loc.Map.t
          , Path.Build.t list
          , Path.Source.t list )
          t
@@ -61,7 +61,13 @@ end = struct
     }
 
   let empty_none = { merlin = None; cctx = None; js = None; source_dirs = None }
-  let empty_list = { merlin = []; cctx = []; js = []; source_dirs = [] }
+  let empty_list = { merlin = []; cctx = Loc.Map.empty; js = []; source_dirs = [] }
+
+  let add_map_maybe hd_o tl =
+    match hd_o with
+    | Some (loc, hd) -> Loc.Map.add_exn tl loc hd
+    | None -> tl
+  ;;
 
   let cons_maybe hd_o tl =
     match hd_o with
@@ -71,7 +77,7 @@ end = struct
 
   let cons acc x =
     { merlin = cons_maybe x.merlin acc.merlin
-    ; cctx = cons_maybe x.cctx acc.cctx
+    ; cctx = add_map_maybe x.cctx acc.cctx
     ; source_dirs = cons_maybe x.source_dirs acc.source_dirs
     ; js =
         (match x.js with
@@ -80,13 +86,7 @@ end = struct
     }
   ;;
 
-  let rev t =
-    { t with
-      merlin = List.rev t.merlin
-    ; cctx = List.rev t.cctx
-    ; source_dirs = List.rev t.source_dirs
-    }
-  ;;
+  let rev t = { t with merlin = List.rev t.merlin; source_dirs = List.rev t.source_dirs }
 
   let if_available f = function
     | false -> Memo.return empty_none
@@ -137,7 +137,9 @@ end = struct
               (Nonempty_list.to_list exes.names
                |> List.concat_map ~f:(fun (_, exe) ->
                  List.map Js_of_ocaml.Mode.all ~f:(fun mode ->
-                   Path.Build.relative dir (exe ^ Js_of_ocaml.Ext.exe ~mode))))
+                   Path.Build.relative
+                     dir
+                     (exe ^ Filename.Extension.to_string (Js_of_ocaml.Ext.exe ~mode)))))
         })
     | Alias_conf.T alias ->
       let+ () = Simple_rules.alias sctx alias ~dir ~expander in
@@ -187,29 +189,10 @@ end = struct
     Memo.parallel_map
       stanzas
       ~f:(of_stanza ~sctx ~src_dir ~ctx_dir ~scope ~dir_contents ~expander)
-    >>| List.fold_left ~init:{ empty_list with cctx = cctxs } ~f:(fun acc x -> cons acc x)
+    >>| List.fold_left ~init:{ empty_list with cctx = cctxs } ~f:cons
     >>| rev
   ;;
 end
-
-let define_all_alias ~dir ~project ~js_targets =
-  let deps =
-    let predicate =
-      if Dune_project.explicit_js_mode project
-      then Predicate_lang.true_
-      else (
-        List.iter js_targets ~f:(fun js_target ->
-          assert (Path.Build.equal (Path.Build.parent_exn js_target) dir));
-        Predicate_lang.not
-          (Predicate_lang.Glob.of_string_set
-             (String.Set.of_list_map js_targets ~f:Path.Build.basename)))
-    in
-    let only_generated_files = Dune_project.dune_version project >= (3, 0) in
-    File_selector.of_predicate_lang ~dir:(Path.build dir) ~only_generated_files predicate
-    |> Action_builder.paths_matching_unit ~loc:Loc.none
-  in
-  Rules.Produce.Alias.add_deps (Alias.make Alias0.all ~dir) deps
-;;
 
 let gen_rules_for_stanzas sctx dir_contents cctxs expander ~dune_file ~dir:ctx_dir =
   let src_dir = Dune_file.dir dune_file in
@@ -236,39 +219,54 @@ let gen_rules_for_stanzas sctx dir_contents cctxs expander ~dune_file ~dir:ctx_d
   and+ () =
     Memo.parallel_iter stanzas ~f:(fun stanza ->
       match Stanza.repr stanza with
+      | Parser_generators.Ocamllex.T ocamllex ->
+        Expander.eval_blang expander ocamllex.enabled_if
+        >>= (function
+         | false -> Memo.return ()
+         | true ->
+           Parser_generator_rules.gen_rules
+             sctx
+             ~dir_contents
+             ~dir:ctx_dir
+             ~for_:(Ocamllex ocamllex))
+      | Parser_generators.Ocamlyacc.T ocamlyacc ->
+        Expander.eval_blang expander ocamlyacc.enabled_if
+        >>= (function
+         | false -> Memo.return ()
+         | true ->
+           Parser_generator_rules.gen_rules
+             sctx
+             ~dir_contents
+             ~dir:ctx_dir
+             ~for_:(Ocamlyacc ocamlyacc))
       | Menhir_stanza.T m ->
         Expander.eval_blang expander m.enabled_if
         >>= (function
          | false -> Memo.return ()
          | true ->
-           let* ml_sources = Dir_contents.ocaml dir_contents in
-           let base_path =
-             match Ml_sources.include_subdirs ml_sources with
-             | Include Unqualified | No -> []
-             | Include Qualified ->
-               Path.Local.descendant
-                 (Path.Build.local ctx_dir)
-                 ~of_:(Path.Build.local (Dir_contents.dir dir_contents))
-               |> Option.value_exn
-               |> Path.Local.explode
-               |> List.map ~f:Module_name.of_string
+           (* TODO(anmonteiro): support Melange *)
+           let* ml_sources = Dir_contents.ml dir_contents ~for_:Ocaml in
+           let { Ml_sources.Parser_generators.deps = _; targets } =
+             Ml_sources.Parser_generators.modules ml_sources ~for_:(Menhir m.loc)
            in
-           Menhir_rules.module_names m
-           |> Memo.List.find_map ~f:(fun name ->
-             let path = base_path @ [ name ] in
-             Ml_sources.find_origin ml_sources ~libs:(Scope.libs scope) path
-             >>| function
-             | None -> None
-             | Some origin ->
-               List.find_map cctxs ~f:(fun (loc, cctx) ->
-                 Option.some_if (Loc.equal loc (Ml_sources.Origin.loc origin)) cctx))
+           Memo.List.find_map (Module_trie.to_list targets) ~f:(fun (_, m) ->
+             let module_path = Module.Source.path m in
+             Ml_sources.find_origin ml_sources ~libs:(Scope.libs scope) module_path
+             >>| Option.bind ~f:(fun loc ->
+               Loc.Map.find cctxs (Ml_sources.Origin.loc loc))
+             >>| Option.map ~f:(fun cctx -> module_path, cctx))
            >>= (function
-            | Some cctx -> Menhir_rules.gen_rules cctx m ~dir:ctx_dir
+            | Some (module_path, cctx) ->
+              let module_path, _ = Nonempty_list.destruct_last module_path in
+              Menhir_rules.gen_rules cctx m ~dir:ctx_dir ~module_path
             | None ->
               (* This happens often when passing a [-p ...] option that hides a
                  library *)
               let file_targets =
-                Menhir_stanza.targets m |> List.map ~f:(Path.Build.relative ctx_dir)
+                Module_trie.to_list_map targets ~f:(fun (_, m) ->
+                  List.map (Module.Source.files m) ~f:(fun m ->
+                    Module.File.path m |> Path.as_in_build_dir_exn))
+                |> List.concat
               in
               Super_context.add_rule
                 sctx
@@ -292,10 +290,18 @@ let gen_rules_for_stanzas sctx dir_contents cctxs expander ~dune_file ~dir:ctx_d
       | Coq_stanza.Extraction.T m ->
         Coq_rules.setup_extraction_rules ~sctx ~dir:ctx_dir ~dir_contents m
       | Coq_stanza.Coqpp.T m -> Coq_rules.setup_coqpp_rules ~sctx ~dir:ctx_dir m
+      | Rocq_stanza.Theory.T m ->
+        Expander.eval_blang expander m.enabled_if
+        >>= (function
+         | false -> Memo.return ()
+         | true -> Rocq_rules.setup_theory_rules ~sctx ~dir:ctx_dir ~dir_contents m)
+      | Rocq_stanza.Extraction.T m ->
+        Rocq_rules.setup_extraction_rules ~sctx ~dir:ctx_dir ~dir_contents m
+      | Rocq_stanza.Rocqpp.T m -> Rocq_rules.setup_rocqpp_rules ~sctx ~dir:ctx_dir m
       | _ -> Memo.return ())
   and+ () =
     let project = Dune_file.project dune_file in
-    define_all_alias ~dir:ctx_dir ~project ~js_targets
+    Alias_builder.define_all_alias ~project ~js_targets ctx_dir
   in
   cctxs
 ;;
@@ -311,13 +317,16 @@ let gen_rules_source_only sctx ~dir source_dir =
     let* sctx = sctx in
     let+ () = gen_format_and_cram_rules sctx ~dir source_dir
     and+ () =
-      define_all_alias ~dir ~js_targets:[] ~project:(Source_tree.Dir.project source_dir)
+      Alias_builder.define_all_alias
+        ~js_targets:[]
+        ~project:(Source_tree.Dir.project source_dir)
+        dir
     in
     ())
 ;;
 
 let gen_rules_group_part_or_root sctx dir_contents cctxs ~source_dir ~dir
-  : (Loc.t * Compilation_context.t) list Memo.t
+  : Compilation_context.t Loc.Map.t Memo.t
   =
   let+ () = gen_format_and_cram_rules sctx ~dir source_dir
   and+ contexts =
@@ -329,8 +338,8 @@ let gen_rules_group_part_or_root sctx dir_contents cctxs ~source_dir ~dir
       >>= gen_rules_for_stanzas sctx dir_contents cctxs ~dune_file ~dir
     | None ->
       let project = Source_tree.Dir.project source_dir in
-      let+ () = define_all_alias ~dir ~js_targets:[] ~project in
-      []
+      let+ () = Alias_builder.define_all_alias ~js_targets:[] ~project dir in
+      Loc.Map.empty
   in
   contexts
 ;;
@@ -341,6 +350,11 @@ let missing_project_name =
     ~default:(fun version -> if version >= (2, 8) then `Enabled else `Disabled)
     ~name:"missing_project_name"
     ~since:(3, 11)
+;;
+
+(* Warn about duplicate dependencies in package definitions *)
+let duplicate_deps =
+  Warning.make ~default:(fun _ -> `Enabled) ~name:"duplicate_deps" ~since:(3, 18)
 ;;
 
 (* To be called once per project, when we are generating the rules for the root
@@ -394,6 +408,28 @@ let gen_project_rules =
                        to your dune-project file to make sure that $ dune subst works in \
                        release or pinned builds"
                   ]))
+    and+ () =
+      (* Emit warnings for duplicate dependencies in packages *)
+      let packages = Dune_project.packages project in
+      Dune_lang.Package.Name.Map.values packages
+      |> Memo.parallel_iter ~f:(fun pkg ->
+        Dune_lang.Package.duplicate_dep_warnings pkg
+        |> Memo.parallel_iter
+             ~f:(fun (warning : Dune_lang.Package.Duplicate_dep_warning.t) ->
+               Warning_emit.emit
+                 duplicate_deps
+                 (Warning_emit.Context.project project)
+                 (fun () ->
+                    Memo.return
+                      (User_message.make
+                         ~loc:warning.loc
+                         [ Pp.textf
+                             "Duplicate dependency on package %s in '%s' field. If you \
+                              want to specify multiple constraints, combine them using \
+                              (and ...)."
+                             warning.dep_string
+                             warning.field_name
+                         ]))))
     in
     ()
   in
@@ -474,11 +510,13 @@ let gen_rules_standalone_or_root sctx ~dir ~source_dir =
   let* rules' =
     Rules.collect_unit (fun () ->
       let* dir_contents = Dir_contents.Standalone_or_root.root standalone_or_root in
-      let* cctxs = gen_rules_group_part_or_root sctx dir_contents [] ~source_dir ~dir in
+      let* cctxs =
+        gen_rules_group_part_or_root sctx dir_contents Loc.Map.empty ~source_dir ~dir
+      in
       Dir_contents.Standalone_or_root.subdirs standalone_or_root
       >>= Memo.parallel_iter ~f:(fun dc ->
         let source_dir = Option.value_exn (Dir_contents.source_dir dc) in
-        let+ (_ : (Loc.t * Compilation_context.t) list) =
+        let+ (_ : Compilation_context.t Loc.Map.t) =
           gen_rules_group_part_or_root
             sctx
             dir_contents
@@ -533,7 +571,14 @@ let gen_rules_regular_directory (sctx : Super_context.t Memo.t) ~src_dir ~compon
                 (* XXX sync this list with the pattern matches above. It's quite ugly
                    we need this, we should rewrite this code to avoid this. *)
                 Filename.Set.of_list
-                  [ ".js"; "_doc"; "_doc_new"; ".ppx"; ".dune"; ".topmod" ]
+                  [ ".js"
+                  ; "_doc"
+                  ; "_doc_new"
+                  ; ".ppx"
+                  ; ".dune"
+                  ; ".topmod"
+                  ; Dune_lang.Oxcaml.parameterised_dir
+                  ]
             in
             Filename.Set.union automatic toplevel
           in
@@ -621,7 +666,21 @@ let gen_rules ctx sctx ~dir components : Gen_rules.result Memo.t =
       ~dir
       (Subdir_set.of_set (Filename.Set.of_list [ "cc_vendor" ]))
       (fun () -> Configurator_rules.gen_rules ctx)
-  | _ -> gen_rules_regular_directory sctx ~src_dir ~components ~dir
+  | parameterised_dir :: rest
+    when String.equal parameterised_dir Dune_lang.Oxcaml.parameterised_dir ->
+    let* sctx = sctx in
+    Parameterised_rules.gen_rules ~sctx ~dir rest
+  | _ ->
+    Jsoo_archive_rules.lib_archive_rules_for_dir ~dir
+    >>= (function
+     | Jsoo_archive_rules.Not_found ->
+       gen_rules_regular_directory sctx ~src_dir ~components ~dir
+     | Jsoo_archive_rules.Root ->
+       let build_dir_only_sub_dirs =
+         Gen_rules.Build_only_sub_dirs.singleton ~dir Subdir_set.all
+       in
+       Gen_rules.make ~build_dir_only_sub_dirs (Memo.return Rules.empty) |> Memo.return
+     | Jsoo_archive_rules.Rules rules -> Gen_rules.make (Memo.return rules) |> Memo.return)
 ;;
 
 let with_context ctx ~f =
@@ -648,7 +707,10 @@ let private_context ~dir components _ctx =
   analyze_private_context_path components
   >>= function
   | `Invalid_context -> Memo.return Gen_rules.unknown_context
-  | `Valid (ctx, components) -> Pkg_rules.setup_rules ctx ~dir ~components
+  | `Valid (ctx, components) ->
+    let+ lock_rules = Lock_rules.setup_rules ~dir ~components
+    and+ pkg_rules = Pkg_rules.setup_rules ctx ~dir ~components in
+    Gen_rules.combine lock_rules pkg_rules
   | `Root ->
     let+ contexts = Per_context.list () in
     let build_dir_only_sub_dirs =
@@ -677,7 +739,9 @@ let raise_on_lock_dir_out_of_sync =
         with
         | `Valid -> ()
         | `Invalid ->
-          let loc = Loc.in_file (Path.source (Path.Source.relative path "lock.dune")) in
+          let source_path = Dune_pkg.Lock_dir.in_source_tree path in
+          let loc_path = Path.source source_path in
+          let loc = Loc.in_file (Path.relative loc_path "lock.dune") in
           let hints = Pp.[ text "run dune pkg lock" ] in
           User_error.raise
             ~loc

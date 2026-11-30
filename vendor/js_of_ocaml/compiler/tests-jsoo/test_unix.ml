@@ -1,5 +1,7 @@
 let%expect_test "Unix.error_message" =
   Printf.printf "%s\n" (String.lowercase_ascii (Unix.error_message ENOENT));
+  (* QuickJS reports the errno name rather than a descriptive message. *)
+  [%expect ({| enoent |} [@when quickjs])];
   [%expect {| no such file or directory |}]
 
 let%expect_test "Unix.times" =
@@ -14,86 +16,7 @@ let%expect_test "Unix.times" =
   then Printf.printf "OK\n";
   [%expect {| OK |}]
 
-let on_windows = Sys.os_type = "Win32"
-
-let%expect_test "Unix.chmod / Unix.fchmod / Unix.access" =
-  let tmp = Filename.temp_file "a" "txt" in
-  let test ?(ok_on_windows = false) flags =
-    try
-      Unix.access tmp flags;
-      if on_windows && ok_on_windows
-      then Printf.printf "denied (success on Windows)\n"
-      else Printf.printf "success\n"
-    with
-    | Unix.Unix_error ((EPERM | EACCES), _, _) ->
-        if (not on_windows) && ok_on_windows
-        then Printf.printf "denied (success on Windows)\n"
-        else Printf.printf "denied\n"
-    | Unix.Unix_error (ENOENT, _, _) -> Printf.printf "absent\n"
-  in
-  let touch perms =
-    Unix.chmod tmp 0o600;
-    Unix.unlink tmp;
-    let fd = Unix.openfile tmp [ O_WRONLY; O_CREAT; O_TRUNC ] perms in
-    Unix.close fd
-  in
-  let test_perms set =
-    set 0o200;
-    test ~ok_on_windows:true [ R_OK ];
-    test [ W_OK ];
-    test ~ok_on_windows:true [ R_OK; W_OK ];
-    [%expect
-      {|
-      denied (success on Windows)
-      success
-      denied (success on Windows)
-      |}];
-    set 0o400;
-    test [ R_OK ];
-    test [ W_OK ];
-    test [ R_OK; W_OK ];
-    [%expect {|
-    success
-    denied
-    denied |}];
-    set 0o600;
-    test [ R_OK ];
-    test [ W_OK ];
-    test [ R_OK; W_OK ];
-    [%expect {|
-    success
-    success
-    success |}];
-    set 0o000;
-    test ~ok_on_windows:true [ R_OK ];
-    test [ W_OK ];
-    test [ R_OK; W_OK ];
-    [%expect {|
-      denied (success on Windows)
-      denied
-      denied
-      |}]
-  in
-  test [ F_OK ];
-  [%expect {|
-    success |}];
-  Unix.chmod tmp 0o600;
-  Unix.unlink tmp;
-  test [ F_OK ];
-  [%expect {|
-    absent |}];
-  let fd = Unix.openfile tmp [ O_WRONLY; O_CREAT; O_TRUNC ] 0o666 in
-  test [ F_OK ];
-  [%expect {|
-    success |}];
-  if not on_windows then test_perms (Unix.fchmod fd);
-  Unix.close fd;
-  test_perms (Unix.chmod tmp);
-  test_perms touch;
-  Unix.chmod tmp 0o600;
-  Unix.unlink tmp
-
-let%expect_test "Unix.link" =
+let%expect_test ("Unix.link" [@when not quickjs]) =
   let tmp = Filename.temp_file "a" "txt" in
   let ch = open_out tmp in
   output_string ch "test\n";
@@ -146,6 +69,9 @@ let%expect_test "Unix.read" =
   (try Printf.printf "read: %d\n" (Unix.read fd (Bytes.create 8) 0 8)
    with Unix.Unix_error (err, _, _) ->
      Printf.printf "%s\n" (String.lowercase_ascii (Unix.error_message err)));
+  [%expect ({|
+    write failed
+    ebadf |} [@when quickjs])];
   [%expect {|
     write failed
     bad file descriptor
@@ -177,6 +103,17 @@ let%expect_test "Unix.read with offset" =
     read 5: uvwxy
     |}]
 
+let%expect_test "Unix.write large buffer" =
+  let len = 70_000 in
+  let tmp = Filename.temp_file "a" "txt" in
+  let fd = Unix.openfile tmp [ O_WRONLY; O_CREAT; O_TRUNC ] 0o666 in
+  let n = Unix.write fd (Bytes.make len 'x') 0 len in
+  Unix.close fd;
+  let st = Unix.stat tmp in
+  Unix.unlink tmp;
+  Printf.printf "%d %d\n" n st.st_size;
+  [%expect {| 70000 70000 |}]
+
 let%expect_test "Unix.LargeFile.fstat" =
   let tmp = Filename.temp_file "a" "txt" in
   let fd = Unix.openfile tmp [ O_WRONLY; O_CREAT; O_TRUNC ] 0o666 in
@@ -192,7 +129,7 @@ let%expect_test "Unix.symlink to_dir" =
   let tmp = Filename.temp_file "a" "txt" in
   Unix.unlink tmp;
   (try
-     Unix.symlink ~to_dir:true "/some/target" tmp;
+     Unix.symlink ~to_dir:true "some/target" tmp;
      ignore (Unix.readlink tmp);
      Printf.printf "ok\n";
      Unix.unlink tmp
@@ -203,3 +140,111 @@ let%expect_test "Unix.symlink to_dir" =
 let%expect_test "Unix.getenv" =
   Printf.printf "%s\n" (Sys.getenv "FOO");
   [%expect {| bar |}]
+
+let%expect_test ("Sys.getenv prototype" [@when not quickjs]) =
+  let get n =
+    match Sys.getenv n with
+    | v -> Printf.printf "found %b\n" (String.length v >= 0)
+    | exception Not_found -> print_endline "Not_found"
+  in
+  (try get "toString" with _ -> print_endline "exn");
+  (try get "hasOwnProperty" with _ -> print_endline "exn");
+  [%expect {|
+    Not_found
+    Not_found
+    |}]
+
+(* Sizes must not be truncated to 32 bits, ftruncate must not move the
+   tracked fd offset, and st_perm must not include the file-type bits. *)
+let%expect_test ("truncate and stat" [@when not quickjs]) =
+  let f = Filename.temp_file "jsoo_trunc" ".dat" in
+  Unix.LargeFile.truncate f 5_000_000_000L;
+  Printf.printf "%Ld\n" (Unix.LargeFile.stat f).Unix.LargeFile.st_size;
+  let fd = Unix.openfile f [ Unix.O_RDWR ] 0o644 in
+  Unix.LargeFile.ftruncate fd 3_000_000_000L;
+  Printf.printf "%Ld\n" (Unix.LargeFile.fstat fd).Unix.LargeFile.st_size;
+  ignore (Unix.lseek fd 100 Unix.SEEK_SET);
+  Unix.ftruncate fd 50;
+  (* POSIX leaves the fd offset untouched after ftruncate; Windows native
+     moves it to the new end-of-file, so only assert the invariant off
+     Windows. *)
+  let off = Unix.lseek fd 0 Unix.SEEK_CUR in
+  Printf.printf "offset preserved: %b\n" (Sys.win32 || off = 100);
+  Unix.close fd;
+  Unix.chmod f 0o644;
+  (* The bug let st_perm include the file-type bits; check they are gone.
+     The low bits are platform-dependent (Windows reports 0o666), so they
+     are not asserted here. *)
+  Printf.printf "type bits: 0o%o\n" ((Unix.stat f).Unix.st_perm land 0o170000);
+  Sys.remove f;
+  [%expect
+    {|
+    5000000000
+    3000000000
+    offset preserved: true
+    type bits: 0o0
+    |}]
+
+let%expect_test ("chmod on a missing file" [@when not quickjs]) =
+  (* #2287: chmod of a missing path raises Unix_error(ENOENT, "chmod", _) on
+     every backend the Unix tests run on (native, the js backend including
+     Windows, wasm-on-node, and WASI -- which has no chmod but still reports
+     the missing path). Use a relative name so the path resolves under the
+     current directory's device on every backend: a rootless "/foo" resolves
+     to no device on the js Windows backend (Sys_error) instead of to the
+     current drive, so it never reaches the missing-file ENOENT path. *)
+  (try Unix.chmod "jsoo_missing_for_chmod" 0o644
+   with Unix.Unix_error (Unix.ENOENT, "chmod", _) -> print_endline "ENOENT chmod");
+  [%expect {| ENOENT chmod |}]
+
+let%expect_test ("readdir includes . and .." [@when not quickjs]) =
+  let d = Filename.temp_file "jsoo_dir" "" in
+  Sys.remove d;
+  Unix.mkdir d 0o755;
+  let h = Unix.opendir d in
+  let l = ref [] in
+  (try
+     while true do
+       l := Unix.readdir h :: !l
+     done
+   with End_of_file -> ());
+  Unix.closedir h;
+  List.iter print_endline (List.sort compare !l);
+  Unix.rmdir d;
+  [%expect {|
+    .
+    ..
+    |}]
+
+let%expect_test "closed fds do not resolve" =
+  let f = Filename.temp_file "jsoo_close" ".dat" in
+  let fd = Unix.openfile f [ Unix.O_RDONLY ] 0 in
+  Unix.close fd;
+  (try
+     ignore (Unix.fstat fd);
+     print_endline "ok"
+   with Unix.Unix_error (Unix.EBADF, _, _) -> print_endline "EBADF");
+  Sys.remove f;
+  [%expect {| EBADF |}]
+
+(* An error variant with no WASI errno equivalent (e.g. EWOULDBLOCK) must
+   still produce a real message, not "Unknown error -1". The exact text is
+   backend-specific (a descriptive string natively / under node, the error
+   name under WASI), so only the invariant is checked. *)
+let%expect_test "error_message of a non-WASI error code" =
+  let m = Unix.error_message Unix.EWOULDBLOCK in
+  Printf.printf
+    "%b %b\n"
+    (String.length m > 0)
+    (not (String.starts_with ~prefix:"Unknown error" m));
+  [%expect {| true true |}]
+
+(* The empty path is not the current directory: it fails with ENOENT like
+   native (open ""/stat "" etc.). *)
+let%expect_test "empty path is ENOENT" =
+  (match Unix.stat "" with
+  | _ -> print_endline "ok"
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> print_endline "ENOENT"
+  | exception Unix.Unix_error (e, _, _) ->
+      print_endline (String.lowercase_ascii (Unix.error_message e)));
+  [%expect {| ENOENT |}]

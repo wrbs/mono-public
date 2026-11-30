@@ -154,7 +154,7 @@ module Numeric : sig
     val create
       :  (module Stringable.S with type t = 'a)
       -> ?state:'a option Bonsai.t * ('a option -> unit Effect.t) Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> 'a t Bonsai.t
   end
 

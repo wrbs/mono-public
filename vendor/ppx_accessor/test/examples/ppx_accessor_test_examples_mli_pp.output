@@ -378,9 +378,9 @@ module Basic_variant_type : sig
             (fun dictionary__099_ mapping__100_ -> exclave_
               (Accessor.variant
                  ~match_:(function
-                   | B (b__098_, b__097_) -> First (b__098_, b__097_)
+                   | B (b__097_, b__098_) -> First (b__097_, b__098_)
                    | (A _ | C | D _ | E _ | F _) as bt -> Second bt)
-                 ~construct:(fun (b__096_, b__095_) -> B (b__096_, b__095_)))
+                 ~construct:(fun (b__095_, b__096_) -> B (b__095_, b__096_)))
                 .f
                 dictionary__099_
                 mapping__100_ [@nontail])
@@ -588,10 +588,10 @@ module Recursive_variant : sig
             (fun dictionary__143_ mapping__144_ -> exclave_
               (Accessor.variant
                  ~match_:(function
-                   | Cons (cons__142_, cons__141_) -> First (cons__142_, cons__141_)
+                   | Cons (cons__141_, cons__142_) -> First (cons__141_, cons__142_)
                    | Nil as bt -> Second bt)
-                 ~construct:(fun (cons__140_, cons__139_) ->
-                   Cons (cons__140_, cons__139_)))
+                 ~construct:(fun (cons__139_, cons__140_) ->
+                   Cons (cons__139_, cons__140_)))
                 .f
                 dictionary__143_
                 mapping__144_ [@nontail])
@@ -760,8 +760,8 @@ module Gadt_syntax : sig
         { Accessor.General.f =
             (fun dictionary__171_ mapping__172_ -> exclave_
               (Accessor.isomorphism
-                 ~get:(fun (T (t__170_, t__169_)) -> t__170_, t__169_)
-                 ~construct:(fun (t__168_, t__167_) -> T (t__168_, t__167_)))
+                 ~get:(fun (T (t__169_, t__170_)) -> t__169_, t__170_)
+                 ~construct:(fun (t__167_, t__168_) -> T (t__167_, t__168_)))
                 .f
                 dictionary__171_
                 mapping__172_ [@nontail])

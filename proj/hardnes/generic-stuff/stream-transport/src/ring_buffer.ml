@@ -58,7 +58,7 @@ let create scope reg_spec ~capacity ~write_data ~write_valid ~reading =
   { write_ready; read_ready; read_data; length; is_full; is_empty }
 ;;
 
-module Testing = struct
+module _ = struct
   module Make_sim (P : sig
       val bits : int
       val capacity : int
@@ -135,7 +135,7 @@ module Testing = struct
           inputs.write_data := Bits.of_unsigned_int ~width:bits value
       in
       Cyclesim.cycle sim);
-    Hardcaml_waveterm.Waveform.expect waveform ~wave_width:1
+    Hardcaml_waveterm.Waveform.expect waveform ~wave_scale:1
   ;;
 
   let%expect_test "Basic test" =
@@ -179,7 +179,7 @@ module Testing = struct
       │is_empty       ││────────┐       ┌───┐                       ┌───   │
       │               ││        └───────┘   └───────────────────────┘      │
       └───────────────┘└───────────────────────────────────────────────────┘
-      069d1a1bc7ffd380b682054e495168bf
+      b24cc6720870d6448cfc9b6a19f9b5ef
       |}]
   ;;
 end

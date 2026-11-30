@@ -1,3 +1,9 @@
+(* The gen_js_api is released under the terms of an MIT-like license.     *)
+(* See the attached LICENSE file.                                         *)
+(* Copyright 2015 by LexiFi.                                              *)
+
+[@@@ocaml.warning "-32-34"]
+
 open Node
 
 let check_node_version version =
@@ -20,7 +26,7 @@ let check_node_version version =
     end
 
 let () =
-  check_node_version 10
+  check_node_version 18
 
 (** Buffer **)
 
@@ -226,29 +232,30 @@ let () =
 
 (** Arrays **)
 let () =
-    let open Arrays.StringArray in
-    let a = create () in
-    for k = 0 to 10 do
-      push a (string_of_int k);
-    done;
-    let s = join a "," in
-    List.iteri (fun k x ->
+  let open Arrays.StringArray in
+  let a = create () in
+  for k = 0 to 10 do
+    push a (string_of_int k);
+  done;
+  let s = join a "," in
+  List.iteri (fun k x ->
       assert (string_of_int k = x)
     ) (String.split_on_char ',' s)
 
 (** Invoking a global object **)
 (** https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Number/Number **)
 let () =
-    let check (a: Number.t) (b: float) =
-      assert (Ojs.instance_of (a :> Ojs.t) ~constr:(Number.number :> Ojs.t));
-      assert (not (Ojs.instance_of (Ojs.float_to_js b) ~constr:(Number.number :> Ojs.t)));
-      assert (Number.valueOf a = b);
-      ()
-    in
-    check (Number.Scoped.create "123") (Number.Scoped.invoke "123");
-    check (Number.Static.create Number.number "123") (Number.Static.apply Number.number "123");
-    assert (Number.Scoped.max_value = Number.Static.max_value Number.number);
+  let check (a: Number.t) (b: float) =
+    assert (Ojs.instance_of (a :> Ojs.t) ~constr:(Number.number :> Ojs.t));
+    assert (not (Ojs.instance_of (Ojs.float_to_js b) ~constr:(Number.number :> Ojs.t)));
+    assert (Number.valueOf a = b);
     ()
+  in
+  let s = Ojs.string_to_js "123" in
+  check (Number.Scoped.create s) (Number.Scoped.invoke s);
+  check (Number.Static.create Number.number s) (Number.Static.apply Number.number s);
+  assert (Number.Scoped.max_value = Number.Static.max_value Number.number);
+  ()
 
 (** Using recursive modules **)
 let () =
@@ -285,8 +292,8 @@ let () =
 
   let sa = join a "," in
   List.iteri (fun k x ->
-    assert (string_of_int k = x)
-  ) (String.split_on_char ',' sa);
+      assert (string_of_int k = x)
+    ) (String.split_on_char ',' sa);
 
   let b =
     let orig = List.init 11 string_of_int in

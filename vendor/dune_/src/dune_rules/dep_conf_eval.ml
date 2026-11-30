@@ -9,6 +9,7 @@ let make_sandboxing_config config =
       | `None -> Sandbox_config.Partial.no_sandboxing
       | `Always -> Sandbox_config.Partial.needs_sandboxing
       | `Preserve_file_kind -> Sandbox_config.Partial.disallow Sandbox_mode.symlink
+      | `Patch_back_source_tree -> Sandbox_config.Partial.patch_back_source_tree
     in
     partial :: acc)
   |> Dune_engine.Sandbox_config.Partial.merge ~loc
@@ -150,11 +151,11 @@ let package loc pkg (context : Build_context.t) ~dune_version =
       (let open Memo.O in
        Memo.parallel_map pkg.files ~f:(fun (s, l) ->
          let dir = Section.Map.find_exn pkg.sections s in
-         Memo.parallel_map l ~f:(fun (kind, d) ->
-           let path = Path.relative dir (Install.Entry.Dst.to_string d) in
+         Memo.parallel_map l ~f:(fun { kind; dst } ->
+           let path = Path.relative dir (Install.Entry.Dst.to_string dst) in
            match kind with
-           | `File -> Memo.return [ path ]
-           | `Dir ->
+           | File -> Memo.return [ path ]
+           | Directory ->
              Path.as_outside_build_dir_exn path
              |> dir_contents ~loc
              >>| List.rev_map ~f:Path.outside_build_dir)
@@ -307,7 +308,7 @@ and named_paths_builder ~expander l =
   builder, bindings
 ;;
 
-let named ~expander l =
+let named sandbox ~expander l =
   let builder, bindings = named_paths_builder ~expander l in
   let builder =
     let builder =
@@ -320,13 +321,13 @@ let named ~expander l =
   let expander = Expander.add_bindings_full expander ~bindings in
   ( Action_builder.ignore builder
   , expander
-  , Bindings.fold l ~init:Sandbox_config.no_special_requirements ~f:(fun one acc ->
+  , Bindings.fold l ~init:sandbox ~f:(fun one acc ->
       match one with
       | Unnamed dep -> add_sandbox_config acc dep
       | Named (_, l) -> List.fold_left l ~init:acc ~f:add_sandbox_config) )
 ;;
 
-let unnamed ?(sandbox = Sandbox_config.no_special_requirements) ~expander l =
+let unnamed sandbox ~expander l =
   let expander = prepare_expander expander in
   ( List.fold_left l ~init:(Action_builder.return ()) ~f:(fun acc x ->
       let+ () = acc

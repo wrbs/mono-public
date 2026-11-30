@@ -2,6 +2,12 @@ open! Stdppx
 open! Import
 
 module Definitions = struct
+  module Compatibility = struct
+    type t =
+      | Ocaml_compatible
+      | Oxcaml_only
+  end
+
   (** A subset of [Ast_traverse.map_with_context]. We can expose more as needed, however
       not all methods from that class make good entry points to our implementation.
 
@@ -22,6 +28,8 @@ module Definitions = struct
 
     method structure_item_inline :
       'ctx -> structure_item -> structure_item Nonempty_list.t
+
+    method toplevel_phrase : 'ctx -> toplevel_phrase -> toplevel_phrase
   end
 end
 
@@ -33,7 +41,12 @@ module type Monomorphize = sig
   module Context : sig
     type t
 
-    val top : t
+    val top : unit -> t
+
+    (** Reports OCaml/OxCaml compatibility of code that is instantiated via poly
+        attributes; see [Attribute_handler]. Calls [on_instance] for each instance of
+        templated code, so a given location may be reported multiple times. *)
+    val with_compatibility : on_instance:(location -> Compatibility.t -> unit) -> t
   end
 
   (** Perform the main [ppx_template] expansion over the ast. See [t_inline] below for

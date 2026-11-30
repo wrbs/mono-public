@@ -184,7 +184,12 @@ val create_flags_from_enum
   -> 'a t
 
 (** Create a flag with no arguments. *)
-val create_no_arg : ?aliases:string list -> string -> doc:string -> bool t
+val create_no_arg
+  :  ?aliases:string list
+  -> ?full_flag_required:unit
+  -> string
+  -> doc:string
+  -> bool t
 
 (** [create_no_arg_some name value] creates a flag with no arguments that returns
     [Some value] if the flag is passed. *)
@@ -249,7 +254,7 @@ val anon : ('a, 'b) Anons.T2.t -> ('a, 'b) T2.t
 
     The [*variant*] functions can be used to build a [t] from a variant type where each
     constructor uses a separate param. It's intended to work with [Variants.make_matcher]
-    from [@@deriving variants].
+    from [@@deriving variants ~make_matcher].
 
     See lib/roundtrippable_command_param/doc/variant_builder.mdx for examples. *)
 

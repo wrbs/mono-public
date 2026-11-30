@@ -12,8 +12,10 @@ type ('result, 'exit, 'incoming, 'runtime_start_params) t = private
   ; app :
       exit:('exit -> unit Effect.t)
       -> dimensions:Geom.Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> 'result Bonsai.t
+  ; instrumentation : Bonsai_driver.Instrumentation.Packed.t option
+  (** [None] means "use the default devtools introspection instrumentation". *)
   }
 
 val create_exn
@@ -26,6 +28,7 @@ val create_exn
   -> app:
        (exit:('exit -> unit Effect.t)
         -> dimensions:Geom.Dimensions.t Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> 'result Bonsai.t)
+  -> instrumentation:Bonsai_driver.Instrumentation.Packed.t option
   -> ('result, 'exit, 'incoming, 'runtime_start_params) t

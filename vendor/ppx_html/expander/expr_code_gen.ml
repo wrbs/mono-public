@@ -1,4 +1,4 @@
-open Core
+open Base
 open Ppxlib
 open Ppx_html_syntax
 module C = Ast_builder.Default
@@ -8,7 +8,10 @@ module Type = struct
   type t =
     | String
     | Attr of { interpolation_kind : Interpolation_kind.t }
-    | Node of { interpolation_kind : Interpolation_kind.t }
+    | Node of
+        { interpolation_kind : Interpolation_kind.t
+        ; text_node_behavior : Shared.Text_node_kind.t
+        }
     | Argument
 
   let core_type ~loc ~(runtime_kind : Runtime_kind.t) t : core_type option =
@@ -19,7 +22,8 @@ module Type = struct
          already added elsewhere, and also adding it here results in a double Vdom.Attr.t
          annotation. *)
       None
-    | Node { interpolation_kind = _ }, (Js_of_ocaml | Kernel) -> Some [%type: _]
+    | Node { interpolation_kind = _; text_node_behavior = _ }, (Js_of_ocaml | Kernel) ->
+      Some [%type: _]
     | Argument, _ -> None
   ;;
 
@@ -83,9 +87,9 @@ module Type = struct
         module_.txt
   ;;
 
-  let stringable_node ~expression ~html_syntax_module ~module_ =
+  let stringable_node ~expression ~html_syntax_module ~module_ ~text_node_behavior =
     let loc = expression.pexp_loc in
-    let to_text = Shared.node_fn ~loc ~html_syntax_module ~primitive:true "text" in
+    let to_text = Shared.text_node_fn ~loc ~html_syntax_module text_node_behavior in
     let to_string = call_f ~loc:module_.loc [%string "%{module_.txt}.to_string"] in
     [%expr [%e to_text] ([%e to_string] [%e expression])]
   ;;
@@ -94,6 +98,7 @@ module Type = struct
     ~html_syntax_module
     ~module_
     ~expression
+    ~text_node_behavior
     ~(interpolation_kind : Interpolation_kind.t)
     =
     let loc = expression.pexp_loc in
@@ -103,20 +108,20 @@ module Type = struct
         ~loc:module_.loc
         "#{} string interpolation cannot have a module identifier"
     | String, None ->
-      let to_text = Shared.node_fn ~loc ~html_syntax_module ~primitive:true "text" in
+      let to_text = Shared.text_node_fn ~loc ~html_syntax_module text_node_behavior in
       [%expr [%e to_text] [%e Merlin_helpers.focus_expression expression]]
     | Normal, None ->
       (match expression.pexp_desc with
        | Pexp_constant (Pconst_string _) ->
          (* %{"some constant"}*)
-         let to_text = Shared.node_fn ~loc ~html_syntax_module ~primitive:true "text" in
+         let to_text = Shared.text_node_fn ~loc ~html_syntax_module text_node_behavior in
          [%expr [%e to_text] [%e Merlin_helpers.focus_expression expression]]
        | _ ->
          (* %{EXPR} *)
          expression)
     | Normal, Some module_ ->
       (* %{EXPR#Module_} *)
-      stringable_node ~expression ~html_syntax_module ~module_
+      stringable_node ~expression ~html_syntax_module ~module_ ~text_node_behavior
     | Option, None ->
       (* ?{EXPR} *)
       [%expr
@@ -129,7 +134,12 @@ module Type = struct
         match [%e expression] with
         | None -> [%e Shared.node_fn ~loc ~html_syntax_module ~primitive:true "none"]
         | Some x ->
-          [%e stringable_node ~expression:[%expr x] ~html_syntax_module ~module_]]
+          [%e
+            stringable_node
+              ~expression:[%expr x]
+              ~html_syntax_module
+              ~module_
+              ~text_node_behavior]]
     | List, None ->
       (* *{EXPR} *)
       [%expr
@@ -140,7 +150,12 @@ module Type = struct
       [%expr
         [%e Shared.node_fn ~loc ~html_syntax_module ~primitive:true "fragment"]
           (Ppx_html_runtime.List.map [%e expression] ~f:(fun x ->
-             [%e stringable_node ~expression:[%expr x] ~html_syntax_module ~module_]))]
+             [%e
+               stringable_node
+                 ~expression:[%expr x]
+                 ~html_syntax_module
+                 ~module_
+                 ~text_node_behavior]))]
   ;;
 
   let to_t ~html_syntax_module ~module_ ~expression t =
@@ -148,8 +163,13 @@ module Type = struct
     | String -> expand_string ~module_ ~expression
     | Attr { interpolation_kind } ->
       expand_attr_with_module ~interpolation_kind ~module_ ~html_syntax_module ~expression
-    | Node { interpolation_kind } ->
-      expand_node ~html_syntax_module ~module_ ~expression ~interpolation_kind
+    | Node { interpolation_kind; text_node_behavior } ->
+      expand_node
+        ~html_syntax_module
+        ~module_
+        ~expression
+        ~interpolation_kind
+        ~text_node_behavior
     | Argument -> expand_argument ~module_ ~expression
   ;;
 end
@@ -175,13 +195,18 @@ let expr ?type_ ~html_syntax_module ~runtime_kind (expr : Model.Expr.t) =
   t
 ;;
 
-let node_list_expr ~html_syntax_module ~runtime_kind:_ (expr : Model.Expr.t) =
+let node_list_expr
+  ~text_node_behavior
+  ~html_syntax_module
+  ~runtime_kind:_
+  (expr : Model.Expr.t)
+  =
   match expr with
   | { expr; to_t = None; _ } -> expr
   | { expr = { pexp_loc = loc; _ } as expr; to_t = Some module_; _ } ->
     (* [to_t] is the module path *)
     let to_text =
-      Shared.node_fn ~loc:module_.loc ~html_syntax_module ~primitive:true "text"
+      Shared.text_node_fn ~loc:module_.loc ~html_syntax_module text_node_behavior
     in
     let to_string =
       C.pexp_ident
@@ -202,7 +227,7 @@ let with_immediate_quote ({ txt; loc } : Model.Quote.t) ~f =
 ;;
 
 let quote ~html_syntax_module ~runtime_kind = function
-  | { txt = [ Model.Quote.Elt.Expr e ]; loc = _ } ->
+  | { txt = [ Model.Quote.Elt.Expr { expr = e; _ } ]; loc = _ } ->
     expr ~runtime_kind e ~html_syntax_module ~type_:String
   | quote ->
     with_immediate_quote quote ~f:(fun quote ->

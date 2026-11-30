@@ -136,6 +136,8 @@ end
     writer had an error and no elements remain in the pipe. *)
 val peek : ('a, 'error) t -> ('a option, 'error) Result.t
 
+val peek' : ('a, 'error) t -> ([ `Eof | `Ok of 'a ], 'error) Result.t Deferred.t
+
 (** [read_now] reads a value from the pipe that is immediately available. If the pipe is
     empty, [read_now] returns [`Eof] if reader is closed and [`Nothing_available] if not. *)
 val read_now
@@ -159,7 +161,8 @@ val fold
   -> ('accum, 'error) Deferred.Result.t
 
 val fold'
-  :  ('a, 'error) t
+  :  ?max_queue_length:int
+  -> ('a, 'error) t
   -> init:'accum
   -> f:('accum -> 'a Queue.t -> 'accum Deferred.t)
   -> ('accum, 'error) Deferred.Result.t
@@ -204,7 +207,12 @@ val transfer'
   -> f:('a Queue.t -> 'b Queue.t Deferred.t)
   -> (unit, 'error) Deferred.Result.t
 
-val transfer_id : ('a, 'error) t -> 'a Pipe.Writer.t -> (unit, 'error) Deferred.Result.t
+val transfer_id
+  :  ?max_queue_length:int
+  -> ('a, 'error) t
+  -> 'a Pipe.Writer.t
+  -> (unit, 'error) Deferred.Result.t
+
 val map : ?max_batch_size:int -> ('a, 'error) t -> f:('a -> 'b) -> ('b, 'error) t
 
 val map'

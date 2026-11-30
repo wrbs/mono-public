@@ -1,3 +1,4 @@
+module Fiber = Ocaml_lsp_fiber
 open Async
 open Test.Import
 module Req = Ocaml_lsp_server.Custom_request.Merlin_call_compatible
@@ -12,9 +13,20 @@ let call_merlin_compatible client command args result_as_sexp =
     |> Option.some
   in
   let req =
-    Lsp.Client_request.UnknownRequest { meth = "ocamllsp/merlinCallCompatible"; params }
+    Lsp.Client_request.UnknownRequest
+      { meth = Lsp.Client_request.Custom_request_names.merlin_call_compatible; params }
   in
   Client.request client req
+;;
+
+let normalize_merlin_analysis_module_name response =
+  (* Internal and Dune print exceptions from wrapped modules using different paths. *)
+  response
+  |> Yojson.Safe.to_string
+  |> String.substr_replace_all
+       ~pattern:"Merlin_analysis.Destruct"
+       ~with_:"Merlin_analysis__Destruct"
+  |> Yojson.Safe.from_string
 ;;
 
 let%expect_test "case-analysis on simple example" =
@@ -44,7 +56,7 @@ let%expect_test "case-analysis on empty example" =
     let open Fiber.O in
     let args = [ "-start"; "2:9"; "-end"; "2:9" ] in
     let* response = call_merlin_compatible client "case-analysis" args false in
-    let () = Test.print_result response in
+    let () = response |> normalize_merlin_analysis_module_name |> Test.print_result in
     Fiber.return ()
   in
   let%map () = Helpers.test source request in
@@ -52,7 +64,7 @@ let%expect_test "case-analysis on empty example" =
     {|
     {
       "resultAsSexp": false,
-      "result": "{\"class\":\"exception\",\"value\":\"Merlin_analysis.Destruct.Nothing_to_do\"}"
+      "result": "{\"class\":\"exception\",\"value\":\"Merlin_analysis__Destruct.Nothing_to_do\"}"
     }
     |}]
 ;;
@@ -93,7 +105,7 @@ let%expect_test "errors: warning is shown" =
     {|
     {
       "resultAsSexp": false,
-      "result": "{\"class\":\"return\",\"value\":[{\"start\":{\"line\":0,\"col\":-1},\"end\":{\"line\":0,\"col\":-1},\"type\":\"typer\",\"sub\":[],\"valid\":true,\"message\":\"/usr/local/home/lstevenson/.opam/merlin-and-lsp.5.4.0/lib/ocaml/stdlib.cmi\\nseems to be compiled with a version of OCaml (with magic number Caml1999I036) that is not supported by Merlin.\\nThis instance of Merlin handles OCaml 5.2.0minus-37 (with magic number Caml1999I577).\"}]}"
+      "result": "{\"class\":\"return\",\"value\":[{\"start\":{\"line\":1,\"col\":9},\"end\":{\"line\":1,\"col\":39},\"type\":\"warning\",\"sub\":[],\"valid\":true,\"message\":\"Warning 8: this pattern-matching is not exhaustive.\\n  Here is an example of a case that is not matched: Some _\"}]}"
     }
     |}]
 ;;
@@ -109,10 +121,5 @@ let%expect_test "errors: warning is disabled" =
   in
   let%map () = Helpers.test source request in
   [%expect
-    {|
-    {
-      "resultAsSexp": false,
-      "result": "{\"class\":\"return\",\"value\":[{\"start\":{\"line\":0,\"col\":-1},\"end\":{\"line\":0,\"col\":-1},\"type\":\"typer\",\"sub\":[],\"valid\":true,\"message\":\"/usr/local/home/lstevenson/.opam/merlin-and-lsp.5.4.0/lib/ocaml/stdlib.cmi\\nseems to be compiled with a version of OCaml (with magic number Caml1999I036) that is not supported by Merlin.\\nThis instance of Merlin handles OCaml 5.2.0minus-37 (with magic number Caml1999I577).\"}]}"
-    }
-    |}]
+    {| { "resultAsSexp": false, "result": "{\"class\":\"return\",\"value\":[]}" } |}]
 ;;

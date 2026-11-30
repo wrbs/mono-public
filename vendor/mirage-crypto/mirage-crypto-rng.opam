@@ -1,4 +1,4 @@
-version: "0.11.3"
+version: "2.4.1"
 opam-version: "2.0"
 homepage:     "https://github.com/mirage/mirage-crypto"
 dev-repo:     "git+https://github.com/mirage/mirage-crypto.git"
@@ -6,7 +6,7 @@ bug-reports:  "https://github.com/mirage/mirage-crypto/issues"
 doc:          "https://mirage.github.io/mirage-crypto/doc"
 authors:      ["David Kaloper <dk505@cam.ac.uk>" "Hannes Mehnert <hannes@mehnert.org>" ]
 maintainer:   "Hannes Mehnert <hannes@mehnert.org>"
-license:      "ISC"
+license:      "BSD-2-Clause"
 synopsis:     "A cryptographically secure PRNG"
 
 build: [ ["dune" "subst"] {dev}
@@ -14,15 +14,16 @@ build: [ ["dune" "subst"] {dev}
          ["dune" "runtest" "-p" name "-j" jobs] {with-test} ]
 
 depends: [
-  "ocaml" {>= "4.08.0"}
+  "ocaml" {>= "4.14.0"}
   "dune" {>= "2.7"}
   "dune-configurator" {>= "2.0.0"}
   "duration"
-  "cstruct" {>= "6.0.0"}
   "logs"
   "mirage-crypto" {=version}
+  "digestif" {>= "1.1.4"}
   "ounit2" {with-test}
-  "randomconv" {with-test & >= "0.1.3"}
+  "randomconv" {with-test & >= "0.2.0"}
+  "ohex" {with-test & >= "0.2.0"}
 ]
 conflicts: [ "mirage-runtime" {< "3.8.0"} ]
 description: """
@@ -30,3 +31,4 @@ Mirage-crypto-rng provides a random number generator interface, and
 implementations: Fortuna, HMAC-DRBG, getrandom/getentropy based (in the unix
 sublibrary)
 """
+x-maintenance-intent: [ "(latest)" ]

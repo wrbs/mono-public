@@ -10,6 +10,13 @@ module Side : sig
     | Right
 end
 
+module Placement_strategy : sig
+  type t =
+    | Automatic
+    | Automatic_restricted_to of Side.t Nonempty_list.t
+    | Fixed of Side.t
+end
+
 module Match_anchor_side : sig
   type t =
     | Grow_to_match
@@ -30,7 +37,7 @@ val single_update
   -> floating:Dom_html.element Js.t
   -> arrow_selector:string option
   -> match_anchor_side_length:Match_anchor_side.t option
-  -> Side.t option
+  -> Placement_strategy.t
   -> Alignment.t option
   -> Offset.t
   -> Strategy.t

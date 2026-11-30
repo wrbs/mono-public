@@ -84,10 +84,11 @@ module Dune_manifests_reader : sig
 
   val create : unit -> t
 
-  val iter_manifest
+  val read_manifest
     :  t
     -> f:(filename:string -> location:Path.Cwd_relative.t ->
           cmx_guaranteed:bool -> unit)
+    -> on_manifest:(Path.Load_root_relative.t -> unit)
     -> manifest_path:Path.Load_root_relative.t
     -> unit
 end = struct
@@ -215,7 +216,7 @@ end = struct
     | _ -> raise (Parse_error ("Cannot parse manifest file line: " ^ line))
   ;;
 
-  let rec iter_manifest t ~f ~manifest_path =
+  let read_manifest t ~f ~on_manifest ~manifest_path =
     let buffer = Buffer.create 16 in
     visit t manifest_path ~f:(fun manifest_path ->
       iter_lines manifest_path ~f:(fun line ->
@@ -224,7 +225,7 @@ end = struct
         | Some (Entry.File { filename; location; cmx_guaranteed }) ->
           visit t location ~f:(fun location ->
             f ~filename ~location ~cmx_guaranteed)
-        | Some (Manifest manifest_path) -> iter_manifest t ~f ~manifest_path))
+        | Some (Manifest manifest_path) -> on_manifest manifest_path))
   ;;
 end
 
@@ -291,12 +292,13 @@ end = struct
         None) t.files
 
   let find_normalized t fn =
-    let fn = Misc.normalized_unit_filename fn in
+    match Misc.normalized_unit_filename fn with
+    | Error _ -> None
+    | Ok fn ->
     let search { basename; path } =
-      if Misc.normalized_unit_filename basename = fn then
-        Some path
-      else
-        None
+      match Misc.normalized_unit_filename basename with
+      | Ok basename -> if String.equal basename fn then Some path else None
+      | Error _ -> None
     in
     List.find_map search t.files
 
@@ -329,8 +331,14 @@ module Path_cache : sig
   val prepend_add_single : hidden:bool -> cmx_guaranteed:bool ->
     string -> string -> unit
 
-  (* Search for a basename in cache. Ignore case if [uncap] is true *)
-  val find : uncap:bool -> string -> string * visibility
+  val add_hidden_single : string -> string -> unit
+
+  (* Search for a basename in cache by exact name. *)
+  val find : string -> string * visibility
+
+  (* Search in the uncapitalized tables. [fn_already_uncapped] should have
+     already been through [Misc.normalized_unit_filename]. *)
+  val find_uncap : fn_already_uncapped:string -> string * visibility
 end = struct
   module STbl = Misc.Stdlib.String.Tbl
 
@@ -351,14 +359,25 @@ end = struct
     STbl.clear !visible_files_uncap
 
   let prepend_add_single ~hidden ~cmx_guaranteed base fn =
-    if hidden then begin
-      STbl.replace !hidden_files base fn;
-      STbl.replace !hidden_files_uncap (Misc.normalized_unit_filename base) fn
-    end else begin
-      STbl.replace !visible_files base { Clflags.path = fn; cmx_guaranteed };
-      STbl.replace !visible_files_uncap (String.uncapitalize_ascii base)
-        { Clflags.path = fn; cmx_guaranteed }
-    end
+    Result.iter (fun ubase ->
+        if hidden then begin
+          STbl.replace !hidden_files base fn;
+          STbl.replace !hidden_files_uncap ubase fn
+        end else begin
+          STbl.replace !visible_files base
+            { Clflags.path = fn; cmx_guaranteed };
+          STbl.replace !visible_files_uncap ubase
+            { Clflags.path = fn; cmx_guaranteed }
+        end)
+      (Misc.normalized_unit_filename base)
+
+  let add_hidden_single base fn =
+    Result.iter (fun ubase ->
+        if not (STbl.mem !hidden_files base) then
+          STbl.replace !hidden_files base fn;
+        if not (STbl.mem !hidden_files_uncap ubase) then
+          STbl.replace !hidden_files_uncap ubase fn)
+      (Misc.normalized_unit_filename base)
 
   let prepend_add dir =
     let hidden, cmx_guaranteed =
@@ -383,23 +402,24 @@ end = struct
     in
     List.iter
       (fun ({ basename = base; path = fn } : Dir.entry) ->
-         update base fn visible_files hidden_files;
-         let ubase = Misc.normalized_unit_filename base in
-         update ubase fn visible_files_uncap hidden_files_uncap)
+         Result.iter (fun ubase ->
+             update base fn visible_files hidden_files;
+             update ubase fn visible_files_uncap hidden_files_uncap)
+           (Misc.normalized_unit_filename base))
       (Dir.files dir)
 
-  let find fn visible_files hidden_files =
+  let find_in fn visible_files hidden_files =
     try
       let { Clflags.path; cmx_guaranteed } = STbl.find !visible_files fn in
       (path, Visible { cmx_guaranteed })
     with
     | Not_found -> (STbl.find !hidden_files fn, Hidden)
 
-  let find ~uncap fn =
-    if uncap then
-      find (String.uncapitalize_ascii fn) visible_files_uncap hidden_files_uncap
-    else
-      find fn visible_files hidden_files
+  let find fn =
+    find_in fn visible_files hidden_files
+
+  let find_uncap ~fn_already_uncapped =
+    find_in fn_already_uncapped visible_files_uncap hidden_files_uncap
 end
 
 type auto_include_callback =
@@ -408,19 +428,24 @@ type auto_include_callback =
 let visible_dirs = s_ref []
 let visible_basenames = s_ref []
 let hidden_dirs = s_ref []
-let hidden_basenames = s_ref []
 let no_auto_include _ _ = raise Not_found
 let auto_include_callback = ref no_auto_include
 
+let pending_hidden_manifests
+  : Dune_manifests_reader.Path.Load_root_relative.t Queue.t ref
+  = s_table Queue.create ()
+
+let manifests_reader = s_table Dune_manifests_reader.create ()
 
 let reset () =
   assert (not Config.merlin || Local_store.is_bound ());
   Path_cache.reset ();
   hidden_dirs := [];
-  hidden_basenames := [];
   visible_dirs := [];
   visible_basenames := [];
-  auto_include_callback := no_auto_include
+  auto_include_callback := no_auto_include;
+  Queue.clear !pending_hidden_manifests;
+  manifests_reader := Dune_manifests_reader.create ()
 ;;
 
 type dirs_and_files =
@@ -458,29 +483,81 @@ let get_paths () =
 let () = ignore Path_cache.prepend_add_single;;
 (*
 let init_manifests () =
-  let manifests_reader = Dune_manifests_reader.create () in
-  let load_manifest ~hidden ~basenames manifest_path =
+  let init_manifest f manifest_path =
     let manifest_path =
       Dune_manifests_reader.Path.Load_root_relative.of_string manifest_path in
-    Dune_manifests_reader.iter_manifest
-      manifests_reader
+    f manifest_path
+  in
+  let rec load_visible_manifest manifest_path =
+    Dune_manifests_reader.read_manifest
+      !manifests_reader
       ~manifest_path
+      ~on_manifest:load_visible_manifest
       ~f:(fun ~filename ~location ~cmx_guaranteed ->
           let basename = Filename.basename filename in
-          basenames := basename :: !basenames;
+          visible_basenames := basename :: !visible_basenames;
           Path_cache.prepend_add_single
-            ~hidden
+            ~hidden:false
             ~cmx_guaranteed
             basename
             (Dune_manifests_reader.Path.Cwd_relative.to_string location))
   in
-  List.iter
-    (load_manifest ~hidden:false ~basenames:visible_basenames)
-    !Clflags.include_manifests;
-  List.iter
-    (load_manifest ~hidden:true ~basenames:hidden_basenames)
-    !Clflags.hidden_include_manifests
+  let enqueue_hidden_manifest manifest_path =
+    Queue.add manifest_path !pending_hidden_manifests
+  in
+  Profile.record_call ~accumulate:true "load_visible_manifests" (fun () ->
+    List.iter
+      (init_manifest load_visible_manifest)
+      !Clflags.include_manifests);
+  (* Enqueue in command-line order, so that the first flag takes
+     precedence. *)
+  Profile.record_call ~accumulate:true "enqueue_hidden_manifests" (fun () ->
+    List.iter
+      (init_manifest enqueue_hidden_manifest)
+      (List.rev !Clflags.hidden_include_manifests))
 *)
+
+let basename_matches ~uncap fn basename =
+  if uncap then
+    match Misc.normalized_unit_filename basename with
+    | Ok normalized -> String.equal normalized fn
+    | Error _ -> false
+  else
+    String.equal basename fn
+
+let load_one_pending_manifest ~uncap fn =
+  match Queue.take_opt !pending_hidden_manifests with
+  | None -> raise Not_found
+  | Some manifest_path ->
+    let found = ref None in
+    Dune_manifests_reader.read_manifest
+      !manifests_reader
+      ~manifest_path
+      ~on_manifest:(fun manifest_path ->
+        Queue.add manifest_path !pending_hidden_manifests)
+      ~f:(fun ~filename ~location ~cmx_guaranteed:_ ->
+        let basename = Filename.basename filename in
+        let location =
+          Dune_manifests_reader.Path.Cwd_relative.to_string location in
+        if Option.is_none !found && basename_matches ~uncap fn basename
+        then found := Some (location, Hidden);
+        Path_cache.add_hidden_single basename location);
+    !found
+
+let rec find_in_pending_manifests ~uncap fn =
+  match load_one_pending_manifest ~uncap fn with
+  | Some result -> result
+  | None -> find_in_pending_manifests ~uncap fn
+
+let find_loading_manifests fn =
+  match Path_cache.find fn with
+  | result -> result
+  | exception Not_found -> find_in_pending_manifests ~uncap:false fn
+
+let find_uncap_loading_manifests fn_uncap =
+  match Path_cache.find_uncap ~fn_already_uncapped:fn_uncap with
+  | result -> result
+  | exception Not_found -> find_in_pending_manifests ~uncap:true fn_uncap
 
 let init ~auto_include ~visible ~hidden =
   assert (not Config.merlin || Local_store.is_bound ());
@@ -598,7 +675,7 @@ let find fn =
   assert (not Config.merlin || Local_store.is_bound ());
   try
     if is_basename fn && not !Sys.interactive then
-      fst (Path_cache.find ~uncap:false fn)
+      fst (find_loading_manifests fn)
     else
       Misc.find_in_path (get_path_list ()) fn
   with Not_found ->
@@ -614,9 +691,12 @@ let search_dirs dirs fn =
 
 let find_normalized_with_visibility fn =
   assert (not Config.merlin || Local_store.is_bound ());
+  match Misc.normalized_unit_filename fn with
+  | Error _ -> raise Not_found
+  | Ok fn_uncap ->
   try
     if is_basename fn && not !Sys.interactive then
-      Path_cache.find ~uncap:true fn
+      find_uncap_loading_manifests fn_uncap
     else
       match search_dirs (List.rev !visible_dirs) fn with
       | Some result -> result
@@ -625,7 +705,6 @@ let find_normalized_with_visibility fn =
         | Some result -> result
         | None -> raise Not_found
   with Not_found ->
-    let fn_uncap = String.uncapitalize_ascii fn in
     (!auto_include_callback Dir.find_normalized fn_uncap,
      Visible { cmx_guaranteed = false })
 

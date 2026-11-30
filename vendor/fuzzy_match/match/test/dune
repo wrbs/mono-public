@@ -2,4 +2,4 @@
  (name fuzzy_match_test)
  (libraries core fuzzy_match)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

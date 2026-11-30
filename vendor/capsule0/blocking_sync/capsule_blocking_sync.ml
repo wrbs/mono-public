@@ -24,7 +24,7 @@ module Mutex = struct
   let[@inline] with_lock
     : type (a : value_or_null) k.
       (k t
-       -> f:(k Capsule.Password.t @ local -> a @ once unique) @ local once
+       -> f:(k Capsule.Password.t @ local -> a @ once unique) @ local once unyielding
        -> a @ once unique) @ portable
     =
     fun t ~f ->
@@ -38,7 +38,7 @@ module Mutex = struct
     : type (a : value_or_null) k.
       (k t
        -> f:(k Capsule.Key.t @ unique -> #(a * k Capsule.Key.t) @ once unique)
-          @ local once
+          @ local once unyielding
        -> a @ once unique) @ portable
     =
     fun t ~f ->

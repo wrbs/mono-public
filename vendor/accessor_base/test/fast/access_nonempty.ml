@@ -5,7 +5,7 @@ type t =
   { foo : int * int
   ; bar : int * int
   }
-[@@deriving compare, quickcheck, sexp_of]
+[@@deriving compare ~localize, quickcheck, sexp_of]
 
 let each =
   [%accessor

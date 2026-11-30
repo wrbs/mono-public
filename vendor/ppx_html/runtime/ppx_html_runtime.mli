@@ -8,6 +8,6 @@ open! Base
     people shadowing List.map. *)
 
 module List : sig
-  val map : 'a list -> f:local_ ('a -> 'b) -> 'b list
+  val map : 'a list -> f:('a -> 'b) @ local -> 'b list
   val concat : 'a list list -> 'a list
 end

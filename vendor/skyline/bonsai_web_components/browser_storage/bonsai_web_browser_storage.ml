@@ -100,7 +100,7 @@ let listen_for_events ~storage ~unique_id ~on_event ~here (local_ graph) =
        | true, true ->
          (match try_parse_sexp ~here ~unique_id (Js.to_string evt##.newValue) with
           | Some parsed_m ->
-            Effect.Expert.handle evt (on_event parsed_m) ~on_exn:(fun exn ->
+            Effect.Expert.handle_js_of_ocaml evt (on_event parsed_m) ~on_exn:(fun exn ->
               Exn.reraise exn "Unhandled exception raised in effect")
           | None -> ())
        | _ -> ());

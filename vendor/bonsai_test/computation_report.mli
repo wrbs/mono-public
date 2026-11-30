@@ -32,7 +32,7 @@ end
 
 module Startup : sig
   val run
-    :  (local_ Bonsai.graph -> 'a Bonsai.t)
+    :  (Bonsai.graph @ local -> 'a Bonsai.t)
     -> Bonsai.Private.Skeleton.Counts.t * Incr_report.t
 
   val print_many
@@ -61,7 +61,7 @@ end
 module Interaction : sig
   val run
     :  get_inject:('r -> ('action -> unit Ui_effect.t))
-    -> (local_ Bonsai.graph -> 'r Bonsai.t)
+    -> (Bonsai.graph @ local -> 'r Bonsai.t)
     -> 'action Interaction.Finalized.t list
     -> Incr_report.t
 

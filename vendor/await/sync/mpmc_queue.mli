@@ -6,7 +6,7 @@ open Base
 open Await_kernel
 
 (** A blocking multi-producer multi-consumer queue backed by a {!Portable_mpmc_queue.t}. *)
-type !'a t : value mod contended non_float portable
+type !'a t : sync_data with 'a @@ contended portable
 
 (** [create ()] creates and returns a new empty queue.
 
@@ -15,11 +15,11 @@ type !'a t : value mod contended non_float portable
 val create : ?padded:bool @ local -> unit -> 'a t
 
 (** [push t a] enqueues [a] at the tail of [t]. *)
-val push : 'a t @ local -> 'a @ contended portable -> unit
+val push : 'a t @ local -> 'a @ contended once portable unique -> unit
 
 (** [pop await t] removes and returns the value at the head of [t], blocking using [await]
     if [t] is empty. *)
-val pop : Await.t @ local -> 'a t @ local -> 'a @ contended portable
+val pop : Await.t @ local -> 'a t @ local -> 'a @ contended once portable unique
 
 (** [pop_or_cancel await c t] is [Completed (pop await t)] if [c] is not cancelled,
     otherwise it is [Canceled].
@@ -29,18 +29,21 @@ val pop_or_cancel
   :  Await.t @ local
   -> Cancellation.t @ local
   -> 'a t @ local
-  -> 'a Or_canceled.t @ contended portable
+  -> 'a Or_canceled.t @ contended once portable unique
 
 (** [pop_nonblocking t] removes and returns [This v] where [v] is the value at the head of
     [t], or returns [Null] if the queue is empty. *)
-val pop_nonblocking : 'a t @ local -> 'a or_null @ contended portable
+val pop_nonblocking : 'a t @ local -> 'a or_null @ contended once portable unique
 
 (** [peek t] is the next value that will be [pop]ped from the queue, or [Null] if the
     queue is empty.
 
     Note that it is possible that [pop] returns a different value after [peek] is called
-    if another thread modifies the queue in the interim. *)
-val peek : 'a t -> 'a or_null @ contended portable
+    if another thread modifies the queue in the interim.
+
+    [peek] is restricted to elements that cross uniqueness and linearity, since it returns
+    a value that remains in the queue and may later be [pop]ped at [once unique]. *)
+val peek : ('a : value mod aliased many). 'a t -> 'a or_null @ contended portable
 
 (** [length t] is the number of values in the queue [t]. *)
 val length : 'a t @ local -> int

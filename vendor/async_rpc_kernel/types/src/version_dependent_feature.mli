@@ -12,6 +12,8 @@ type t =
   | Close_started
   | Close_reason_v2
   | Query_v4
+  | Peer_metadata_v3
+  | Peer_metadata_v4
 [@@deriving enumerate]
 
 val is_supported : t -> version:int -> bool

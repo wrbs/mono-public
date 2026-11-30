@@ -77,14 +77,24 @@ let connection_test_menu ~client ~server ~s_to_c:_ ~c_to_s:_ =
   (match client_menu, server_menu with
    | None, None -> print_s [%message "No menus received"]
    | Some client_menu, Some server_menu ->
-     print_s [%message (client_menu : Async_rpc_kernel.Menu.With_digests_in_sexp.t)];
-     print_s [%message (server_menu : Async_rpc_kernel.Menu.With_digests_in_sexp.t)]
+     let print_menu name menu =
+       (* [With_kinds_and_digests_in_sexp] shows a [kind] field iff the menu carries
+          kinds, but we also print [includes_kinds] so that the empty-menu outputs
+          distinguish the two cases. *)
+       print_s
+         [%message
+           name
+             ~_:(menu : Async_rpc_kernel.Menu.With_kinds_and_digests_in_sexp.t)
+             ~includes_kinds:(Async_rpc_kernel.Menu.includes_kinds menu : bool)]
+     in
+     print_menu "client_menu" client_menu;
+     print_menu "server_menu" server_menu
    | _ ->
      raise_s
        [%message
          "Only one of the client or server menu was received"
-           (client_menu : Async_rpc_kernel.Menu.With_digests_in_sexp.t option)
-           (server_menu : Async_rpc_kernel.Menu.With_digests_in_sexp.t option)]);
+           (client_menu : Async_rpc_kernel.Menu.With_kinds_and_digests_in_sexp.t option)
+           (server_menu : Async_rpc_kernel.Menu.With_kinds_and_digests_in_sexp.t option)]);
   return ()
 ;;
 
@@ -106,8 +116,8 @@ let%expect_test "latest version simple RPC dispatches" =
       print_header tap;
       [%expect
         {|
-        1100 0000 0000 0000    length= 17 (64-bit LE)
-        0c                       body= List: 12 items
+        1800 0000 0000 0000    length= 24 (64-bit LE)
+        0f                       body= List: 15 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -120,9 +130,12 @@ let%expect_test "latest version simple RPC dispatches" =
         09                              9: 9 (int)
         0a                             10: 10 (int)
         0b                             11: 11 (int)
+        0c                             12: 12 (int)
+        0d                             13: 13 (int)
+        fd56 5247 00                   14: 4674134 (int)
 
-        5000 0000 0000 0000    length= 80 (64-bit LE)
-        07                       body= Metadata_v2
+        5900 0000 0000 0000    length= 89 (64-bit LE)
+        0e                       body= Metadata_v4
         00                             identification= Null
         01                                       menu= This
         06                                              descriptions= Array: 6 items
@@ -144,7 +157,16 @@ let%expect_test "latest version simple RPC dispatches" =
         0e74 6573 742d 7374    ...
         6174 652d 7270 63                                             5:    name= test-st... (14 bytes)
         01                                                               version= 1 (int)
+        01                                                     kinds= This
+        06                                                             Array: 6 items
+        00                                                             0: Rpc
+        01                                                             1: One_way
+        02                                                             2: Streaming_rpc
+        00                                                             3: Rpc
+        00                                                             4: Rpc
+        02                                                             5: Streaming_rpc
         00                                                   digests= Null
+        00                                   metadata= Null
         |}];
       let%bind _response =
         Rpc.Rpc.dispatch_exn Test_helpers.sort_rpc conn (Payload.create ())
@@ -246,8 +268,8 @@ let%expect_test "forced earlier version simple RPC dispatch" =
   [%expect
     {|
     ======================== header ========================
-    1000 0000 0000 0000    length= 16 (64-bit LE)
-    0b                       body= List: 11 items
+    1500 0000 0000 0000    length= 21 (64-bit LE)
+    0c                       body= List: 12 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -259,6 +281,7 @@ let%expect_test "forced earlier version simple RPC dispatch" =
     08                              8: 8 (int)
     09                              9: 9 (int)
     0a                             10: 10 (int)
+    fd56 5247 00                   11: 4674134 (int)
     5000 0000 0000 0000    length= 80 (64-bit LE)
     07                       body= Metadata_v2
     00                             identification= Null
@@ -319,8 +342,8 @@ let%expect_test "latest version pipe RPC dispatches" =
       print_header tap;
       [%expect
         {|
-        1100 0000 0000 0000    length= 17 (64-bit LE)
-        0c                       body= List: 12 items
+        1800 0000 0000 0000    length= 24 (64-bit LE)
+        0f                       body= List: 15 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -333,9 +356,12 @@ let%expect_test "latest version pipe RPC dispatches" =
         09                              9: 9 (int)
         0a                             10: 10 (int)
         0b                             11: 11 (int)
+        0c                             12: 12 (int)
+        0d                             13: 13 (int)
+        fd56 5247 00                   14: 4674134 (int)
 
-        5000 0000 0000 0000    length= 80 (64-bit LE)
-        07                       body= Metadata_v2
+        5900 0000 0000 0000    length= 89 (64-bit LE)
+        0e                       body= Metadata_v4
         00                             identification= Null
         01                                       menu= This
         06                                              descriptions= Array: 6 items
@@ -357,7 +383,16 @@ let%expect_test "latest version pipe RPC dispatches" =
         0e74 6573 742d 7374    ...
         6174 652d 7270 63                                             5:    name= test-st... (14 bytes)
         01                                                               version= 1 (int)
+        01                                                     kinds= This
+        06                                                             Array: 6 items
+        00                                                             0: Rpc
+        01                                                             1: One_way
+        02                                                             2: Streaming_rpc
+        00                                                             3: Rpc
+        00                                                             4: Rpc
+        02                                                             5: Streaming_rpc
         00                                                   digests= Null
+        00                                   metadata= Null
         |}];
       let%bind pipe, (_ : Rpc.Pipe_rpc.Metadata.t) =
         Rpc.Pipe_rpc.dispatch_exn Test_helpers.pipe_rpc conn (Bigstring.of_string "foo")
@@ -435,8 +470,8 @@ let%expect_test "pipe RPC Response_v1" =
       print_header tap;
       [%expect
         {|
-        0c00 0000 0000 0000    length= 12 (64-bit LE)
-        07                       body= List: 7 items
+        1100 0000 0000 0000    length= 17 (64-bit LE)
+        08                       body= List: 8 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
@@ -444,6 +479,7 @@ let%expect_test "pipe RPC Response_v1" =
         04                             4: 4 (int)
         05                             5: 5 (int)
         06                             6: 6 (int)
+        fd56 5247 00                   7: 4674134 (int)
 
         5000 0000 0000 0000    length= 80 (64-bit LE)
         07                       body= Metadata_v2
@@ -543,7 +579,7 @@ let%expect_test "V3 send versioned menu automatically" =
   in
   [%expect
     {|
-    (client_menu ())
+    (client_menu () (includes_kinds false))
     (server_menu
      (((name sort)
        (versions
@@ -579,7 +615,8 @@ let%expect_test "V3 send versioned menu automatically" =
            (Streaming_rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
             (initial_response e2d261c6c291b94bf6aa68ec2b08cb00)
             (update_response e2d261c6c291b94bf6aa68ec2b08cb00)
-            (error 52966f4a49a77bfdff668e9cc61511b3)))))))))
+            (error 52966f4a49a77bfdff668e9cc61511b3))))))))
+     (includes_kinds false))
     |}];
   let%bind () =
     connection_test
@@ -606,7 +643,7 @@ let%expect_test "V6 sometimes sends shapes in the menu" =
   in
   [%expect
     {|
-    (client_menu ())
+    (client_menu () (includes_kinds false))
     (server_menu
      (((name sort)
        (versions
@@ -642,7 +679,8 @@ let%expect_test "V6 sometimes sends shapes in the menu" =
            (Streaming_rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
             (initial_response e2d261c6c291b94bf6aa68ec2b08cb00)
             (update_response e2d261c6c291b94bf6aa68ec2b08cb00)
-            (error 52966f4a49a77bfdff668e9cc61511b3)))))))))
+            (error 52966f4a49a77bfdff668e9cc61511b3))))))))
+     (includes_kinds false))
     |}];
   (* v6 -> v6 with [provide_rpc_shapes:false]. We don't send [Unknown] digests in the menu
      (which a [Menu.Stable.V3.response option]) *)
@@ -656,14 +694,15 @@ let%expect_test "V6 sometimes sends shapes in the menu" =
   in
   [%expect
     {|
-    (client_menu ())
+    (client_menu () (includes_kinds false))
     (server_menu
      (((name sort) (versions (((version 1) (digest Unknown)))))
       ((name test-one-way-rpc) (versions (((version 1) (digest Unknown)))))
       ((name test-pipe-rpc) (versions (((version 1) (digest Unknown)))))
       ((name test-rpc)
        (versions (((version 1) (digest Unknown)) ((version 2) (digest Unknown)))))
-      ((name test-state-rpc) (versions (((version 1) (digest Unknown)))))))
+      ((name test-state-rpc) (versions (((version 1) (digest Unknown))))))
+     (includes_kinds false))
     |}];
   (* v6 -> v3, we must send rpc shapes still but we explicitly send [Unknown], breaking
      backwards compatibility. This looks the same as the v6 output but the difference is
@@ -679,14 +718,15 @@ let%expect_test "V6 sometimes sends shapes in the menu" =
   in
   [%expect
     {|
-    (client_menu ())
+    (client_menu () (includes_kinds false))
     (server_menu
      (((name sort) (versions (((version 1) (digest Unknown)))))
       ((name test-one-way-rpc) (versions (((version 1) (digest Unknown)))))
       ((name test-pipe-rpc) (versions (((version 1) (digest Unknown)))))
       ((name test-rpc)
        (versions (((version 1) (digest Unknown)) ((version 2) (digest Unknown)))))
-      ((name test-state-rpc) (versions (((version 1) (digest Unknown)))))))
+      ((name test-state-rpc) (versions (((version 1) (digest Unknown))))))
+     (includes_kinds false))
     |}];
   (* v6 -> v2, we don't send any menu *)
   let%bind () =
@@ -697,6 +737,131 @@ let%expect_test "V6 sometimes sends shapes in the menu" =
       ~f:connection_test_menu
   in
   [%expect {| "No menus received" |}];
+  return ()
+;;
+
+let%expect_test "V12 sends kinds in the menu" =
+  (* v12 <-> v12 with [provide_rpc_shapes:false]. Unlike shape digests, kinds are always
+     included in the menu: they are statically known and cheap to provide. *)
+  let%bind () =
+    connection_test
+      ()
+      ~provide_rpc_shapes:false
+      ~server_header:Test_helpers.Header.v12
+      ~client_header:Test_helpers.Header.v12
+      ~f:connection_test_menu
+  in
+  [%expect
+    {|
+    (client_menu () (includes_kinds true))
+    (server_menu
+     (((name sort) (versions (((version 1) (kind Rpc) (digest Unknown)))))
+      ((name test-one-way-rpc)
+       (versions (((version 1) (kind One_way) (digest Unknown)))))
+      ((name test-pipe-rpc)
+       (versions (((version 1) (kind Streaming_rpc) (digest Unknown)))))
+      ((name test-rpc)
+       (versions
+        (((version 1) (kind Rpc) (digest Unknown))
+         ((version 2) (kind Rpc) (digest Unknown)))))
+      ((name test-state-rpc)
+       (versions (((version 1) (kind Streaming_rpc) (digest Unknown))))))
+     (includes_kinds true))
+    |}];
+  (* v12 <-> v12 with [provide_rpc_shapes:true]. The menu carries both kinds and digests. *)
+  let%bind () =
+    connection_test
+      ()
+      ~provide_rpc_shapes:true
+      ~server_header:Test_helpers.Header.v12
+      ~client_header:Test_helpers.Header.v12
+      ~f:connection_test_menu
+  in
+  [%expect
+    {|
+    (client_menu () (includes_kinds true))
+    (server_menu
+     (((name sort)
+       (versions
+        (((version 1) (kind Rpc)
+          (digest
+           (Rpc (query 4c138035aa69ec9dd8b7a7119090f84a)
+            (response 4c138035aa69ec9dd8b7a7119090f84a)))))))
+      ((name test-one-way-rpc)
+       (versions
+        (((version 1) (kind One_way)
+          (digest (One_way (msg e2d261c6c291b94bf6aa68ec2b08cb00)))))))
+      ((name test-pipe-rpc)
+       (versions
+        (((version 1) (kind Streaming_rpc)
+          (digest
+           (Streaming_rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
+            (initial_response 86ba5df747eec837f0b391dd49f33f9e)
+            (update_response e2d261c6c291b94bf6aa68ec2b08cb00)
+            (error 52966f4a49a77bfdff668e9cc61511b3)))))))
+      ((name test-rpc)
+       (versions
+        (((version 1) (kind Rpc)
+          (digest
+           (Rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
+            (response e2d261c6c291b94bf6aa68ec2b08cb00))))
+         ((version 2) (kind Rpc)
+          (digest
+           (Rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
+            (response e2d261c6c291b94bf6aa68ec2b08cb00)))))))
+      ((name test-state-rpc)
+       (versions
+        (((version 1) (kind Streaming_rpc)
+          (digest
+           (Streaming_rpc (query e2d261c6c291b94bf6aa68ec2b08cb00)
+            (initial_response e2d261c6c291b94bf6aa68ec2b08cb00)
+            (update_response e2d261c6c291b94bf6aa68ec2b08cb00)
+            (error 52966f4a49a77bfdff668e9cc61511b3))))))))
+     (includes_kinds true))
+    |}];
+  (* v12 -> v11: the connection negotiates v11, so menus are sent as [Metadata_v2] and
+     neither side gets kinds. *)
+  let%bind () =
+    connection_test
+      ()
+      ~provide_rpc_shapes:false
+      ~server_header:Test_helpers.Header.v12
+      ~client_header:Test_helpers.Header.v11
+      ~f:connection_test_menu
+  in
+  [%expect
+    {|
+    (client_menu () (includes_kinds false))
+    (server_menu
+     (((name sort) (versions (((version 1) (digest Unknown)))))
+      ((name test-one-way-rpc) (versions (((version 1) (digest Unknown)))))
+      ((name test-pipe-rpc) (versions (((version 1) (digest Unknown)))))
+      ((name test-rpc)
+       (versions (((version 1) (digest Unknown)) ((version 2) (digest Unknown)))))
+      ((name test-state-rpc) (versions (((version 1) (digest Unknown))))))
+     (includes_kinds false))
+    |}];
+  (* v11 -> v12: same, with the older peer on the server side. *)
+  let%bind () =
+    connection_test
+      ()
+      ~provide_rpc_shapes:false
+      ~server_header:Test_helpers.Header.v11
+      ~client_header:Test_helpers.Header.v12
+      ~f:connection_test_menu
+  in
+  [%expect
+    {|
+    (client_menu () (includes_kinds false))
+    (server_menu
+     (((name sort) (versions (((version 1) (digest Unknown)))))
+      ((name test-one-way-rpc) (versions (((version 1) (digest Unknown)))))
+      ((name test-pipe-rpc) (versions (((version 1) (digest Unknown)))))
+      ((name test-rpc)
+       (versions (((version 1) (digest Unknown)) ((version 2) (digest Unknown)))))
+      ((name test-state-rpc) (versions (((version 1) (digest Unknown))))))
+     (includes_kinds false))
+    |}];
   return ()
 ;;
 
@@ -711,12 +876,13 @@ let%expect_test "V3 identification string addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0900 0000 0000 0000    length= 9 (64-bit LE)
-    04                       body= List: 4 items
+    0e00 0000 0000 0000    length= 14 (64-bit LE)
+    05                       body= List: 5 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
+    fd56 5247 00                   4: 4674134 (int)
 
     0c00 0000 0000 0000    length= 12 (64-bit LE)
     04                       body= Metadata
@@ -725,12 +891,13 @@ let%expect_test "V3 identification string addition" =
     01                                       menu= This
     00                                              List: 0 items
     ---   server -> client:   ---
-    0900 0000 0000 0000    length= 9 (64-bit LE)
-    04                       body= List: 4 items
+    0e00 0000 0000 0000    length= 14 (64-bit LE)
+    05                       body= List: 5 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
+    fd56 5247 00                   4: 4674134 (int)
 
     5d00 0000 0000 0000    length= 93 (64-bit LE)
     04                       body= Metadata
@@ -776,18 +943,20 @@ let%expect_test "V3 identification string addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0800 0000 0000 0000    length= 8 (64-bit LE)
-    03                       body= List: 3 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    ---   server -> client:   ---
-    0900 0000 0000 0000    length= 9 (64-bit LE)
+    0d00 0000 0000 0000    length= 13 (64-bit LE)
     04                       body= List: 4 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
+    fd56 5247 00                   3: 4674134 (int)
+    ---   server -> client:   ---
+    0e00 0000 0000 0000    length= 14 (64-bit LE)
+    05                       body= List: 5 items
+    fd52 5043 00                   0: 4411474 (int)
+    01                             1: 1 (int)
+    02                             2: 2 (int)
     03                             3: 3 (int)
+    fd56 5247 00                   4: 4674134 (int)
     ---   client -> server:   ---
     ---   server -> client:   ---
     ((server_id_from_client ()) (client_id_from_server ()))
@@ -802,21 +971,102 @@ let%expect_test "V3 identification string addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0900 0000 0000 0000    length= 9 (64-bit LE)
-    04                       body= List: 4 items
+    0e00 0000 0000 0000    length= 14 (64-bit LE)
+    05                       body= List: 5 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
+    fd56 5247 00                   4: 4674134 (int)
     ---   server -> client:   ---
-    0700 0000 0000 0000    length= 7 (64-bit LE)
-    02                       body= List: 2 items
+    0c00 0000 0000 0000    length= 12 (64-bit LE)
+    03                       body= List: 3 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
+    fd56 5247 00                   2: 4674134 (int)
     ---   client -> server:   ---
     ---   server -> client:   ---
     ((server_id_from_client ()) (client_id_from_server ()))
     |}];
+  return ()
+;;
+
+let%expect_test "V13 connection-level metadata addition" =
+  let key =
+    Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
+    [@alert "-legacy_query_metadata"]
+  in
+  let connection_metadata_of_string string =
+    Async_rpc_kernel.Rpc_metadata.V2.singleton
+      key
+      (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate string)
+  in
+  let connection_test_connection_metadata ~client ~server ~s_to_c:_ ~c_to_s:_ =
+    let client_sees = Rpc.Connection.peer_connection_metadata_or_null client in
+    let server_sees = Rpc.Connection.peer_connection_metadata_or_null server in
+    print_s
+      [%message
+        (client_sees : Async_rpc_kernel.Rpc_metadata.V2.t or_null)
+          (server_sees : Async_rpc_kernel.Rpc_metadata.V2.t or_null)];
+    return ()
+  in
+  (* Both peers support v13, so the connection metadata is exchanged during the handshake. *)
+  let%bind () =
+    Test_helpers.with_rpc_server_connection
+      ()
+      ~server_connection_metadata:(connection_metadata_of_string "serv-meta")
+      ~client_connection_metadata:(connection_metadata_of_string "clin-meta")
+      ~server_header:Test_helpers.Header.latest
+      ~client_header:Test_helpers.Header.latest
+      ~f:connection_test_connection_metadata
+  in
+  [%expect {| ((client_sees (((0 serv-meta)))) (server_sees (((0 clin-meta))))) |}];
+  (* The client only supports v12, so the connection metadata is dropped in both
+     directions. *)
+  let%bind () =
+    Test_helpers.with_rpc_server_connection
+      ()
+      ~server_connection_metadata:(connection_metadata_of_string "serv-meta")
+      ~client_connection_metadata:(connection_metadata_of_string "clin-meta")
+      ~server_header:Test_helpers.Header.latest
+      ~client_header:Test_helpers.Header.v12
+      ~f:connection_test_connection_metadata
+  in
+  [%expect {| ((client_sees ()) (server_sees ())) |}];
+  (* Peers that don't provide connection metadata send [Null] and their peers read [None]. *)
+  let%bind () =
+    Test_helpers.with_rpc_server_connection
+      ()
+      ~server_header:Test_helpers.Header.latest
+      ~client_header:Test_helpers.Header.latest
+      ~f:connection_test_connection_metadata
+  in
+  [%expect {| ((client_sees ()) (server_sees ())) |}];
+  (* Payloads are truncated to [max_metadata_size_per_key] (default 1k) before being sent,
+     just like query metadata. *)
+  let%bind () =
+    Test_helpers.with_rpc_server_connection
+      ()
+      ~server_connection_metadata:(connection_metadata_of_string (String.make 2000 'x'))
+      ~server_header:Test_helpers.Header.latest
+      ~client_header:Test_helpers.Header.latest
+      ~f:(fun ~client ~server:_ ~s_to_c:_ ~c_to_s:_ ->
+        let payload_length_from_client =
+          Rpc.Connection.peer_connection_metadata_or_null client
+          |> Or_null.map ~f:(fun metadata ->
+            Async_rpc_kernel.Rpc_metadata.V2.to_alist metadata
+            |> List.map ~f:(fun (key, payload) ->
+              ( key
+              , String.length (Async_rpc_kernel.Rpc_metadata.V2.Payload.to_string payload)
+              )))
+        in
+        print_s
+          [%message
+            (payload_length_from_client
+             : (Async_rpc_kernel.Rpc_metadata.V2.Key.t * int) list or_null)];
+        return ())
+  in
+  [%expect {| (payload_length_from_client (((0 1024)))) |}];
   return ()
 ;;
 
@@ -846,13 +1096,14 @@ let%expect_test "V4 close reason addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0a00 0000 0000 0000    length= 10 (64-bit LE)
-    05                       body= List: 5 items
+    0f00 0000 0000 0000    length= 15 (64-bit LE)
+    06                       body= List: 6 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
     04                             4: 4 (int)
+    fd56 5247 00                   5: 4674134 (int)
 
     0c00 0000 0000 0000    length= 12 (64-bit LE)
     04                       body= Metadata
@@ -861,13 +1112,14 @@ let%expect_test "V4 close reason addition" =
     01                                       menu= This
     00                                              List: 0 items
     ---   server -> client:   ---
-    0a00 0000 0000 0000    length= 10 (64-bit LE)
-    05                       body= List: 5 items
+    0f00 0000 0000 0000    length= 15 (64-bit LE)
+    06                       body= List: 6 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
     04                             4: 4 (int)
+    fd56 5247 00                   5: 4674134 (int)
 
     5d00 0000 0000 0000    length= 93 (64-bit LE)
     04                       body= Metadata
@@ -921,13 +1173,14 @@ let%expect_test "V4 close reason addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0a00 0000 0000 0000    length= 10 (64-bit LE)
-    05                       body= List: 5 items
+    0f00 0000 0000 0000    length= 15 (64-bit LE)
+    06                       body= List: 6 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
     04                             4: 4 (int)
+    fd56 5247 00                   5: 4674134 (int)
 
     0c00 0000 0000 0000    length= 12 (64-bit LE)
     04                       body= Metadata
@@ -936,12 +1189,13 @@ let%expect_test "V4 close reason addition" =
     01                                       menu= This
     00                                              List: 0 items
     ---   server -> client:   ---
-    0900 0000 0000 0000    length= 9 (64-bit LE)
-    04                       body= List: 4 items
+    0e00 0000 0000 0000    length= 14 (64-bit LE)
+    05                       body= List: 5 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
     02                             2: 2 (int)
     03                             3: 3 (int)
+    fd56 5247 00                   4: 4674134 (int)
 
     5d00 0000 0000 0000    length= 93 (64-bit LE)
     04                       body= Metadata
@@ -1010,18 +1264,19 @@ let%expect_test "V9 close started addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0f00 0000 0000 0000    length= 15 (64-bit LE)
-    0a                       body= List: 10 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    03                             3: 3 (int)
-    04                             4: 4 (int)
-    05                             5: 5 (int)
-    06                             6: 6 (int)
-    07                             7: 7 (int)
-    08                             8: 8 (int)
-    09                             9: 9 (int)
+    1400 0000 0000 0000    length= 20 (64-bit LE)
+    0b                       body= List: 11 items
+    fd52 5043 00                    0: 4411474 (int)
+    01                              1: 1 (int)
+    02                              2: 2 (int)
+    03                              3: 3 (int)
+    04                              4: 4 (int)
+    05                              5: 5 (int)
+    06                              6: 6 (int)
+    07                              7: 7 (int)
+    08                              8: 8 (int)
+    09                              9: 9 (int)
+    fd56 5247 00                   10: 4674134 (int)
 
     0d00 0000 0000 0000    length= 13 (64-bit LE)
     07                       body= Metadata_v2
@@ -1031,18 +1286,19 @@ let%expect_test "V9 close started addition" =
     00                                              descriptions= Array: 0 items
     00                                                   digests= Null
     ---   server -> client:   ---
-    0f00 0000 0000 0000    length= 15 (64-bit LE)
-    0a                       body= List: 10 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    03                             3: 3 (int)
-    04                             4: 4 (int)
-    05                             5: 5 (int)
-    06                             6: 6 (int)
-    07                             7: 7 (int)
-    08                             8: 8 (int)
-    09                             9: 9 (int)
+    1400 0000 0000 0000    length= 20 (64-bit LE)
+    0b                       body= List: 11 items
+    fd52 5043 00                    0: 4411474 (int)
+    01                              1: 1 (int)
+    02                              2: 2 (int)
+    03                              3: 3 (int)
+    04                              4: 4 (int)
+    05                              5: 5 (int)
+    06                              6: 6 (int)
+    07                              7: 7 (int)
+    08                              8: 8 (int)
+    09                              9: 9 (int)
+    fd56 5247 00                   10: 4674134 (int)
 
     5800 0000 0000 0000    length= 88 (64-bit LE)
     07                       body= Metadata_v2
@@ -1095,7 +1351,29 @@ let%expect_test "V9 close started addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0f00 0000 0000 0000    length= 15 (64-bit LE)
+    1400 0000 0000 0000    length= 20 (64-bit LE)
+    0b                       body= List: 11 items
+    fd52 5043 00                    0: 4411474 (int)
+    01                              1: 1 (int)
+    02                              2: 2 (int)
+    03                              3: 3 (int)
+    04                              4: 4 (int)
+    05                              5: 5 (int)
+    06                              6: 6 (int)
+    07                              7: 7 (int)
+    08                              8: 8 (int)
+    09                              9: 9 (int)
+    fd56 5247 00                   10: 4674134 (int)
+
+    0d00 0000 0000 0000    length= 13 (64-bit LE)
+    07                       body= Metadata_v2
+    01                             identification= This
+    0763 6c69 6e2d 6964                             clin-id (7 bytes)
+    01                                       menu= This
+    00                                              descriptions= Array: 0 items
+    00                                                   digests= Null
+    ---   server -> client:   ---
+    1300 0000 0000 0000    length= 19 (64-bit LE)
     0a                       body= List: 10 items
     fd52 5043 00                   0: 4411474 (int)
     01                             1: 1 (int)
@@ -1106,27 +1384,7 @@ let%expect_test "V9 close started addition" =
     06                             6: 6 (int)
     07                             7: 7 (int)
     08                             8: 8 (int)
-    09                             9: 9 (int)
-
-    0d00 0000 0000 0000    length= 13 (64-bit LE)
-    07                       body= Metadata_v2
-    01                             identification= This
-    0763 6c69 6e2d 6964                             clin-id (7 bytes)
-    01                                       menu= This
-    00                                              descriptions= Array: 0 items
-    00                                                   digests= Null
-    ---   server -> client:   ---
-    0e00 0000 0000 0000    length= 14 (64-bit LE)
-    09                       body= List: 9 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    03                             3: 3 (int)
-    04                             4: 4 (int)
-    05                             5: 5 (int)
-    06                             6: 6 (int)
-    07                             7: 7 (int)
-    08                             8: 8 (int)
+    fd56 5247 00                   9: 4674134 (int)
 
     5800 0000 0000 0000    length= 88 (64-bit LE)
     07                       body= Metadata_v2
@@ -1175,11 +1433,12 @@ let%expect_test "V2 local rpc" =
       print_header tap;
       [%expect
         {|
-        0800 0000 0000 0000    length= 8 (64-bit LE)
-        03                       body= List: 3 items
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         |}];
       let payload = Payload.create () in
       let rpc = Test_helpers.sort_rpc in
@@ -1281,10 +1540,11 @@ let%expect_test "V1 local rpc" =
       print_header tap;
       [%expect
         {|
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
+        03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
         |}];
       let payload = Payload.create () in
       let%bind _response = Rpc.Rpc.dispatch_exn Test_helpers.sort_rpc conn payload in
@@ -1385,15 +1645,17 @@ let%expect_test "[V1 -> V1] RPC connection" =
       [%expect
         {|
         ---   client -> server:   ---
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
+        03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
         ---   server -> client:   ---
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
+        03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
         |}];
       let%bind () = dispatch ~client in
       print_payload_messages_bidirectional ~s_to_c ~c_to_s;
@@ -1482,17 +1744,19 @@ let%expect_test "[V2 -> V2] RPC connection" =
       [%expect
         {|
         ---   client -> server:   ---
-        0800 0000 0000 0000    length= 8 (64-bit LE)
-        03                       body= List: 3 items
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         ---   server -> client:   ---
-        0800 0000 0000 0000    length= 8 (64-bit LE)
-        03                       body= List: 3 items
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         |}];
       let%bind () = dispatch ~client in
       print_payload_messages_bidirectional ~s_to_c ~c_to_s;
@@ -1586,16 +1850,18 @@ let%expect_test "[V1 -> V2] RPC connection" =
       [%expect
         {|
         ---   client -> server:   ---
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
-        fd52 5043 00                   0: 4411474 (int)
-        01                             1: 1 (int)
-        ---   server -> client:   ---
-        0800 0000 0000 0000    length= 8 (64-bit LE)
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
         03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
+        ---   server -> client:   ---
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
+        fd52 5043 00                   0: 4411474 (int)
+        01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         |}];
       let%bind () = dispatch ~client in
       print_payload_messages_bidirectional ~s_to_c ~c_to_s;
@@ -1684,16 +1950,18 @@ let%expect_test "[V2 -> V1] RPC connection" =
       [%expect
         {|
         ---   client -> server:   ---
-        0800 0000 0000 0000    length= 8 (64-bit LE)
-        03                       body= List: 3 items
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         ---   server -> client:   ---
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
+        03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
         |}];
       let%bind () = dispatch ~client in
       print_payload_messages_bidirectional ~s_to_c ~c_to_s;
@@ -1779,11 +2047,12 @@ let%expect_test "expert v2 dispatch" =
       print_header tap;
       [%expect
         {|
-        0800 0000 0000 0000    length= 8 (64-bit LE)
-        03                       body= List: 3 items
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        04                       body= List: 4 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
+        fd56 5247 00                   3: 4674134 (int)
         |}];
       let payload = Payload.create () in
       let%bind _response = dispatch_expert ~client:conn ~payload in
@@ -1884,10 +2153,11 @@ let%expect_test "expert v1 dispatch" =
       print_header tap;
       [%expect
         {|
-        0700 0000 0000 0000    length= 7 (64-bit LE)
-        02                       body= List: 2 items
+        0c00 0000 0000 0000    length= 12 (64-bit LE)
+        03                       body= List: 3 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
+        fd56 5247 00                   2: 4674134 (int)
         |}];
       let payload = Payload.create () in
       let%bind (_ : unit) = dispatch_expert ~client:conn ~payload in
@@ -2104,8 +2374,8 @@ let%expect_test "V10 Close_reason_v2 addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    1000 0000 0000 0000    length= 16 (64-bit LE)
-    0b                       body= List: 11 items
+    1500 0000 0000 0000    length= 21 (64-bit LE)
+    0c                       body= List: 12 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -2117,6 +2387,7 @@ let%expect_test "V10 Close_reason_v2 addition" =
     08                              8: 8 (int)
     09                              9: 9 (int)
     0a                             10: 10 (int)
+    fd56 5247 00                   11: 4674134 (int)
 
     0d00 0000 0000 0000    length= 13 (64-bit LE)
     07                       body= Metadata_v2
@@ -2126,8 +2397,8 @@ let%expect_test "V10 Close_reason_v2 addition" =
     00                                              descriptions= Array: 0 items
     00                                                   digests= Null
     ---   server -> client:   ---
-    1000 0000 0000 0000    length= 16 (64-bit LE)
-    0b                       body= List: 11 items
+    1500 0000 0000 0000    length= 21 (64-bit LE)
+    0c                       body= List: 12 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -2139,6 +2410,7 @@ let%expect_test "V10 Close_reason_v2 addition" =
     08                              8: 8 (int)
     09                              9: 9 (int)
     0a                             10: 10 (int)
+    fd56 5247 00                   11: 4674134 (int)
 
     5800 0000 0000 0000    length= 88 (64-bit LE)
     07                       body= Metadata_v2
@@ -2192,28 +2464,7 @@ let%expect_test "V10 Close_reason_v2 addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    0f00 0000 0000 0000    length= 15 (64-bit LE)
-    0a                       body= List: 10 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    03                             3: 3 (int)
-    04                             4: 4 (int)
-    05                             5: 5 (int)
-    06                             6: 6 (int)
-    07                             7: 7 (int)
-    08                             8: 8 (int)
-    09                             9: 9 (int)
-
-    0d00 0000 0000 0000    length= 13 (64-bit LE)
-    07                       body= Metadata_v2
-    01                             identification= This
-    0763 6c69 6e2d 6964                             clin-id (7 bytes)
-    01                                       menu= This
-    00                                              descriptions= Array: 0 items
-    00                                                   digests= Null
-    ---   server -> client:   ---
-    1000 0000 0000 0000    length= 16 (64-bit LE)
+    1400 0000 0000 0000    length= 20 (64-bit LE)
     0b                       body= List: 11 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
@@ -2225,7 +2476,30 @@ let%expect_test "V10 Close_reason_v2 addition" =
     07                              7: 7 (int)
     08                              8: 8 (int)
     09                              9: 9 (int)
+    fd56 5247 00                   10: 4674134 (int)
+
+    0d00 0000 0000 0000    length= 13 (64-bit LE)
+    07                       body= Metadata_v2
+    01                             identification= This
+    0763 6c69 6e2d 6964                             clin-id (7 bytes)
+    01                                       menu= This
+    00                                              descriptions= Array: 0 items
+    00                                                   digests= Null
+    ---   server -> client:   ---
+    1500 0000 0000 0000    length= 21 (64-bit LE)
+    0c                       body= List: 12 items
+    fd52 5043 00                    0: 4411474 (int)
+    01                              1: 1 (int)
+    02                              2: 2 (int)
+    03                              3: 3 (int)
+    04                              4: 4 (int)
+    05                              5: 5 (int)
+    06                              6: 6 (int)
+    07                              7: 7 (int)
+    08                              8: 8 (int)
+    09                              9: 9 (int)
     0a                             10: 10 (int)
+    fd56 5247 00                   11: 4674134 (int)
 
     5800 0000 0000 0000    length= 88 (64-bit LE)
     07                       body= Metadata_v2
@@ -2274,8 +2548,8 @@ let%expect_test "V10 Close_reason_v2 addition" =
   [%expect
     {|
     ---   client -> server:   ---
-    1000 0000 0000 0000    length= 16 (64-bit LE)
-    0b                       body= List: 11 items
+    1500 0000 0000 0000    length= 21 (64-bit LE)
+    0c                       body= List: 12 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -2287,6 +2561,7 @@ let%expect_test "V10 Close_reason_v2 addition" =
     08                              8: 8 (int)
     09                              9: 9 (int)
     0a                             10: 10 (int)
+    fd56 5247 00                   11: 4674134 (int)
 
     0d00 0000 0000 0000    length= 13 (64-bit LE)
     07                       body= Metadata_v2
@@ -2296,18 +2571,19 @@ let%expect_test "V10 Close_reason_v2 addition" =
     00                                              descriptions= Array: 0 items
     00                                                   digests= Null
     ---   server -> client:   ---
-    0f00 0000 0000 0000    length= 15 (64-bit LE)
-    0a                       body= List: 10 items
-    fd52 5043 00                   0: 4411474 (int)
-    01                             1: 1 (int)
-    02                             2: 2 (int)
-    03                             3: 3 (int)
-    04                             4: 4 (int)
-    05                             5: 5 (int)
-    06                             6: 6 (int)
-    07                             7: 7 (int)
-    08                             8: 8 (int)
-    09                             9: 9 (int)
+    1400 0000 0000 0000    length= 20 (64-bit LE)
+    0b                       body= List: 11 items
+    fd52 5043 00                    0: 4411474 (int)
+    01                              1: 1 (int)
+    02                              2: 2 (int)
+    03                              3: 3 (int)
+    04                              4: 4 (int)
+    05                              5: 5 (int)
+    06                              6: 6 (int)
+    07                              7: 7 (int)
+    08                              8: 8 (int)
+    09                              9: 9 (int)
+    fd56 5247 00                   10: 4674134 (int)
 
     5800 0000 0000 0000    length= 88 (64-bit LE)
     07                       body= Metadata_v2
@@ -2359,26 +2635,7 @@ let%expect_test "[V7 -> V8] Query_v3 compatibility test" =
       [%expect
         {|
         ---   client -> server:   ---
-        0d00 0000 0000 0000    length= 13 (64-bit LE)
-        08                       body= List: 8 items
-        fd52 5043 00                   0: 4411474 (int)
-        01                             1: 1 (int)
-        02                             2: 2 (int)
-        03                             3: 3 (int)
-        04                             4: 4 (int)
-        05                             5: 5 (int)
-        06                             6: 6 (int)
-        07                             7: 7 (int)
-
-        0d00 0000 0000 0000    length= 13 (64-bit LE)
-        07                       body= Metadata_v2
-        01                             identification= This
-        0763 6c69 6e2d 6964                             clin-id (7 bytes)
-        01                                       menu= This
-        00                                              descriptions= Array: 0 items
-        00                                                   digests= Null
-        ---   server -> client:   ---
-        0e00 0000 0000 0000    length= 14 (64-bit LE)
+        1200 0000 0000 0000    length= 18 (64-bit LE)
         09                       body= List: 9 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
@@ -2388,7 +2645,28 @@ let%expect_test "[V7 -> V8] Query_v3 compatibility test" =
         05                             5: 5 (int)
         06                             6: 6 (int)
         07                             7: 7 (int)
+        fd56 5247 00                   8: 4674134 (int)
+
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        07                       body= Metadata_v2
+        01                             identification= This
+        0763 6c69 6e2d 6964                             clin-id (7 bytes)
+        01                                       menu= This
+        00                                              descriptions= Array: 0 items
+        00                                                   digests= Null
+        ---   server -> client:   ---
+        1300 0000 0000 0000    length= 19 (64-bit LE)
+        0a                       body= List: 10 items
+        fd52 5043 00                   0: 4411474 (int)
+        01                             1: 1 (int)
+        02                             2: 2 (int)
+        03                             3: 3 (int)
+        04                             4: 4 (int)
+        05                             5: 5 (int)
+        06                             6: 6 (int)
+        07                             7: 7 (int)
         08                             8: 8 (int)
+        fd56 5247 00                   9: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2
@@ -2472,8 +2750,8 @@ let%expect_test "[V8 -> V7] Query_v3 compatibility test" =
       [%expect
         {|
         ---   client -> server:   ---
-        0e00 0000 0000 0000    length= 14 (64-bit LE)
-        09                       body= List: 9 items
+        1300 0000 0000 0000    length= 19 (64-bit LE)
+        0a                       body= List: 10 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
@@ -2483,6 +2761,7 @@ let%expect_test "[V8 -> V7] Query_v3 compatibility test" =
         06                             6: 6 (int)
         07                             7: 7 (int)
         08                             8: 8 (int)
+        fd56 5247 00                   9: 4674134 (int)
 
         0d00 0000 0000 0000    length= 13 (64-bit LE)
         07                       body= Metadata_v2
@@ -2492,8 +2771,8 @@ let%expect_test "[V8 -> V7] Query_v3 compatibility test" =
         00                                              descriptions= Array: 0 items
         00                                                   digests= Null
         ---   server -> client:   ---
-        0d00 0000 0000 0000    length= 13 (64-bit LE)
-        08                       body= List: 8 items
+        1200 0000 0000 0000    length= 18 (64-bit LE)
+        09                       body= List: 9 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
@@ -2502,6 +2781,7 @@ let%expect_test "[V8 -> V7] Query_v3 compatibility test" =
         05                             5: 5 (int)
         06                             6: 6 (int)
         07                             7: 7 (int)
+        fd56 5247 00                   8: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2
@@ -2585,8 +2865,8 @@ let%expect_test "[V8 -> V8] Query_v3 same version test" =
       [%expect
         {|
         ---   client -> server:   ---
-        0e00 0000 0000 0000    length= 14 (64-bit LE)
-        09                       body= List: 9 items
+        1300 0000 0000 0000    length= 19 (64-bit LE)
+        0a                       body= List: 10 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
@@ -2596,6 +2876,7 @@ let%expect_test "[V8 -> V8] Query_v3 same version test" =
         06                             6: 6 (int)
         07                             7: 7 (int)
         08                             8: 8 (int)
+        fd56 5247 00                   9: 4674134 (int)
 
         0d00 0000 0000 0000    length= 13 (64-bit LE)
         07                       body= Metadata_v2
@@ -2605,8 +2886,8 @@ let%expect_test "[V8 -> V8] Query_v3 same version test" =
         00                                              descriptions= Array: 0 items
         00                                                   digests= Null
         ---   server -> client:   ---
-        0e00 0000 0000 0000    length= 14 (64-bit LE)
-        09                       body= List: 9 items
+        1300 0000 0000 0000    length= 19 (64-bit LE)
+        0a                       body= List: 10 items
         fd52 5043 00                   0: 4411474 (int)
         01                             1: 1 (int)
         02                             2: 2 (int)
@@ -2616,6 +2897,7 @@ let%expect_test "[V8 -> V8] Query_v3 same version test" =
         06                             6: 6 (int)
         07                             7: 7 (int)
         08                             8: 8 (int)
+        fd56 5247 00                   9: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2
@@ -2699,29 +2981,7 @@ let%expect_test "[V10 -> V11] Query_v4 compatibility test" =
       [%expect
         {|
         ---   client -> server:   ---
-        1000 0000 0000 0000    length= 16 (64-bit LE)
-        0b                       body= List: 11 items
-        fd52 5043 00                    0: 4411474 (int)
-        01                              1: 1 (int)
-        02                              2: 2 (int)
-        03                              3: 3 (int)
-        04                              4: 4 (int)
-        05                              5: 5 (int)
-        06                              6: 6 (int)
-        07                              7: 7 (int)
-        08                              8: 8 (int)
-        09                              9: 9 (int)
-        0a                             10: 10 (int)
-
-        0d00 0000 0000 0000    length= 13 (64-bit LE)
-        07                       body= Metadata_v2
-        01                             identification= This
-        0763 6c69 6e2d 6964                             clin-id (7 bytes)
-        01                                       menu= This
-        00                                              descriptions= Array: 0 items
-        00                                                   digests= Null
-        ---   server -> client:   ---
-        1100 0000 0000 0000    length= 17 (64-bit LE)
+        1500 0000 0000 0000    length= 21 (64-bit LE)
         0c                       body= List: 12 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
@@ -2734,7 +2994,31 @@ let%expect_test "[V10 -> V11] Query_v4 compatibility test" =
         08                              8: 8 (int)
         09                              9: 9 (int)
         0a                             10: 10 (int)
+        fd56 5247 00                   11: 4674134 (int)
+
+        0d00 0000 0000 0000    length= 13 (64-bit LE)
+        07                       body= Metadata_v2
+        01                             identification= This
+        0763 6c69 6e2d 6964                             clin-id (7 bytes)
+        01                                       menu= This
+        00                                              descriptions= Array: 0 items
+        00                                                   digests= Null
+        ---   server -> client:   ---
+        1600 0000 0000 0000    length= 22 (64-bit LE)
+        0d                       body= List: 13 items
+        fd52 5043 00                    0: 4411474 (int)
+        01                              1: 1 (int)
+        02                              2: 2 (int)
+        03                              3: 3 (int)
+        04                              4: 4 (int)
+        05                              5: 5 (int)
+        06                              6: 6 (int)
+        07                              7: 7 (int)
+        08                              8: 8 (int)
+        09                              9: 9 (int)
+        0a                             10: 10 (int)
         0b                             11: 11 (int)
+        fd56 5247 00                   12: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2
@@ -2818,8 +3102,8 @@ let%expect_test "[V11 -> V10] Query_v4 compatibility test" =
       [%expect
         {|
         ---   client -> server:   ---
-        1100 0000 0000 0000    length= 17 (64-bit LE)
-        0c                       body= List: 12 items
+        1600 0000 0000 0000    length= 22 (64-bit LE)
+        0d                       body= List: 13 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -2832,6 +3116,7 @@ let%expect_test "[V11 -> V10] Query_v4 compatibility test" =
         09                              9: 9 (int)
         0a                             10: 10 (int)
         0b                             11: 11 (int)
+        fd56 5247 00                   12: 4674134 (int)
 
         0d00 0000 0000 0000    length= 13 (64-bit LE)
         07                       body= Metadata_v2
@@ -2841,8 +3126,8 @@ let%expect_test "[V11 -> V10] Query_v4 compatibility test" =
         00                                              descriptions= Array: 0 items
         00                                                   digests= Null
         ---   server -> client:   ---
-        1000 0000 0000 0000    length= 16 (64-bit LE)
-        0b                       body= List: 11 items
+        1500 0000 0000 0000    length= 21 (64-bit LE)
+        0c                       body= List: 12 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -2854,6 +3139,7 @@ let%expect_test "[V11 -> V10] Query_v4 compatibility test" =
         08                              8: 8 (int)
         09                              9: 9 (int)
         0a                             10: 10 (int)
+        fd56 5247 00                   11: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2
@@ -2937,8 +3223,8 @@ let%expect_test "[V11 -> V11] Query_v4 same version test" =
       [%expect
         {|
         ---   client -> server:   ---
-        1100 0000 0000 0000    length= 17 (64-bit LE)
-        0c                       body= List: 12 items
+        1600 0000 0000 0000    length= 22 (64-bit LE)
+        0d                       body= List: 13 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -2951,6 +3237,7 @@ let%expect_test "[V11 -> V11] Query_v4 same version test" =
         09                              9: 9 (int)
         0a                             10: 10 (int)
         0b                             11: 11 (int)
+        fd56 5247 00                   12: 4674134 (int)
 
         0d00 0000 0000 0000    length= 13 (64-bit LE)
         07                       body= Metadata_v2
@@ -2960,8 +3247,8 @@ let%expect_test "[V11 -> V11] Query_v4 same version test" =
         00                                              descriptions= Array: 0 items
         00                                                   digests= Null
         ---   server -> client:   ---
-        1100 0000 0000 0000    length= 17 (64-bit LE)
-        0c                       body= List: 12 items
+        1600 0000 0000 0000    length= 22 (64-bit LE)
+        0d                       body= List: 13 items
         fd52 5043 00                    0: 4411474 (int)
         01                              1: 1 (int)
         02                              2: 2 (int)
@@ -2974,6 +3261,7 @@ let%expect_test "[V11 -> V11] Query_v4 same version test" =
         09                              9: 9 (int)
         0a                             10: 10 (int)
         0b                             11: 11 (int)
+        fd56 5247 00                   12: 4674134 (int)
 
         5800 0000 0000 0000    length= 88 (64-bit LE)
         07                       body= Metadata_v2

@@ -7,7 +7,6 @@ let master_clock_hz = 21_477_270
 open struct
   open Hardcaml_hobby_boards
   module Board = Board
-  module Utils = Utils
   module Nexys = Nexys_a7_100t
   module Uart = Uart
   module Uart_types = Uart_types
@@ -404,28 +403,14 @@ let create_uart board scope ~clock ~clear ~tx ~tx_start =
   uart_tx.data_in_ready, uart_rx.data_out_valid
 ;;
 
-(* module Clk_wiz = struct
-  module I = struct
-    type 'a t =
-      { clk_in1 : 'a
-      ; reset : 'a
-      }
-    [@@deriving hardcaml]
-  end
+(* module Clk_wiz = struct module I = struct type 'a t = [{ clk_in1 : 'a ; reset : 'a }]
+   [@@deriving hardcaml] end
 
-  module O = struct
-    type 'a t =
-      { clk_out1 : 'a
-      ; locked : 'a
-      }
-    [@@deriving hardcaml]
-  end
+   module O = struct type 'a t = [{ clk_out1 : 'a ; locked : 'a }] [@@deriving hardcaml]
+   end
 
-  let create i =
-    let module Inst = Hardcaml.Instantiation.With_interface (I) (O) in
-    Inst.create ~name:"clk_wiz" i
-  ;;
-end *)
+   let create i = let module Inst = Hardcaml.Instantiation.With_interface (I) (O) in
+   Inst.create ~name:"clk_wiz" i ;; end *)
 
 let get_master_clock board =
   let clocking = Nexys.Clock_and_reset.create board in

@@ -160,11 +160,10 @@ struct
         Hierarchy.How_to_instantiate.Hierarchical
     in
     (* Empirically, KEEP_HIERARCHY is necessary for ram inference to work reliably. *)
-    H.hierarchical_single_clock_domain
+    H.hierarchical
       ~name:"inferred_ram"
       ~attributes:[ Rtl_attribute.Vivado.keep_hierarchy true ]
       ~how_to_instantiate
-      ~caller_signal_type:Signal
       ~scope
       (create ~simulation_name ~rw_order ~rtl_attributes)
       i

@@ -330,7 +330,6 @@ let mousewheel ?use_capture ?passive target =
          ?passive:(opt_map Js.bool passive)
          target
          (fun (ev : #Dom_html.event Js.t) ~dx ~dy ->
-           Console.console##log ev;
            cancel ();
            Lwt.wakeup w (ev, (dx, dy));
            Js.bool true)
@@ -338,10 +337,6 @@ let mousewheel ?use_capture ?passive target =
                            the user can use the preventDefault function
                            above. *));
   t
-
-(* let _DOMMouseScroll ?use_capture ?passive target =
-   make_event Dom_html.Event._DOMMouseScroll ?use_capture ?passive target
-*)
 
 let wheel ?use_capture ?passive target =
   make_event Dom_html.Event.wheel ?use_capture ?passive target
@@ -399,6 +394,35 @@ let transitionrun ?use_capture ?passive elt =
 
 let transitioncancel ?use_capture ?passive elt =
   make_event Dom_html.Event.transitioncancel ?use_capture ?passive elt
+
+let mutation
+    ?attributes
+    ?child_list
+    ?character_data
+    ?subtree
+    ?attribute_old_value
+    ?character_data_old_value
+    ?attribute_filter
+    node =
+  let t, w = Lwt.task () in
+  let cancel o = o##disconnect in
+  let o =
+    MutationObserver.observe
+      ~node
+      ~f:(fun records observer ->
+        cancel observer;
+        Lwt.wakeup w records)
+      ?child_list
+      ?attributes
+      ?character_data
+      ?subtree
+      ?attribute_old_value
+      ?character_data_old_value
+      ?attribute_filter
+      ()
+  in
+  Lwt.on_cancel t (fun () -> cancel o);
+  t
 
 let clicks ?cancel_handler ?use_capture ?passive t =
   seq_loop click ?cancel_handler ?use_capture ?passive t
@@ -607,12 +631,39 @@ let transitionruns ?cancel_handler ?use_capture ?passive t =
 let transitioncancels ?cancel_handler ?use_capture ?passive t =
   seq_loop transitioncancel ?cancel_handler ?use_capture ?passive t
 
+let mutations
+    ?cancel_handler
+    ?attributes
+    ?child_list
+    ?character_data
+    ?subtree
+    ?attribute_old_value
+    ?character_data_old_value
+    ?attribute_filter
+    node
+    handler =
+  seq_loop
+    (fun ?use_capture:_ ?passive:_ () ->
+      mutation
+        ?attributes
+        ?child_list
+        ?character_data
+        ?subtree
+        ?attribute_old_value
+        ?character_data_old_value
+        ?attribute_filter
+        node)
+    ?cancel_handler
+    ()
+    handler
+
 let request_animation_frame () =
-  let t, s = Lwt.wait () in
-  let (_ : Dom_html.animation_frame_request_id) =
+  let t, s = Lwt.task () in
+  let id =
     Dom_html.window##requestAnimationFrame
       (Js.wrap_callback (fun (_ : Js.number_t) -> Lwt.wakeup s ()))
   in
+  Lwt.on_cancel t (fun () -> Dom_html.window##cancelAnimationFrame id);
   t
 
 let onload () = make_event Dom_html.Event.load Dom_html.window

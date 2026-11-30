@@ -5,7 +5,7 @@ open Bonsai.Let_syntax
 
 let run_effect_on_change_and_remind_every_span_if_true
   :  span:Time_ns.Span.t -> condition:bool Bonsai.t -> unit Ui_effect.t Bonsai.t
-  -> local_ Bonsai.graph -> unit Bonsai.t
+  -> Bonsai.graph @ local -> unit Bonsai.t
   =
   fun ~span ~condition effect (local_ graph) ->
   let () =

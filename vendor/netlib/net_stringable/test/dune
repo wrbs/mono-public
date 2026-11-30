@@ -1,0 +1,5 @@
+(library
+ (name net_stringable_test)
+ (libraries core expect_test_helpers_core net_stringable)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

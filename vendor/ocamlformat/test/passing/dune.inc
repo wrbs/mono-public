@@ -3,6 +3,60 @@
  (deps tests/.ocamlformat )
  (package ocamlformat)
  (action
+  (with-stdout-to abstract_kinds-erased.ml.stdout
+   (with-stderr-to abstract_kinds-erased.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --erase-jane-syntax --max-iters=5 %{dep:tests/abstract_kinds.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds-erased.ml.ref abstract_kinds-erased.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds-erased.ml.err abstract_kinds-erased.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to abstract_kinds.ml.stdout
+   (with-stderr-to abstract_kinds.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --max-iters=5 %{dep:tests/abstract_kinds.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds.ml.ref abstract_kinds.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds.ml.err abstract_kinds.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to abstract_kinds.ml.js-stdout
+   (with-stderr-to abstract_kinds.ml.js-stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/abstract_kinds.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds.ml.js-ref abstract_kinds.ml.js-stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/abstract_kinds.ml.js-err abstract_kinds.ml.js-stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
   (with-stdout-to align_infix.ml.stdout
    (with-stderr-to align_infix.ml.stderr
      (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --break-infix=fit-or-vertical %{dep:tests/align_infix.ml}))))))
@@ -7215,6 +7269,60 @@
  (deps tests/.ocamlformat )
  (package ocamlformat)
  (action
+  (with-stdout-to kind_substitutions-erased.ml.stdout
+   (with-stderr-to kind_substitutions-erased.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --erase-jane-syntax --max-iters=5 %{dep:tests/kind_substitutions.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions-erased.ml.ref kind_substitutions-erased.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions-erased.ml.err kind_substitutions-erased.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to kind_substitutions.ml.stdout
+   (with-stderr-to kind_substitutions.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --max-iters=5 %{dep:tests/kind_substitutions.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions.ml.ref kind_substitutions.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions.ml.err kind_substitutions.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to kind_substitutions.ml.js-stdout
+   (with-stderr-to kind_substitutions.ml.js-stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/kind_substitutions.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions.ml.js-ref kind_substitutions.ml.js-stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/kind_substitutions.ml.js-err kind_substitutions.ml.js-stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
   (with-stdout-to kw_extentions.ml.stdout
    (with-stderr-to kw_extentions.ml.stderr
      (setenv TERM dumb (run %{bin:ocamlformat} --margin-check %{dep:tests/kw_extentions.ml}))))))
@@ -7570,60 +7678,6 @@
  (alias runtest)
  (package ocamlformat)
  (action (diff tests/labelled_args.ml.js-err labelled_args.ml.js-stderr)))
-
-(rule
- (deps tests/.ocamlformat )
- (package ocamlformat)
- (action
-  (with-stdout-to layout_abbreviation-erased.ml.stdout
-   (with-stderr-to layout_abbreviation-erased.ml.stderr
-     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --erase-jane-syntax --max-iters=5 %{dep:tests/layout_abbreviation.ml}))))))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation-erased.ml.ref layout_abbreviation-erased.ml.stdout)))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation-erased.ml.err layout_abbreviation-erased.ml.stderr)))
-
-(rule
- (deps tests/.ocamlformat )
- (package ocamlformat)
- (action
-  (with-stdout-to layout_abbreviation.ml.stdout
-   (with-stderr-to layout_abbreviation.ml.stderr
-     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --max-iters=5 %{dep:tests/layout_abbreviation.ml}))))))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation.ml.ref layout_abbreviation.ml.stdout)))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation.ml.err layout_abbreviation.ml.stderr)))
-
-(rule
- (deps tests/.ocamlformat )
- (package ocamlformat)
- (action
-  (with-stdout-to layout_abbreviation.ml.js-stdout
-   (with-stderr-to layout_abbreviation.ml.js-stderr
-     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/layout_abbreviation.ml}))))))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation.ml.js-ref layout_abbreviation.ml.js-stdout)))
-
-(rule
- (alias runtest)
- (package ocamlformat)
- (action (diff tests/layout_abbreviation.ml.js-err layout_abbreviation.ml.js-stderr)))
 
 (rule
  (deps tests/.ocamlformat )
@@ -9140,6 +9194,42 @@
  (alias runtest)
  (package ocamlformat)
  (action (diff tests/module.ml.js-err module.ml.js-stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to module_alias_attributes.mli.stdout
+   (with-stderr-to module_alias_attributes.mli.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check %{dep:tests/module_alias_attributes.mli}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/module_alias_attributes.mli.ref module_alias_attributes.mli.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/module_alias_attributes.mli.err module_alias_attributes.mli.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to module_alias_attributes.mli.js-stdout
+   (with-stderr-to module_alias_attributes.mli.js-stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/module_alias_attributes.mli}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/module_alias_attributes.mli.js-ref module_alias_attributes.mli.js-stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/module_alias_attributes.mli.js-err module_alias_attributes.mli.js-stderr)))
 
 (rule
  (deps tests/.ocamlformat )
@@ -10731,6 +10821,42 @@
  (alias runtest)
  (package ocamlformat)
  (action (diff tests/quotations.ml.js-err quotations.ml.js-stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to quotations.mli.stdout
+   (with-stderr-to quotations.mli.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check %{dep:tests/quotations.mli}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/quotations.mli quotations.mli.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/quotations.mli.err quotations.mli.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to quotations.mli.js-stdout
+   (with-stderr-to quotations.mli.js-stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/quotations.mli}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/quotations.mli.js-ref quotations.mli.js-stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/quotations.mli.js-err quotations.mli.js-stderr)))
 
 (rule
  (deps tests/.ocamlformat )
@@ -12789,6 +12915,60 @@
  (alias runtest)
  (package ocamlformat)
  (action (diff tests/unicode.ml.js-err unicode.ml.js-stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to untagged_char_literals-erased.ml.stdout
+   (with-stderr-to untagged_char_literals-erased.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check --erase-jane-syntax %{dep:tests/untagged_char_literals.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals-erased.ml.ref untagged_char_literals-erased.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals-erased.ml.err untagged_char_literals-erased.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to untagged_char_literals.ml.stdout
+   (with-stderr-to untagged_char_literals.ml.stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --margin-check %{dep:tests/untagged_char_literals.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals.ml untagged_char_literals.ml.stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals.ml.err untagged_char_literals.ml.stderr)))
+
+(rule
+ (deps tests/.ocamlformat )
+ (package ocamlformat)
+ (action
+  (with-stdout-to untagged_char_literals.ml.js-stdout
+   (with-stderr-to untagged_char_literals.ml.js-stderr
+     (setenv TERM dumb (run %{bin:ocamlformat} --profile=janestreet --enable-outside-detected-project --disable-conf-files %{dep:tests/untagged_char_literals.ml}))))))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals.ml.js-ref untagged_char_literals.ml.js-stdout)))
+
+(rule
+ (alias runtest)
+ (package ocamlformat)
+ (action (diff tests/untagged_char_literals.ml.js-err untagged_char_literals.ml.js-stderr)))
 
 (rule
  (deps tests/.ocamlformat )

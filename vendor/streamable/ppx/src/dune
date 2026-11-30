@@ -3,6 +3,7 @@
  (public_name streamable.ppx)
  (kind ppx_rewriter)
  (ppx_runtime_libraries base streamable)
- (libraries base ppxlib ppxlib_jane)
+ (libraries ppx_helpers ppxlib ppxlib_jane)
  (preprocess
-  (pps ppxlib.metaquot ppx_jane -compare-require-explicit-locality)))
+  (pps ppxlib.metaquot ppx_jane -compare-require-explicit-locality
+    -dont-apply=bench,expect_test,inline-test,module_timer)))

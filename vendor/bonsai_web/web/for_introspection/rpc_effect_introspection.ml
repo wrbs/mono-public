@@ -3,20 +3,10 @@ open Js_of_ocaml
 open Bonsai_introspection_protocol
 module Or_no_sexp_of_provided = Rpc_effect_protocol.Or_no_sexp_of_provided
 module Effect = Ui_effect
+module Page_hooks = Page_hooks.Rpc_effect
 
 let get_id = Effect.of_thunk Rpc_effect_protocol.Rpc_id.create
 let queue : Rpc_effect_protocol.Event.t Queue.t = Queue.create ()
-
-class type global = object
-  (* [ rpcEffectInstrospectionSupported ] is used to distinguish between non-bonsai apps
-     or bonsai apps that have not yet picked up the introspection changes. This is read by
-     the devtool panel to provide a nice error message when attempting to inspect
-     wikipedia/a non-bonsai app/an app that is on an outdated version of bonsai. *)
-  method rpcEffectIntrospectionSupported : Js.number Js.t Js.prop
-  method rpcEffectPopEvents : (unit -> Js.js_string Js.t) Js.callback Js.prop
-end
-
-let global : global Js.t = Js.Unsafe.global
 
 let pop_events' () =
   let events = Queue.to_list queue in
@@ -34,8 +24,8 @@ let pop_events () =
 
 let is_recording_var =
   Utils.Session_storage_var.create
-    (module Bool)
-    ~unique_id:"rpcEffectIsRecording"
+    (module Page_hooks.Is_recording)
+    ~unique_id:Page_hooks.is_recording_var_name
     ~default:false
 ;;
 
@@ -51,8 +41,10 @@ let maybe_record_event (event : Rpc_effect_protocol.Event.t lazy_t) =
 ;;
 
 let init_global () =
-  global##.rpcEffectIntrospectionSupported := Js.number_of_float 2.;
-  global##.rpcEffectPopEvents := Js.wrap_callback pop_events
+  Utils.set_version (module Page_hooks);
+  Utils.set_global_property
+    Page_hooks.pop_events_var_name
+    (Js.wrap_callback pop_events : (unit -> Js.js_string Js.t) Js.callback)
 ;;
 
 let run_top_level_side_effects = lazy (init_global ())

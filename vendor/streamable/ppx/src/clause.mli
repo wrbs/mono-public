@@ -4,7 +4,7 @@
 
     A [Clause.t] is a single clause in this overall pattern match. *)
 
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 module Match : sig

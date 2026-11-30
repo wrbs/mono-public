@@ -1,18 +1,18 @@
 diff --git a/src/ocaml/preprocess/dune b/src/ocaml/preprocess/dune
-index 515193c..2e7288a 100644
+index c46b437..f2812a8 100644
 --- a/src/ocaml/preprocess/dune
 +++ b/src/ocaml/preprocess/dune
 @@ -8,41 +8,32 @@
  
  (menhir
   (modules parser_raw)
-- (enabled_if (<> %{profile} "release"))
+- (enabled_if (and (<> %{profile} "release") (= %{context_name} "default")))
 - (mode    (promote (only parser_raw.ml parser_raw.mli)))
   (flags :standard --inspection --table --cmly --lalr))
  
  (rule
    (targets parser_recover.ml)
--  (enabled_if (<> %{profile} "release"))
+-  (enabled_if (and (<> %{profile} "release") (= %{context_name} "default")))
    (deps    parser_raw.cmly)
 -  (mode    promote)
    (action
@@ -21,7 +21,7 @@ index 515193c..2e7288a 100644
  
  (rule
    (targets parser_explain.ml)
--  (enabled_if (<> %{profile} "release"))
+-  (enabled_if (and (<> %{profile} "release") (= %{context_name} "default")))
    (deps    parser_raw.cmly)
 -  (mode    promote)
    (action
@@ -30,7 +30,7 @@ index 515193c..2e7288a 100644
  
  (rule
    (targets parser_printer.ml)
--  (enabled_if (<> %{profile} "release"))
+-  (enabled_if (and (<> %{profile} "release") (= %{context_name} "default")))
    (deps    parser_raw.cmly)
 -  (mode    promote)
    (action
@@ -46,16 +46,15 @@ index 515193c..2e7288a 100644
 -   (copy %{lib:menhirLib:menhirLib.mli} menhirLib.mli))))
 +   (copy %{workspace_root}/vendor/menhir/lib/pack/menhirLib.ml menhirLib.ml)
 +   (copy %{workspace_root}/vendor/menhir/lib/pack/menhirLib.mli menhirLib.mli))))
-\ No newline at end of file
 diff --git a/src/sherlodoc/dune b/src/sherlodoc/dune
-index 6d03533..9f1c194 100644
+index fea9ca6..9f1c194 100644
 --- a/src/sherlodoc/dune
 +++ b/src/sherlodoc/dune
 @@ -4,8 +4,6 @@
  
  (menhir
   (modules type_parser)
-- (enabled_if (<> %{profile} "release"))
+- (enabled_if (and (<> %{profile} "release") (= %{context_name} "default")))
 - (mode promote)
   (flags :standard --explain --lalr))
  

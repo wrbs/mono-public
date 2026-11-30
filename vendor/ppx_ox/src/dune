@@ -1,0 +1,9 @@
+(library
+ (name ppx_ox)
+ (public_name ppx_ox)
+ (kind ppx_rewriter)
+ (libraries ppxlib.astlib ppx_box.expander ppx_helpers ppx_template.expander
+   ppxlib ppxlib_jane)
+ (ppx_runtime_libraries ppx_ox.runtime)
+ (preprocess
+  (pps ppxlib.metaquot ppx_enumerate)))

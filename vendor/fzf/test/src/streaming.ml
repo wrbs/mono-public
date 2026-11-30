@@ -5,7 +5,7 @@ open! Import
 let debug = ref false
 
 let%expect_test "streaming" =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let%bind () = Unix.chdir (root ^/ "lib/fzf/test/bin/") in
   let complete_exe = root ^/ "lib/fzf/test/bin/" ^ "streaming.exe" in
   let pipe_r, pipe_w = Pipe.create () in
@@ -74,7 +74,7 @@ let%expect_test "streaming" =
 ;;
 
 let%expect_test "streaming stringable" =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let%bind () = Unix.chdir (root ^/ "lib/fzf/test/bin/") in
   let complete_exe = root ^/ "lib/fzf/test/bin/" ^ "streaming.exe" in
   let pipe_r, pipe_w = Pipe.create () in
@@ -131,7 +131,7 @@ let%expect_test "streaming stringable" =
 ;;
 
 let%expect_test "streaming same string does not result in duplicate strings" =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let%bind () = Unix.chdir (root ^/ "lib/fzf/test/bin/") in
   let complete_exe = root ^/ "lib/fzf/test/bin/" ^ "streaming.exe" in
   let pipe_r, pipe_w = Pipe.create () in
@@ -187,7 +187,7 @@ let%expect_test "streaming same string does not result in duplicate strings" =
 ;;
 
 let%expect_test "streaming escaped is ok" =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let%bind () = Unix.chdir (root ^/ "lib/fzf/test/bin/") in
   let complete_exe = root ^/ "lib/fzf/test/bin/" ^ "streaming.exe" in
   let pipe_r, pipe_w = Pipe.create () in

@@ -18,7 +18,7 @@ val component
   -> ?notifications:('tab, _) Set.t Bonsai.t
   -> ?secondary:'tab list Bonsai.t
   -> 'tab Nonempty_list.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'tab t Bonsai.t
 
 (** The currently active tab. *)

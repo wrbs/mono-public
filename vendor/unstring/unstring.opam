@@ -16,12 +16,15 @@ depends: [
   "core"
   "core_kernel"
   "expect_test_helpers_core"
-  "heterogeneous_list"
+  "jane_rope"
   "ppx_jane"
   "ppx_quick_test"
+  "ppxlib_jane"
+  "unboxed"
   "vec"
   "dune"                     {>= "3.17.0"}
-  "ppxlib"                   {>= "0.33.0" & < "0.36.0"}
+  "ppxlib"                   {>= "0.39.0"}
+  "re"                       {>= "1.8.0"}
 ]
 available: arch != "x86_32"
 conflicts: [

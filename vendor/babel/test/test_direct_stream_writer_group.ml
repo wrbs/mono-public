@@ -45,26 +45,8 @@ let alt_name = "test-rpc-alt"
 let v1_alt = make_v1 ~name:alt_name
 let v2_alt = make_v2 ~name:alt_name
 
-let get_client implementations =
-  let implementations =
-    Rpc.Implementations.create_exn
-      ~implementations
-      ~on_unknown_rpc:`Raise
-      ~on_exception:Log_on_background_exn
-  in
-  let r1, w1 = Pipe.create () in
-  let r2, w2 = Pipe.create () in
-  let t1 = Pipe_transport.create Pipe_transport.Kind.string r1 w2 in
-  let t2 = Pipe_transport.create Pipe_transport.Kind.string r2 w1 in
-  let%map (_server : Rpc.Connection.t) =
-    Rpc.Connection.create ~implementations ~connection_state:(const ()) t1
-    >>| Result.ok_exn
-  and client = Rpc.Connection.create ~connection_state:(const ()) t2 >>| Result.ok_exn in
-  client
-;;
-
 let connect_and_dispatch implementations rpc =
-  let%bind client = get_client implementations in
+  let%bind client = Common.get_client implementations in
   Rpc.Pipe_rpc.dispatch_exn rpc client () >>| fst
 ;;
 

@@ -332,6 +332,16 @@ module Loader (S : Sexp_loader) = struct
 
   let load_all_includes ~allow_includes file : Sexp.t list file_contents M.t =
     let file_contents = ref [] in
+    (* Finding the includes is a pure walk; the monad is only used to load the files. *)
+    let rec includes_rev ~file acc = function
+      | Sexp.List [ Sexp.Atom ":include"; Sexp.Atom include_file ] as sexp ->
+        if not allow_includes
+        then raise (macro_error "include macros are not allowed" sexp);
+        make_absolute_path ~with_respect_to:file include_file :: acc
+      | Sexp.List ts -> List.fold_left ts ~f:(includes_rev ~file) ~init:acc
+      | Sexp.Atom _ -> acc
+    in
+    let includes ~file sexp = List.rev (includes_rev ~file [] sexp) in
     let rec load visited file =
       if List.mem visited file ~equal:String.equal then raise (Include_loop_detected file);
       if List.mem (List.map ~f:fst !file_contents) file ~equal:String.equal
@@ -340,15 +350,7 @@ module Loader (S : Sexp_loader) = struct
         S.load_sexps file
         >>= fun ts ->
         file_contents := (file, ts) :: !file_contents;
-        M.List.iter ts ~f:(load_includes (file :: visited) file)
-    and load_includes visited file = function
-      | Sexp.List [ Sexp.Atom ":include"; Sexp.Atom include_file ] as sexp ->
-        if not allow_includes
-        then raise (macro_error "include macros are not allowed" sexp);
-        let include_file = make_absolute_path ~with_respect_to:file include_file in
-        load visited include_file
-      | Sexp.List ts -> M.List.iter ts ~f:(load_includes visited file)
-      | Sexp.Atom _ -> M.return ()
+        M.List.iter (List.concat_map ts ~f:(includes ~file)) ~f:(load (file :: visited))
     in
     load [] file >>= fun () -> M.return !file_contents
   ;;

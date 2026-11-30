@@ -2,5 +2,5 @@
  (name ppx_tydi)
  (public_name ppx_tydi)
  (kind ppx_rewriter)
- (libraries base ppxlib)
+ (libraries ppx_helpers ppxlib)
  (preprocess no_preprocessing))

@@ -3,4 +3,4 @@
  (public_name skyline.codemirror_url_v1)
  (libraries bonsai_web_components.codemirror gen_js_api js_of_ocaml)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

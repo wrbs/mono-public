@@ -16,6 +16,15 @@ module type Response = sig
   val update : t -> Update.t -> t
 end
 
+(** A subset of [Polling_state_rpc.Response] that drops bin-io functions. *)
+module type Response_without_binio = sig
+  type t
+
+  module Update : T
+
+  val diffs : from:t -> to_:t -> Update.t
+end
+
 (** The type representing the RPC itself. Similar to Rpc.Rpc.t and its friends. *)
 type ('query, 'response) t
 
@@ -317,7 +326,10 @@ module Expert : sig
            ('connection_state -> 'authed -> 'query -> 'response Deferred.t)
       -> ('connection_state -> 'authed -> 'query -> 'response Deferred.t)
       -> on_client_and_server_out_of_sync:(Sexp.t -> unit)
-      -> response:(module Response with type t = 'response and type Update.t = 'update)
+      -> response:
+           (module Response_without_binio
+              with type t = 'response
+               and type Update.t = 'update)
       -> query_equal:('query -> 'query -> bool)
       -> ('connection_state, 'authed, 'query, 'response, 'update) t
 
@@ -332,7 +344,33 @@ module Expert : sig
       -> ('connection_state -> 'authed -> 'client_state -> 'query -> 'response Deferred.t)
       -> on_client_and_server_out_of_sync:(Sexp.t -> unit)
       -> create_client_state:('connection_state -> 'client_state)
-      -> response:(module Response with type t = 'response and type Update.t = 'update)
+      -> response:
+           (module Response_without_binio
+              with type t = 'response
+               and type Update.t = 'update)
+      -> query_equal:('query -> 'query -> bool)
+      -> ('connection_state, 'authed, 'query, 'response, 'update) t
+
+    module Bus_response : sig
+      type 'response t =
+        { initial : 'response
+        ; followup : ('response -> unit) Bus.Read_only.t
+        ; on_forget : unit -> unit
+        }
+    end
+
+    (** The return type of the callback is a record with three fields:
+        - [initial] is the initial response to ['query]
+        - [followup] is a [Bus.t] where all subsequent updates will be written
+        - [on_forget] is a function that will be invoked exactly once when the query
+          changes or the client is forgotten *)
+    val experimental_create_via_bus
+      :  ('connection_state -> 'authed -> 'query -> 'response Bus_response.t Deferred.t)
+      -> on_client_and_server_out_of_sync:(Sexp.t -> unit)
+      -> response:
+           (module Response_without_binio
+              with type t = 'response
+               and type Update.t = 'update)
       -> query_equal:('query -> 'query -> bool)
       -> ('connection_state, 'authed, 'query, 'response, 'update) t
 
@@ -345,7 +383,10 @@ module Expert : sig
           -> ('response -> unit, [> read ]) Bus.t Deferred.t)
       -> on_client_and_server_out_of_sync:(Sexp.t -> unit)
       -> create_client_state:('connection_state -> 'client_state)
-      -> response:(module Response with type t = 'response and type Update.t = 'update)
+      -> response:
+           (module Response_without_binio
+              with type t = 'response
+               and type Update.t = 'update)
       -> query_equal:('query -> 'query -> bool)
       -> ('connection_state, 'authed, 'query, 'response, 'update) t
 
@@ -358,7 +399,10 @@ module Expert : sig
           -> ('response -> unit, [> read ]) Bus.t)
       -> on_client_and_server_out_of_sync:(Sexp.t -> unit)
       -> create_client_state:('connection_state -> 'client_state)
-      -> response:(module Response with type t = 'response and type Update.t = 'update)
+      -> response:
+           (module Response_without_binio
+              with type t = 'response
+               and type Update.t = 'update)
       -> query_equal:('query -> 'query -> bool)
       -> ('connection_state, 'authed, 'query, 'response, 'update) t
 

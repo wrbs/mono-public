@@ -137,10 +137,10 @@ val max: t -> t -> t
 (** Returns the largest of its arguments. *)
 
 val leq: t @ local -> t @ local -> bool
-(** Less than or equal. [leq undef undef] resturns false. *)
+(** Less than or equal. [leq undef undef] returns false. *)
 
 val geq: t @ local -> t @ local -> bool
-(** Greater than or equal. [leq undef undef] resturns false. *)
+(** Greater than or equal. [leq undef undef] returns false. *)
 
 val lt: t @ local -> t @ local -> bool
 (** Less than (not equal). *)
@@ -275,19 +275,25 @@ val (///): Z.t -> Z.t -> t
 (** Creates a rational from two [Z.t]. *)
 
 val (=): t @ local -> t @ local -> bool
-(** Same as [equal]. *)
+(** Same as [equal].
+    @since 1.8 *)
 
 val (<): t @ local -> t @ local -> bool
-(** Same as [lt]. *)
+(** Same as [lt].
+    @since 1.8 *)
 
 val (>): t @ local -> t @ local -> bool
-(** Same as [gt]. *)
+(** Same as [gt].
+    @since 1.8 *)
 
 val (<=): t @ local -> t @ local -> bool
-(** Same as [leq]. *)
+(** Same as [leq].
+    @since 1.8 *)
 
 val (>=): t @ local -> t @ local -> bool
-(** Same as [geq]. *)
+(** Same as [geq].
+    @since 1.8 *)
 
 val (<>): t @ local -> t @ local -> bool
-(** [a <> b] is equivalent to [not (equal a b)]. *)
+(** [a <> b] is equivalent to [not (equal a b)].
+    @since 1.8 *)

@@ -16,7 +16,7 @@ module Protocol = struct
         | Unspecified
         | Connection_limit_reached
         | Connection_validation_failed
-      [@@deriving sexp ~portable, compare, variants, globalize]
+      [@@deriving sexp ~portable, compare ~localize, variants, globalize]
     end
 
     include T
@@ -34,7 +34,7 @@ module Protocol = struct
     ; debug_info : Info_with_local_bin_io.t option
     ; user_reason : Info_with_local_bin_io.t option
     }
-  [@@deriving sexp_of ~portable, compare]
+  [@@deriving sexp_of ~portable, compare ~localize]
 
   let create ?(kind = Kind.Unspecified) ?debug_info ?user_reason () =
     { debug_info; user_reason; kind }
@@ -111,7 +111,7 @@ module For_testing = struct
       | Connection_limit_reached
       | Connection_validation_failed
       | Extra_variant
-    [@@deriving sexp, compare, variants, globalize]
+    [@@deriving sexp, compare ~localize, variants, globalize]
   end
 end
 

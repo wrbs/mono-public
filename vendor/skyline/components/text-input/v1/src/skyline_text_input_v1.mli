@@ -63,7 +63,7 @@ val component
   -> ?actions:Action.t list Bonsai.t
   -> ?autofocus:bool Bonsai.t
   -> placeholder:string Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t Bonsai.t
 
 (** The text input element that can be renderd in the UI. *)

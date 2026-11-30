@@ -16,7 +16,6 @@ module Bonsai : sig
 end
 
 module Incr = Import.Incr
-module View = Bonsai_web_legacy_view
 module To_incr_dom = To_incr_dom
 module Persistent_var = Persistent_var
 module Rpc_effect = Rpc_effect
@@ -30,24 +29,6 @@ module Start : sig
   open! Async_kernel
   open! Import
 
-  (** [start] takes a value of type ['result Bonsai_proc.Computation.t] and runs it.
-
-      [bind_to_element_with_id] should be the HTML id of the element in the document that
-      Bonsai will take control of. For most apps, you'll have html that looks like this:
-      [<html><body><div id="app"></div></body></html>], so the value passed to
-      [bind_to_element_with_id] should be the string ["app"]. The default value of this
-      parameter is "app".
-
-      [custom_connector] is for expessing custom logic for connecting to RPC endpoints.
-      Read more about it in rpc_effect.mli. Notably, [Self] and [Url] are implemented as
-      custom connectors, but won't be exposed to your [custom_connector] function.
-
-      [time_source] should only be passed in tests.
-
-      [log_to_console_by_level] (default [true]) routes [Async_log] output to the
-      corresponding [console] method ([console.debug], [console.info], [console.warn],
-      [console.error]) based on the log level. When [false], all log output goes through
-      [console.error]. *)
   val start
     :  call_pos:[%call_pos]
     -> ?use_new_experimental_implementation:bool
@@ -57,8 +38,27 @@ module Start : sig
     -> ?time_source:Bonsai.Time_source.t
     -> ?optimize:bool
     -> ?log_to_console_by_level:bool
-    -> (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+    -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
     -> unit
+  [@@ocaml.doc
+    {| [start] takes a value of type ['result Bonsai_proc.Computation.t] and runs it.
+
+        [bind_to_element_with_id] should be the HTML id of the element in the document
+        that Bonsai will take control of. For most apps, you'll have html that looks like
+        this: [<html><body><div id="app"></div></body></html>], so the value passed to
+        [bind_to_element_with_id] should be the string ["app"]. The default value of this
+        parameter is "app".
+
+        [custom_connector] is for expessing custom logic for connecting to RPC endpoints.
+        Read more about it in rpc_effect.mli. Notably, [Self] and [Url] are implemented as
+        custom connectors, but won't be exposed to your [custom_connector] function.
+
+        [time_source] should only be passed in tests.
+
+        [log_to_console_by_level] (default [true]) routes [Async_log] output to the
+        corresponding [console] method ([console.debug], [console.info], [console.warn],
+        [console.error]) based on the log level. When [false], all log output goes through
+        [console.error]. |}]
 
   (** {2 Starting with a Handle} *)
 
@@ -143,22 +143,6 @@ module Start : sig
     val just_the_view : (Vdom.Node.t, unit, Nothing.t) t
   end
 
-  (** [start_and_get_handle] takes a [local_ Bonsai.graph -> 'result Bonsai.t] and runs
-      it.
-
-      The first parameter to [start_and_get_handle] is a first-class module that defines a
-      [view] function of type ['result -> Vdom.Node.t]. If the computation has type
-      [Vdom.Node.t Bonsai_proc.Computation.t], then {!Result_spec.just_the_view} is a
-      suggested first argument. Read the docs in {!Result_spec} for more details.
-
-      [bind_to_element_with_id] should be the HTML id of the element in the document that
-      Bonsai will take control of. For most apps, you'll have html that looks like this:
-      [<html><body><div id="app"></div></body></html>], so the value passed to
-      [bind_to_element_with_id] should be the string ["app"].
-
-      [optimize] configures Bonsai's computation optimizations, and defaults to [true]
-
-      [time_source] should only be passed in tests. *)
   val start_and_get_handle
     :  call_pos:[%call_pos]
     -> ?use_new_experimental_implementation:bool
@@ -169,6 +153,23 @@ module Start : sig
     -> ?time_source:Bonsai.Time_source.t
     -> ?log_to_console_by_level:bool
     -> bind_to_element_with_id:string
-    -> (local_ Bonsai.graph -> 'result Bonsai.t)
+    -> (Bonsai.graph @ local -> 'result Bonsai.t)
     -> ('extra, 'incoming) Handle.t
+  [@@ocaml.doc
+    {| [start_and_get_handle] takes a [local_ Bonsai.graph -> 'result Bonsai.t] and runs
+        it.
+
+        The first parameter to [start_and_get_handle] is a first-class module that defines
+        a [view] function of type ['result -> Vdom.Node.t]. If the computation has type
+        [Vdom.Node.t Bonsai_proc.Computation.t], then {!Result_spec.just_the_view} is a
+        suggested first argument. Read the docs in {!Result_spec} for more details.
+
+        [bind_to_element_with_id] should be the HTML id of the element in the document
+        that Bonsai will take control of. For most apps, you'll have html that looks like
+        this: [<html><body><div id="app"></div></body></html>], so the value passed to
+        [bind_to_element_with_id] should be the string ["app"].
+
+        [optimize] configures Bonsai's computation optimizations, and defaults to [true]
+
+        [time_source] should only be passed in tests. |}]
 end

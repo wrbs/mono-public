@@ -1,5 +1,4 @@
-ppx_disable_unused_warnings
-===========================
+# ppx_disable_unused_warnings
 
 The `@disable_unused_warnings` annotation disables the many OCaml
 compiler warnings having to do with something being used (variable,

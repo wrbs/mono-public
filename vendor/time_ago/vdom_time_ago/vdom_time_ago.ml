@@ -30,7 +30,8 @@ end
 let id =
   Type_equal.Id.create
     ~name:"Time ago widget"
-    (fun (_ : State.t * Dom_html.element Js.t) -> Sexp.Atom "time-ago-widget")
+    (fun (_ : State.t * Dom_html.element Js.t * Browser_types.html_element Js.t) ->
+       Sexp.Atom "time-ago-widget")
 ;;
 
 let time_to_next_change format now reference =
@@ -91,7 +92,7 @@ let update ~reference (prev_state : State.t) (dom_node : Dom_html.element Js.t) 
 ;;
 
 let view ?(format = Format.Time_ago) reference =
-  Vdom.Node.widget
+  Vdom.Node.widget_js_of_ocaml
     ~id
     ~update:(fun prev_state dom_node -> update ~reference prev_state dom_node)
     ~init:(fun () -> init ~format ~reference)

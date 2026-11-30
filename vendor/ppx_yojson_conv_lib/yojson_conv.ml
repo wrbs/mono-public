@@ -64,7 +64,7 @@ let () =
 [@@alert "-unsafe_multidomain"]
 ;;
 
-let record_check_extra_fields = ref true
+let record_check_extra_fields = Basement.Dynamic.make true
 let of_yojson_error_exn exc yojson = raise (Of_yojson_error (exc, yojson))
 let of_yojson_error what yojson = raise (Of_yojson_error (Failure what, yojson))
 

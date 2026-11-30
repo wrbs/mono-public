@@ -7,6 +7,8 @@ module type S = sig @@ portable
   open! Base
   open Await_kernel
 
+  [@@@implicit_kind: ('a : value_or_null)]
+
   type capability : value mod contended portable
 
   (** A value of type ['a Await_sync.Lazy.t] is a deferred computation that has a result
@@ -21,13 +23,13 @@ module type S = sig @@ portable
       where you have such a capability (such as [Await.t]) available, and/or for
       long-running computations which are likely to be forced by many threads
       simultaneously (for which you can use {!Await_blocking} to obtain an [Await.t]). *)
-  type ('a : value_or_null) t : value mod contended non_float portable
+  type 'a t : value mod contended non_float portable
 
   (** [from_val v] returns an already-forced suspension of [v].
 
       The optional [padded] argument specifies whether to pad the data structure to avoid
       false sharing. See {!Atomic.make} for a longer explanation. *)
-  val from_val : ('a : value_or_null). ?padded:bool -> 'a @ contended portable -> 'a t
+  val from_val : ?padded:bool -> 'a @ contended portable -> 'a t
 
   (** [from_fun f] returns a suspension of the function [f]. Note that [f] must be
       [portable], as it may be run on any thread.
@@ -35,9 +37,8 @@ module type S = sig @@ portable
       The optional [padded] argument specifies whether to pad the data structure to avoid
       false sharing. See {!Atomic.make} for a longer explanation. *)
   val from_fun
-    : ('a : value_or_null).
-    ?padded:bool
-    -> (capability @ local -> 'a @ contended portable) @ once portable
+    :  ?padded:bool
+    -> (capability @ local -> 'a @ contended portable) @ global once portable
     -> 'a t
 
   (** [from_fun_fixed f] returns a suspension of the {i fix-point} function [f], which
@@ -48,9 +49,8 @@ module type S = sig @@ portable
       The optional [padded] argument specifies whether to pad the data structure to avoid
       false sharing. See {!Atomic.make} for a longer explanation. *)
   val from_fun_fixed
-    : ('a : value_or_null).
-    ?padded:bool
-    -> (capability @ local -> 'a t -> 'a @ contended portable) @ once portable
+    :  ?padded:bool
+    -> (capability @ local -> 'a t -> 'a @ contended portable) @ global once portable
     -> 'a t
 
   (** [force w t] forces the suspension [t] and returns its result. If [t] has already
@@ -70,30 +70,29 @@ module type S = sig @@ portable
       this will cause a deadlock.
 
       @raise Terminated in case [w] was terminated. *)
-  val force : ('a : value_or_null). capability @ local -> 'a t -> 'a @ contended portable
+  val force : capability @ local -> 'a t -> 'a @ contended portable
 
   (** [force_or_cancel w c t] is [Completed (force w t)] if [c] was not canceled,
       otherwise it is [Canceled].
 
       @raise Terminated in case [w] was terminated, even if [c] was canceled. *)
   val force_or_cancel
-    : ('a : value_or_null).
-    capability @ local
+    :  capability @ local
     -> Cancellation.t @ local
     -> 'a t
     -> 'a Or_canceled.t @ contended portable
 
   (** [is_val t] is [true] if [t] has already been forced and did not raise an exception,
       or [false] otherwise. *)
-  val is_val : ('a : value_or_null). 'a t -> bool
+  val is_val : 'a t -> bool
 
   (** [peek t] is [This v] if [t] has already been forced to the value [v] and did not
       raise an exception, or [Null] otherwise. *)
-  val peek : ('a : value). 'a t -> 'a Or_null.t @ contended portable
+  val peek : 'a_nn t -> 'a_nn Or_null.t @ contended portable
 
   (** [peek_opt t] is like [peek], except it returns an [option] instead of [or_null], for
       use with lazy values with layout [value_or_null]. *)
-  val peek_opt : ('a : value_or_null). 'a t -> 'a option @ contended portable
+  val peek_opt : 'a t -> 'a option @ contended portable
 end
 
 module type Lazy = sig @@ portable

@@ -18,8 +18,11 @@ module Or_null = struct
   type 'a t = 'a Basement.Or_null_shim.t
 end
 
-external ignore : _ -> unit = "%ignore"
-external poly_equal : 'a -> 'a -> bool = "%equal"
+external ignore : _ -> unit @@ portable = "%ignore"
+external poly_equal : 'a -> 'a -> bool @@ portable = "%equal"
 
 let ( ! ) : ('a : value_or_null) ref -> 'a = fun x -> !x
-let[@inline] check_extra_record_fields () = !Jsonaf_conv.record_check_extra_fields
+
+let[@inline] check_extra_record_fields () =
+  Basement.Dynamic.get Jsonaf_conv.record_check_extra_fields
+;;

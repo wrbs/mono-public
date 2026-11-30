@@ -16,6 +16,8 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
+(@if (not $wasi)
+(@then
    (import "wasm:js-string" "compare"
       (func $compare_strings (param externref externref) (result i32)))
    (import "wasm:js-string" "test"
@@ -48,6 +50,15 @@
       (func $write_string (param anyref) (result i32)))
    (import "bindings" "append_string"
       (func $append_string (param anyref) (param anyref) (result anyref)))
+
+   ;; Scratch buffer for string conversion.  We share the single linear memory
+   ;; owned by c-impl.wasm (see runtime/wasm/dune): that module keeps all of its
+   ;; own data above the first 64 KiB page, which we use here from offset 0.
+   ;; Re-exported as "caml_buffer" for the JS runtime (runtime.js), together
+   ;; with the size of the page we own: everything above belongs to the C code,
+   ;; which may also grow the memory.
+   (import "c" "memory" (memory 1))
+   (export "caml_buffer" (memory 0))
 
    (type $bytes (array (mut i8)))
    (type $wstring (array (mut i16)))
@@ -123,7 +134,7 @@
                (if (i32.lt_u (local.get $i) (local.get $len))
                   (then
                      (local.set $c
-                        (array.get $bytes (local.get $s)
+                        (array.get_u $bytes (local.get $s)
                            (i32.add (local.get $pos) (local.get $i))))
                      (br_if $continue
                         (i32.ge_u (local.get $c) (i32.const 128)))
@@ -151,9 +162,7 @@
 
    ;; Fallback implementation of string conversion functions
 
-   (memory (export "caml_buffer") 1)
-
-   (global $buffer_size i32 (i32.const 65536))
+   (global $buffer_size (export "caml_buffer_size") i32 (i32.const 65536))
 
    (func $write_to_buffer
       (param $s (ref $bytes)) (param $pos i32) (param $len i32)
@@ -262,4 +271,5 @@
       (local.set $s (array.new $bytes (i32.const 0) (local.get $len)))
       (call $read_from_buffer (local.get $s) (i32.const 0) (local.get $len))
       (global.set $stack (struct.new $stack (local.get $s) (global.get $stack))))
+))
 )

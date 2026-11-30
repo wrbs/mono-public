@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 (** Attached to constructor declarations.
@@ -66,12 +66,12 @@ let opaque_attribute =
 (** Returns a string set of the parameters used inside of an ast. *)
 let finder_of_types =
   object
-    inherit [(label, Base.String.comparator_witness) Set.t] Ast_traverse.fold as super
+    inherit [String.Set.t] Ast_traverse.fold as super
 
     method! core_type ctype acc =
       let acc =
         match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
-        | Ptyp_var (name, _) -> Set.add acc name
+        | Ptyp_var (name, _) -> String.Set.add acc name
         | _ -> acc
       in
       super#core_type ctype acc
@@ -83,7 +83,7 @@ let find_minimum_parameters_needed ~total_params ~parameters_needed =
   let needed_parameters_as_parameter_list =
     List.filter total_params ~f:(fun (param_type, _) ->
       match Ppxlib_jane.Shim.Core_type_desc.of_parsetree param_type.ptyp_desc with
-      | Ptyp_var (name, _) -> Set.mem parameters_needed name
+      | Ptyp_var (name, _) -> String.Set.mem parameters_needed name
       | _ -> false)
   in
   needed_parameters_as_parameter_list
@@ -91,16 +91,13 @@ let find_minimum_parameters_needed ~total_params ~parameters_needed =
 
 let find_minimum_needed_parameter_ids ~params ~parameters_needed =
   let parameter_name_to_index =
-    List.foldi
-      params
-      ~init:(Map.empty (module String))
-      ~f:(fun index acc (ctype, _) ->
-        match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
-        | Ptyp_var (name, _) -> Map.set acc ~key:name ~data:index
-        | _ -> acc)
+    List.foldi params ~init:String.Map.empty ~f:(fun index acc (ctype, _) ->
+      match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
+      | Ptyp_var (name, _) -> String.Map.set acc ~key:name ~data:index
+      | _ -> acc)
   in
-  Set.fold parameters_needed ~init:[] ~f:(fun acc parameter_name_needed ->
-    match Map.find parameter_name_to_index parameter_name_needed with
+  String.Set.fold parameters_needed ~init:[] ~f:(fun acc parameter_name_needed ->
+    match String.Map.find parameter_name_to_index parameter_name_needed with
     | Some id -> id :: acc
     | None -> acc)
 ;;
@@ -220,9 +217,7 @@ let identify_constructor_declaration ~loc cd params
          | None -> Variant_kind_generator.Shallow
        in
        let minimum_needed_parameters, minimum_needed_parameter_ids =
-         let parameters_needed =
-           finder_of_types#core_type single (Set.empty (module String))
-         in
+         let parameters_needed = finder_of_types#core_type single String.Set.empty in
          let needed_parameters_as_id_list =
            find_minimum_needed_parameter_ids ~params ~parameters_needed
          in
@@ -253,9 +248,7 @@ let identify_constructor_declaration ~loc cd params
            List.iter row_fields ~f:raise_if_subvariant_is_seen#row_field;
            Variant_kind_generator.Shallow
        in
-       let parameters_needed =
-         finder_of_types#core_type single (Set.empty (module String))
-       in
+       let parameters_needed = finder_of_types#core_type single String.Set.empty in
        let minimum_needed_parameter_ids =
          find_minimum_needed_parameter_ids ~params ~parameters_needed
        in
@@ -278,9 +271,7 @@ let identify_constructor_declaration ~loc cd params
         | Ptyp_tuple _ -> ()
         | _ -> raise_if_typed_fields_is_seen cd);
        raise_if_subvariant_is_seen#constructor_declaration cd;
-       let parameters_needed =
-         finder_of_types#core_type single (Set.empty (module String))
-       in
+       let parameters_needed = finder_of_types#core_type single String.Set.empty in
        let minimum_needed_parameters =
          find_minimum_parameters_needed ~total_params:params ~parameters_needed
        in
@@ -307,10 +298,8 @@ let identify_constructor_declaration ~loc cd params
     raise_if_subvariant_is_seen#constructor_declaration cd;
     let minimum_needed_parameters =
       let parameters_needed =
-        List.fold
-          tuple_types
-          ~init:(Set.empty (module String))
-          ~f:(fun acc ctype -> finder_of_types#core_type ctype acc)
+        List.fold tuple_types ~init:String.Set.empty ~f:(fun acc ctype ->
+          finder_of_types#core_type ctype acc)
       in
       find_minimum_parameters_needed ~total_params:params ~parameters_needed
     in
@@ -329,7 +318,7 @@ let identify_constructor_declaration ~loc cd params
       let parameters_needed =
         List.fold
           label_declarations
-          ~init:(Set.empty (module String))
+          ~init:String.Set.empty
           ~f:(fun acc label_declaration ->
             finder_of_types#label_declaration label_declaration acc)
       in
@@ -388,9 +377,7 @@ let identify_row_field ~loc rf params
       | Some _ -> Variant_kind_generator.Constr_deep { ident; params = inner_params }
       | None -> Variant_kind_generator.Shallow
     in
-    let parameters_needed =
-      finder_of_types#core_type single (Set.empty (module String))
-    in
+    let parameters_needed = finder_of_types#core_type single String.Set.empty in
     let minimum_needed_parameters =
       find_minimum_parameters_needed ~total_params:params ~parameters_needed
     in
@@ -416,9 +403,7 @@ let identify_row_field ~loc rf params
       | Some _ -> Variant_kind_generator.Polymorphic_deep
       | None -> Variant_kind_generator.Shallow
     in
-    let parameters_needed =
-      finder_of_types#core_type single (Set.empty (module String))
-    in
+    let parameters_needed = finder_of_types#core_type single String.Set.empty in
     let minimum_needed_parameters =
       find_minimum_parameters_needed ~total_params:params ~parameters_needed
     in
@@ -441,9 +426,7 @@ let identify_row_field ~loc rf params
      | Ptyp_tuple _ -> ()
      | _ -> raise_if_typed_fields_is_seen_on_row_field rf);
     raise_if_subvariant_is_seen#row_field rf;
-    let parameters_needed =
-      finder_of_types#core_type single (Set.empty (module String))
-    in
+    let parameters_needed = finder_of_types#core_type single String.Set.empty in
     let minimum_needed_parameters =
       find_minimum_parameters_needed ~total_params:params ~parameters_needed
     in
@@ -615,7 +598,9 @@ module Gen_struct = struct
   let generate ~expand_typed_variants ~loc ~path:_ (rec_flag, tds) =
     let tds = List.map tds ~f:name_type_params_in_td in
     check_at_least_one_valid_ml_creation ~loc rec_flag tds;
-    List.map tds ~f:(variants_of_td ~expand_typed_variants ~loc) |> List.concat
+    List.map tds ~f:(variants_of_td ~expand_typed_variants ~loc)
+    |> List.concat
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_structure ~loc tds
   ;;
 end
 
@@ -637,19 +622,7 @@ module Gen_sig = struct
       then Variant_kind_generator.strip_depth_from_td_case td_case
       else td_case
     in
-    match td_case with
-    | Unknown | Opaque (false, _) -> None, []
-    | Opaque (true, params) | Nothing (_, params) ->
-      ( Some
-          (Generic_generator.opaque_signature
-             (module Typed_deriver_variants)
-             ~loc
-             ~manifest_type:
-               (Some (Type_kind.generate_manifest_type_constr ~loc ~name ~params))
-             ~original_kind:Ptype_abstract
-             ~params)
-      , [] )
-    | Variant (constructors, params) ->
+    let generate_variant_signature ~constructors ~params =
       let ({ gadt_t = typ; upper; internal_gadt_rename; constructor_declarations = _ }
             : Variant_kind_generator.supported_constructor_declaration
                 Type_kind.gen_t_result)
@@ -679,6 +652,21 @@ module Gen_sig = struct
                   ()))
       in
       Some type_, generate_singleton_signatures ~loc ~td_case:unstripped_td_case
+    in
+    match td_case with
+    | Unknown | Opaque (false, _) -> None, []
+    | Opaque (true, params) ->
+      ( Some
+          (Generic_generator.opaque_signature
+             (module Typed_deriver_variants)
+             ~loc
+             ~manifest_type:
+               (Some (Type_kind.generate_manifest_type_constr ~loc ~name ~params))
+             ~original_kind:Ptype_abstract
+             ~params)
+      , [] )
+    | Nothing (_, params) -> generate_variant_signature ~constructors:[] ~params
+    | Variant (constructors, params) -> generate_variant_signature ~constructors ~params
   ;;
 
   let generate_module_type_for_shallow ~loc ~td_case ~name =
@@ -820,6 +808,7 @@ module Gen_sig = struct
     List.filter tds ~f:(is_mli_creation_supported ~loc)
     |> List.map ~f:(variants_of_td ~expand_typed_variants ~loc)
     |> List.concat
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_signature ~loc tds
   ;;
 end
 

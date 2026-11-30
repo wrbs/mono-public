@@ -194,6 +194,45 @@ let loc = function
   | Form (loc, _form) -> loc
 ;;
 
+let blang_map = Blang.Ast.map_string
+
+let rec map_loc ~f = function
+  | Nil -> Nil
+  | Literal sw -> Literal (String_with_vars.map_loc ~f sw)
+  | Form (loc, form) ->
+    let loc = f loc in
+    let form = map_form_loc ~f form in
+    Form (loc, form)
+
+and map_form_loc ~f = function
+  | Concat ts -> Concat (List.map ~f:(map_loc ~f) ts)
+  | When (blang, t) ->
+    let blang = blang_map blang ~f:(map_loc ~f) in
+    let t = map_loc ~f t in
+    When (blang, t)
+  | If { condition; then_; else_ } ->
+    let condition = blang_map condition ~f:(map_loc ~f) in
+    let then_ = map_loc ~f then_ in
+    let else_ = map_loc ~f else_ in
+    If { condition; then_; else_ }
+  | Has_undefined_var t ->
+    let t = map_loc ~f t in
+    Has_undefined_var t
+  | Catch_undefined_var { value; fallback } ->
+    let value = map_loc ~f value in
+    let fallback = map_loc ~f fallback in
+    Catch_undefined_var { value; fallback }
+  | And_absorb_undefined_var blangs ->
+    let blangs = List.map blangs ~f:(blang_map ~f:(map_loc ~f)) in
+    And_absorb_undefined_var blangs
+  | Or_absorb_undefined_var blangs ->
+    let blangs = List.map blangs ~f:(blang_map ~f:(map_loc ~f)) in
+    Or_absorb_undefined_var blangs
+  | Blang blang ->
+    let blang = blang_map blang ~f:(map_loc ~f) in
+    Blang blang
+;;
+
 let concat ?(loc = Loc.none) ts = Form (loc, Concat ts)
 let when_ ?(loc = Loc.none) condition t = Form (loc, When (condition, t))
 
@@ -273,18 +312,27 @@ let rec simplify = function
         | Const false -> Nil
         | _ -> Form (loc, When (simplified_condition, simplify t)))
      | If { condition; then_; else_ } ->
-       Form
-         ( loc
-         , If
-             { condition = simplify_blang condition
-             ; then_ = simplify then_
-             ; else_ = simplify else_
-             } )
-     | Has_undefined_var t -> Form (loc, Has_undefined_var (simplify t))
+       (match simplify_blang condition with
+        | Const true -> simplify then_
+        | Const false -> simplify else_
+        | condition ->
+          let then_ = simplify then_ in
+          let else_ = simplify else_ in
+          (match then_, else_ with
+           | Form (_, Blang (Const true)), Form (_, Blang (Const false)) ->
+             Form (loc, Blang condition)
+           | Form (_, Blang (Const false)), Form (_, Blang (Const true)) ->
+             Form (loc, Blang (Not condition))
+           | _ when equal then_ else_ -> then_
+           | _ -> Form (loc, If { condition; then_; else_ })))
+     | Has_undefined_var t ->
+       (match simplify t with
+        | Form (_, Blang (Const _)) -> Form (loc, Blang (Const false))
+        | t -> Form (loc, Has_undefined_var t))
      | Catch_undefined_var { value; fallback } ->
-       Form
-         ( loc
-         , Catch_undefined_var { value = simplify value; fallback = simplify fallback } )
+       (match simplify value with
+        | Form (_, Blang (Const _)) as value -> value
+        | value -> Form (loc, Catch_undefined_var { value; fallback = simplify fallback }))
      | And_absorb_undefined_var blangs ->
        let blangs : blang list =
          List.concat_map blangs ~f:(fun blang ->
@@ -311,10 +359,25 @@ and simplify_blang = function
      | Some "false" -> Const false
      | _ -> expr)
   | Expr (Form (_, Blang blang)) -> simplify_blang blang
-  | Expr s -> Expr (simplify s)
-  | Compare (op, lhs, rhs) -> Compare (op, simplify lhs, simplify rhs)
-  | Not blang -> Not (simplify_blang blang)
-  | And [ b ] -> simplify_blang b
+  | Expr s ->
+    (match simplify s with
+     | Form (_, Blang blang) -> simplify_blang blang
+     | s -> Expr s)
+  | Compare (op, lhs, rhs) ->
+    let lhs = simplify lhs in
+    let rhs = simplify rhs in
+    (match lhs, rhs with
+     | Literal l, Literal r ->
+       (match op, String_with_vars.text_only l, String_with_vars.text_only r with
+        | Relop.Eq, Some l, Some r -> Const (String.equal l r)
+        | Relop.Neq, Some l, Some r -> Const (not (String.equal l r))
+        | _ -> Compare (op, lhs, rhs))
+     | _ -> Compare (op, lhs, rhs))
+  | Not blang ->
+    (match simplify_blang blang with
+     | Const b -> Const (not b)
+     | Not blang -> blang
+     | blang -> Not blang)
   | And blangs ->
     let blangs =
       List.concat_map blangs ~f:(fun blang ->
@@ -322,8 +385,21 @@ and simplify_blang = function
         | And xs -> xs
         | blang -> [ blang ])
     in
-    And (List.map blangs ~f:simplify_blang)
-  | Or [ b ] -> simplify_blang b
+    if
+      List.exists blangs ~f:(function
+        | Blang.Const false -> true
+        | _ -> false)
+    then Const false
+    else (
+      let blangs =
+        List.filter blangs ~f:(function
+          | Blang.Const true -> false
+          | _ -> true)
+      in
+      match blangs with
+      | [] -> Const true
+      | [ b ] -> b
+      | blangs -> And blangs)
   | Or blangs ->
     let blangs =
       List.concat_map blangs ~f:(fun blang ->
@@ -331,7 +407,21 @@ and simplify_blang = function
         | Or xs -> xs
         | blang -> [ blang ])
     in
-    Or (List.map blangs ~f:simplify_blang)
+    if
+      List.exists blangs ~f:(function
+        | Blang.Const true -> true
+        | _ -> false)
+    then Const true
+    else (
+      let blangs =
+        List.filter blangs ~f:(function
+          | Blang.Const false -> false
+          | _ -> true)
+      in
+      match blangs with
+      | [] -> Const false
+      | [ b ] -> b
+      | blangs -> Or blangs)
 ;;
 
 module Blang = struct
@@ -340,6 +430,7 @@ module Blang = struct
   let equal = blang_equal
   let to_dyn = blang_to_dyn
   let remove_locs = blang_remove_locs
+  let map_loc ~f = blang_map ~f:(map_loc ~f)
   let true_ = Blang.Const true
   let false_ = Blang.Const false
   let decode = Blang.Ast.decode ~override_decode_bare_literal:None decode

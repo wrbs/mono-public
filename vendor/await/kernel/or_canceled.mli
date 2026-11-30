@@ -10,12 +10,18 @@ type%template ('a : k) t =
   | Completed of 'a
 [@@kind
   k
-  = ( void
-    , value_or_null & void
+  = ( value_or_null & void
     , value_or_null & value_or_null
     , (value_or_null & value_or_null) & value_or_null
     , word
     , word & value_or_null )]
+
+[@@@warning "-incompatible-with-upstream"]
+
+type%template ('a : void) t =
+  | Canceled
+  | Completed of 'a [@immediate_all_void_constructor]
+[@@kind void]
 
 (** The type for the result of a cancellable operation. *)
 type ('a : value_or_null) t =

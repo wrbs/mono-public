@@ -61,5 +61,5 @@ let row_attr ~on_enter =
       focus_sibling_row event (fun elem -> elem##.previousElementSibling)
     | _ -> Effect.Ignore
   in
-  Vdom.Attr.on_keydown on_key_down
+  Vdom.Attr.on_keydown_js_of_ocaml on_key_down
 ;;

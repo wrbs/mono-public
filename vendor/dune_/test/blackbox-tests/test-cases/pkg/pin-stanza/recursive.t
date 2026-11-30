@@ -1,7 +1,5 @@
 Sources are traversed recursively (unlike pins)
 
-  $ . ../helpers.sh
-
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -32,7 +30,7 @@ Sources are traversed recursively (unlike pins)
   >  (depends foo))
   > EOF
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - bar.dev
   - foo.dev

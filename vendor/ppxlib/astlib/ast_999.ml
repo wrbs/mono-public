@@ -1,3 +1,10 @@
+module Longident = struct
+  type t = Longident_504.t =
+    | Lident of string
+    | Ldot of t Location.loc * string Location.loc
+    | Lapply of t Location.loc * t Location.loc
+end
+
 module Asttypes = struct
   type constant (*IF_CURRENT = Asttypes.constant *) =
       Const_int of int
@@ -16,6 +23,11 @@ module Asttypes = struct
   type private_flag (*IF_CURRENT = Asttypes.private_flag *) = Private | Public
 
   type mutable_flag (*IF_CURRENT = Asttypes.mutable_flag *) = Immutable | Mutable
+
+  type access_flag (*IF_CURRENT = Asttypes.access_flag *) =
+    | Immutable_access
+    | Mutable_access
+    | Atomic_access
 
   type virtual_flag (*IF_CURRENT = Asttypes.virtual_flag *) = Virtual | Concrete
 
@@ -39,6 +51,7 @@ module Asttypes = struct
     | Covariant
     | Contravariant
     | NoVariance
+    | Bivariant
 
   type injectivity (*IF_CURRENT = Asttypes.injectivity *) =
     | Injective
@@ -49,7 +62,12 @@ end
 module Parsetree = struct
   open Asttypes
 
-  type constant (*IF_CURRENT = Parsetree.constant *) =
+  type constant (*IF_CURRENT = Parsetree.constant *) = {
+    pconst_desc : constant_desc;
+    pconst_loc : Location.t;
+  }
+
+  and constant_desc (*IF_CURRENT = Parsetree.constant_desc *) =
     | Pconst_integer of string * char option
         (** Integer constants such as [3] [3l] [3L] [3n].
 
@@ -60,7 +78,8 @@ module Parsetree = struct
     (** Integer constants such as [#3] [#3l] [#3L] [#3n].
 
         A suffix [[g-z][G-Z]] is required by the parser.
-        Suffixes except ['l'], ['L'] and ['n'] are rejected by the typechecker
+        Suffixes except ['s'], ['S'], ['l'], ['L'], ['n'], and ['m'] are
+        rejected by the typechecker
     *)
     | Pconst_char of char  (** Character such as ['c']. *)
     | Pconst_untagged_char of char (** Untagged character such as [#'c']. *)
@@ -74,7 +93,7 @@ module Parsetree = struct
         (** Float constant such as [3.4], [2e5] or [1.4e-4].
 
             Suffixes [g-z][G-Z] are accepted by the parser.
-            Suffixes are rejected by the typechecker.
+            Suffixes except ['s'] are rejected by the typechecker.
     *)
     | Pconst_unboxed_float of string * char option
     (** Float constant such as [#3.4], [#2e5] or [#1.4e-4].
@@ -229,6 +248,9 @@ module Parsetree = struct
 
              - As the {{!value_description.pval_type}[pval_type]} field of a
              {!value_description}.
+
+             - As the {!core_type} of a
+             {{!function_param_desc.Pparam_val}[Pparam_val]}.
            *)
     | Ptyp_newlayout of string loc list * core_type
     | Ptyp_package of package_type  (** [(module S)]. *)
@@ -239,10 +261,21 @@ module Parsetree = struct
     | Ptyp_repr of string loc list * core_type
     | Ptyp_extension of extension  (** [[%id]]. *)
 
-  and package_type = Longident.t loc * (Longident.t loc * core_type) list
+  and arg_label (*IF_CURRENT = Asttypes.arg_label *) =
+      Nolabel
+    | Labelled of string
+    | Optional of string
+
+  and package_type (*IF_CURRENT = Parsetree.package_type *) =
+    {
+      ppt_path: Longident.t loc;
+      ppt_cstrs: (Longident.t loc * core_type) list;
+      ppt_loc: Location.t;
+      ppt_attrs: attributes;
+    }
   (** As {!package_type} typed values:
-           - [(S, [])] represents [(module S)],
-           - [(S, [(t1, T1) ; ... ; (tn, Tn)])]
+           - [{ppt_path: S; ppt_cstrs: []}] represents [(module S)],
+           - [{ppt_path: S; ppt_cstrs: [(t1, T1) ; ... ; (tn, Tn)]}]
             represents [(module S with type t1 = T1 and ... and tn = Tn)].
          *)
 
@@ -301,6 +334,15 @@ module Parsetree = struct
              but rejected by the type-checker. *)
     | Ppat_unboxed_unit (** [#()] *)
     | Ppat_unboxed_bool of bool (** [#false] or [#true] *)
+    | Ppat_unboxed_tuple of (string option * pattern) list * Asttypes.closed_flag
+        (** Unboxed tuple patterns: [#(l1:P1, ..., ln:Pn)] is [([(Some
+            l1,P1);...;(Some l2,Pn)], Closed)], and the labels are optional.  An
+            [Open] pattern ends in [..].
+
+            Invariant:
+            - If Closed, [n >= 2]
+            - If Open, [n >= 1]
+          *)
     | Ppat_tuple of (string option * pattern) list * Asttypes.closed_flag
         (** [Ppat_tuple(pl, Closed)] represents
             - [(P1, ..., Pn)]       when [pl] is [(None, P1);...;(None, Pn)]
@@ -311,17 +353,8 @@ module Parsetree = struct
 
             Invariant:
             - If Closed, [n >= 2].
-              - If Open, [n >= 1].
+            - If Open, [n >= 1].
         *)
-    | Ppat_unboxed_tuple of (string option * pattern) list * Asttypes.closed_flag
-        (** Unboxed tuple patterns: [#(l1:P1, ..., ln:Pn)] is [([(Some
-            l1,P1);...;(Some l2,Pn)], Closed)], and the labels are optional.  An
-            [Open] pattern ends in [..].
-
-            Invariant:
-            - If Closed, [n >= 2]
-            - If Open, [n >= 1]
-          *)
     | Ppat_construct of
         Longident.t loc * ((string loc * jkind_annotation option) list * pattern) option
         (** [Ppat_construct(C, args)] represents:
@@ -375,6 +408,7 @@ module Parsetree = struct
              [Ppat_constraint(Ppat_unpack(Some "P"), Ptyp_package S)]
            *)
     | Ppat_exception of pattern  (** Pattern [exception P] *)
+    | Ppat_effect of pattern * pattern (** Pattern [effect P P] *)
     | Ppat_extension of extension  (** Pattern [[%id]] *)
     | Ppat_open of Longident.t loc * pattern  (** Pattern [M.(P)] *)
 
@@ -532,11 +566,8 @@ module Parsetree = struct
     | Pexp_object of class_structure  (** [object ... end] *)
     | Pexp_newtype of string loc * jkind_annotation option * expression
         (** [fun (type t) -> E] or [fun (type t : k) -> E] *)
-    | Pexp_pack of module_expr
-        (** [(module ME)].
-
-             [(module ME : S)] is represented as
-             [Pexp_constraint(Pexp_pack ME, Ptyp_package S)] *)
+    | Pexp_pack of module_expr * package_type option
+        (** [(module ME)] or [(module ME : S)]. *)
     | Pexp_open of open_declaration * expression
         (** - [M.(E)]
               - [let open M in E]
@@ -665,10 +696,10 @@ module Parsetree = struct
   and block_access (*IF_CURRENT = Parsetree.block_access *) =
     | Baccess_field of Longident.t loc
         (** [.foo] *)
-    | Baccess_block of mutable_flag * expression
-        (** Access using another block index: [.idx_imm(E)], [.idx_mut(E)]
-            (usually followed by unboxed accesses, to deepen the index).
-        *)
+    | Baccess_block of access_flag * expression
+        (** Access using another block index: [.idx_imm(E)], [.idx_mut(E)],
+            [.idx_atomic(E)] (usually followed by unboxed accesses,
+            to deepen the index). *)
 
   and unboxed_access (*IF_CURRENT = Parsetree.unboxed_access *) =
     | Uaccess_unboxed_field of Longident.t loc
@@ -1353,10 +1384,12 @@ module Parsetree = struct
 
   and jkind_annotation_desc (*IF_CURRENT = Parsetree.jkind_annotation_desc *) =
     | Pjk_default
-    | Pjk_abbreviation of Longident.t loc * string loc list
-    (** [Pjk_abbreviation(A, [SA1; ...; SAn])] represents the layout
-        [A SA1 ... SAn] where [A] is some abbreviation (like [value])
-        and each [SAi] is a scannable axis annotation (like [non_pointer]) *)
+    | Pjk_abbreviation of Longident.t loc
+    (** [Pjk_abbreviation A] represents an abbreviation [A] (like [value]) *)
+    | Pjk_operator of jkind_annotation * string loc list
+    (** [Pjk_operator(K, [SA1; ...; SAn])] represents the layout
+        [K SA1 ... SAn] where [K] is an arbitrary kind and each [SAi] is a
+        scannable axis annotation (like [non_pointer]). *)
     | Pjk_mod of jkind_annotation * modes
     | Pjk_with of jkind_annotation * core_type * modalities
     | Pjk_kind_of of core_type

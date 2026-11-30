@@ -898,6 +898,28 @@ let%expect_test "[on_print_cr]" =
     |}]
 ;;
 
+let%expect_test "[does_print_cr]" =
+  let test bool = require bool ~cr:Comment ~hide_positions:true in
+  print_s [%sexp (does_print_cr (fun () -> test true) : bool)];
+  [%expect {| false |}];
+  print_s [%sexp (does_print_cr (fun () -> test false) : bool)];
+  [%expect
+    {|
+    (* require-failed: lib/expect_test_helpers/base/test/test_expect_test_helpers_base.ml:LINE:COL. *)
+    true
+    |}];
+  (* CRs still go through the enclosing [on_print_cr]. *)
+  Dynamic.with_temporarily
+    on_print_cr
+    (fun string -> print_endline (String.uppercase string))
+    ~f:(fun () -> print_s [%sexp (does_print_cr (fun () -> test false) : bool)]);
+  [%expect
+    {|
+    (* REQUIRE-FAILED: LIB/EXPECT_TEST_HELPERS/BASE/TEST/TEST_EXPECT_TEST_HELPERS_BASE.ML:LINE:COL. *)
+    true
+    |}]
+;;
+
 let%expect_test "[quickcheck] success" =
   quickcheck Base_quickcheck.quickcheck_generator_int ~sexp_of:Int.sexp_of_t ~f:ignore;
   [%expect {| |}]

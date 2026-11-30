@@ -8,6 +8,7 @@ open! Js_of_ocaml
 module Position : sig
   type t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -53,8 +54,15 @@ end
 module Anchor : sig
   type t [@@deriving sexp_of]
 
-  (** An element in the dom relative to which the floating element will be positioned. *)
-  val of_element : Dom_html.element Js.t -> t
+  (** An element in the dom relative to which the floating element will be positioned.
+
+      [strategy] (default [`Absolute]) sets the floating element's CSS [position], which
+      determines whether it is positioned in the document/"Page" or viewport/"Client"
+      coordinate system:
+      https://developer.mozilla.org/en-US/docs/Web/CSS/CSSOM_view/Coordinate_systems. Use
+      [`Fixed] if the anchor is itself fixed (e.g. a dropdown in a modal), or if the
+      floating element can stay mounted while its anchor is scrolled out of view. *)
+  val of_element : ?strategy:[ `Absolute | `Fixed ] -> Dom_html.element Js.t -> t
 
   (** [top], [bottom], and [left], [right] are the # of pixels down and right from the top
       left corner to form the (top, bottom), and (left, right) borders of the virtual

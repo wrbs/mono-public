@@ -16,6 +16,13 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
+   (@if $portable-int
+   (@then
+      (import "portableint" "int_val_32_exn"
+         (func $int_val_32_exn (param (ref eq)) (param (ref eq)) (result i32)))
+      (import "portableint" "bool_val"
+         (func $bool_val (param (ref eq)) (result i32)))
+   ))
    (import "hash" "caml_string_hash"
       (func $caml_string_hash
          (param (ref eq)) (param (ref eq)) (result (ref eq))))
@@ -39,19 +46,27 @@
       (func $caml_format_exception (param (ref eq)) (result (ref eq))))
    (import "sys" "ocaml_exit" (tag $ocaml_exit))
    (import "fail" "ocaml_exception" (tag $ocaml_exception (param (ref eq))))
+(@if $wasi
+(@then
+   (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+   (import "io" "write_all_to_fd"
+      (func $write_all_to_fd (param i32 (ref eq))))
+)
+(@else
    (import "fail" "javascript_exception"
       (tag $javascript_exception (param externref)))
    (import "bindings" "write" (func $write (param i32) (param anyref)))
    (import "bindings" "exit" (func $exit (param i32)))
+))
 
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
 
    (type $assoc
       (struct
-         (field (ref $bytes))
-         (field (mut (ref eq)))
-         (field (mut (ref null $assoc)))))
+         (field $name (ref $bytes))
+         (field $value (mut (ref eq)))
+         (field $next (mut (ref null $assoc)))))
 
    (type $assoc_array (array (mut (ref null $assoc))))
 
@@ -64,6 +79,11 @@
       (array.new $assoc_array (ref.null $assoc) (i32.const 1)))
 
    (@string $predef_prefix "predef:")
+
+   (@if $portable-int
+   (@then
+      (@string $global_index "Global index out of range")
+   ))
 
    ;; Build a symbol key: for predefs, prepend "predef:" to the name.
    ;; For compunits (is_predef=0), return name unchanged.
@@ -92,7 +112,14 @@
       (block $tail (result (ref null $assoc))
          (loop $loop
             (local.set $a
-               (br_on_cast_fail $tail (ref null eq) (ref $assoc) (local.get $l)))
+               (br_on_cast_fail $tail (ref null $assoc) (ref $assoc)
+                  (local.get $l)))
+            (@if $portable-int
+            (@then
+               (if (call $bool_val (call $caml_string_equal (local.get $s) (struct.get $assoc 0 (local.get $a))))
+                  (then
+                     (return (local.get $a)))))
+            (@else
             (if (i31.get_u
                    (ref.cast (ref i31)
                        (call $caml_string_equal
@@ -100,8 +127,10 @@
                           (struct.get $assoc 0 (local.get $a)))))
                (then
                   (return (local.get $a))))
+            ))
             (local.set $l (struct.get $assoc 2 (local.get $a)))
-            (br $loop))))
+            (br $loop))
+         (unreachable)))
 
    (func $caml_named_value (export "caml_named_value")
       (param $s (ref eq)) (result (ref null eq))
@@ -111,6 +140,8 @@
                (br_on_null $not_found
                   (call $assoc_find
                      (local.get $s)
+                     ;; [caml_string_hash] always returns its result as an [i31].
+                     ;; lint-ignore-start manual-portability-handling-unsafe
                      (array.get $assoc_array (global.get $named_value_table)
                         (i32.rem_u
                            (i31.get_s
@@ -118,53 +149,69 @@
                                  (call $caml_string_hash
                                     (ref.i31 (i32.const 0)) (local.get $s))))
                            (global.get $Named_value_size))))))))
+                     ;; lint-ignore-end manual-portability-handling-unsafe
       (return (ref.null eq)))
 
    (func (export "caml_register_named_value")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $name (ref eq)) (param $value (ref eq)) (result (ref eq))
       (local $h i32)
-      (local $r (ref null $assoc))
+      (local $next (ref null $assoc))
       (local.set $h
          (i32.rem_u
+            ;; [caml_string_hash] always returns its result as an [i31].
+            ;; lint-ignore-start manual-portability-handling-unsafe
             (i31.get_s
                (ref.cast (ref i31)
                   (call $caml_string_hash
-                     (ref.i31 (i32.const 0)) (local.get 0))))
+                     (ref.i31 (i32.const 0)) (local.get $name))))
+            ;; lint-ignore-end manual-portability-handling-unsafe
             (global.get $Named_value_size)))
-      (local.set $r
+      (local.set $next
          (array.get $assoc_array
             (global.get $named_value_table) (local.get $h)))
       (block $not_found
          (struct.set $assoc 1
             (br_on_null $not_found
-               (call $assoc_find (local.get 0) (local.get $r)))
-            (local.get 1))
+               (call $assoc_find (local.get $name) (local.get $next)))
+            (local.get $value))
          (return (ref.i31 (i32.const 0))))
       (array.set $assoc_array
          (global.get $named_value_table) (local.get $h)
          (struct.new $assoc
-            (ref.cast (ref $bytes) (local.get 0))
-            (local.get 1) (local.get $r)))
+            (ref.cast (ref $bytes) (local.get $name))
+            (local.get $value) (local.get $next)))
       (ref.i31 (i32.const 0)))
 
    ;; Used only for testing (tests-jsoo/bin), but inconvenient to pull out
    (func (export "caml_unregister_named_value")
       (param $name (ref eq)) (result (ref eq))
       (local $h i32)
-      (local $r (ref null $assoc)) (local $a (ref $assoc))
+      (local $r (ref null $assoc)) (local $a (ref $assoc)) (local $cur (ref $assoc))
       (local.set $h
          (i32.rem_u
+            ;; [caml_string_hash] always returns its result as an [i31].
+            ;; lint-ignore-start manual-portability-handling-unsafe
             (i31.get_s
                (ref.cast (ref i31)
                   (call $caml_string_hash
                      (ref.i31 (i32.const 0)) (local.get $name))))
+            ;; lint-ignore-end manual-portability-handling-unsafe
             (global.get $Named_value_size)))
       (local.set $r
          (array.get $assoc_array
             (global.get $named_value_table) (local.get $h)))
       (block $done
          (local.set $a (br_on_null $done (local.get $r)))
-         (local.set $r (struct.get $assoc 2 (local.get $a)))
+         ;; Head of the bucket matches: drop it.
+         (@if $portable-int
+         (@then
+            (if (call $bool_val (call $caml_string_equal (local.get $name) (struct.get $assoc 0 (local.get $a))))
+               (then
+                  (array.set $assoc_array
+                     (global.get $named_value_table) (local.get $h)
+                     (struct.get $assoc 2 (local.get $a)))
+                  (br $done))))
+         (@else
          (if (i31.get_u
                 (ref.cast (ref i31)
                     (call $caml_string_equal
@@ -173,20 +220,33 @@
             (then
                (array.set $assoc_array
                   (global.get $named_value_table) (local.get $h)
-                  (local.get $r))
+                  (struct.get $assoc 2 (local.get $a)))
                (br $done)))
+         ))
+         ;; $a is the previous (kept) node; scan its successors so the
+         ;; unlink can update the predecessor's next pointer.
          (loop $loop
-            (local.set $a (br_on_null $done (local.get $r)))
+            (local.set $cur
+               (br_on_null $done (struct.get $assoc 2 (local.get $a))))
+            (@if $portable-int
+            (@then
+               (if (call $bool_val (call $caml_string_equal (local.get $name) (struct.get $assoc 0 (local.get $cur))))
+                  (then
+                     (struct.set $assoc 2 (local.get $a)
+                        (struct.get $assoc 2 (local.get $cur)))
+                     (br $done))))
+            (@else
             (if (i31.get_u
                    (ref.cast (ref i31)
                        (call $caml_string_equal
                           (local.get $name)
-                          (struct.get $assoc 0 (local.get $a)))))
+                          (struct.get $assoc 0 (local.get $cur)))))
                (then
-                  (struct.set $assoc 2 (local.get $r)
-                     (struct.get $assoc 2 (local.get $a)))
+                  (struct.set $assoc 2 (local.get $a)
+                     (struct.get $assoc 2 (local.get $cur)))
                   (br $done)))
-            (local.set $r (struct.get $assoc 2 (local.get $a)))
+            ))
+            (local.set $a (local.get $cur))
             (br $loop)))
       (ref.i31 (i32.const 0)))
 
@@ -228,11 +288,12 @@
          (ref.i31 (i32.const 0))
          (ref.i31 (i32.const 0))))
 
-   ;; Field indices for $link_info (after tag at 0)
-   (global $LINK_INFO_SECTIONS i32 (i32.const 1))
+   ;; Field indices for $link_info (after tag at 0). Only SYMBOLS is currently
+   ;; read by the runtime; the others are documented for the layout:
+   ;;   LINK_INFO_SECTIONS = 1
    (global $LINK_INFO_SYMBOLS i32 (i32.const 2))
-   (global $LINK_INFO_PRIM_COUNT i32 (i32.const 3))
-   (global $LINK_INFO_ALIASES i32 (i32.const 4))
+   ;;   LINK_INFO_PRIM_COUNT = 3
+   ;;   LINK_INFO_ALIASES = 4
 
    ;; Next available index for dynamically loaded modules not in the
    ;; static symbols table. Initialized when symbols are set.
@@ -247,7 +308,7 @@
       (local $h i32)
       (local $max i32)
       (local $idx i32)
-      (local $key (ref $bytes))
+      (local $name (ref $bytes))
       (global.set $link_info (ref.cast (ref $block) (local.get $info)))
       ;; Compute next_idx from symbols field
       (if (ref.test (ref $block)
@@ -280,13 +341,16 @@
                      (ref.cast (ref $block)
                         (array.get $block (local.get $arr) (local.get $j))))
                   (local.set $idx
+                     ;; Symtable index from the linker symbols array; always an [i31].
+                     ;; lint-ignore-start manual-portability-handling-unsafe
                      (i31.get_u
                         (ref.cast (ref i31)
                            (array.get $block (local.get $pair) (i32.const 2)))))
+                     ;; lint-ignore-end manual-portability-handling-unsafe
                   (if (i32.gt_s (local.get $idx) (local.get $max))
                      (then (local.set $max (local.get $idx))))
                   ;; Build key from global_name
-                  (local.set $key
+                  (local.set $name
                      (call $make_symbol_key
                         ;; is_predef = tag of global_name block
                         (i31.get_u
@@ -303,16 +367,19 @@
                   ;; Insert into symbol hash table
                   (local.set $h
                      (i32.rem_u
+                        ;; [caml_string_hash] always returns its result as an [i31].
+                        ;; lint-ignore-start manual-portability-handling-unsafe
                         (i31.get_s
                            (ref.cast (ref i31)
                               (call $caml_string_hash
                                  (ref.i31 (i32.const 0))
-                                 (local.get $key))))
+                                 (local.get $name))))
+                        ;; lint-ignore-end manual-portability-handling-unsafe
                         (global.get $symbol_table_size)))
                   (array.set $assoc_array
                      (global.get $symbol_table) (local.get $h)
                      (struct.new $assoc
-                        (local.get $key)
+                        (local.get $name)
                         (array.get $block (local.get $pair) (i32.const 2))
                         (array.get $assoc_array
                            (global.get $symbol_table) (local.get $h))))
@@ -344,6 +411,8 @@
          (call $make_symbol_key (local.get $kind)
             (ref.cast (ref $bytes) (local.get $name))))
       (block $not_found
+         ;; Symtable indices and [caml_string_hash] results are always [i31]s.
+         ;; lint-ignore-start manual-portability-handling-unsafe
          (return
             (i31.get_u
                (ref.cast (ref i31)
@@ -360,16 +429,21 @@
                                           (ref.i31 (i32.const 0))
                                           (local.get $key))))
                                  (global.get $symbol_table_size))))))))))
+         ;; lint-ignore-end manual-portability-handling-unsafe
       (i32.const -1))
-
-   (global $caml_register_global_idx (mut i32) (i32.const 0))
 
    (func (export "caml_register_global_by_index")
       (param $v (ref eq)) (param $idx (ref eq)) (result (ref eq))
       (local $i i32)
       ;; caml_global_data is a $block: index 0 is the tag, data starts at 1
+      (@if $portable-int
+      (@then
+         (local.set $i
+            (i32.add (call $int_val_32_exn (local.get $idx) (global.get $global_index)) (i32.const 1))))
+      (@else
       (local.set $i
          (i32.add (i31.get_u (ref.cast (ref i31) (local.get $idx))) (i32.const 1)))
+      ))
       (if (i32.ge_u (local.get $i) (array.len (global.get $caml_global_data)))
          (then
             (call $grow_global_data (local.get $i))))
@@ -388,6 +462,8 @@
          (then
             (local.set $i
                (i32.add
+                  ;; Symtable index from the dynlink reloc callback; always an [i31].
+                  ;; lint-ignore-start manual-portability-handling-unsafe
                   (i31.get_u
                      (ref.cast (ref i31)
                         (call $caml_callback_1
@@ -396,6 +472,7 @@
                            (array.new_fixed $block 2
                               (ref.i31 (local.get $is_predef))
                               (local.get $name)))))
+                  ;; lint-ignore-end manual-portability-handling-unsafe
                   (i32.const 1))))
          (else
             ;; 2. static symbols array (set by linker in link_info)
@@ -439,7 +516,7 @@
    (func (export "caml_get_global_data") (param (ref eq)) (result (ref eq))
       (global.get $caml_global_data))
 
-   (type $func (func (result (ref eq))))
+   (type $thunk (func (result (ref eq))))
 
    (@string $fatal_error "Fatal error: exception ")
    (@string $handle_uncaught_exception "Printexc.handle_uncaught_exception")
@@ -447,6 +524,8 @@
 
    (global $uncaught_exception (mut externref) (ref.null extern))
 
+(@if (not $wasi)
+(@then
    (func $reraise_exception (result (ref eq))
       (throw $javascript_exception (global.get $uncaught_exception))
       (ref.i31 (i32.const 0)))
@@ -454,8 +533,9 @@
    (func (export "caml_handle_uncaught_exception") (param $exn externref)
       (global.set $uncaught_exception (local.get $exn))
       (call $caml_main (ref.func $reraise_exception)))
+))
 
-   (type $wrapper_func (func (param (ref $func))))
+   (type $wrapper_func (func (param (ref $thunk))))
    (global $caml_main_wrapper (export "caml_main_wrapper")
       (mut (ref null $wrapper_func))
       (ref.null $wrapper_func))
@@ -467,13 +547,13 @@
          (do
             (block $fallback
                (call_ref $wrapper_func
-                  (ref.cast (ref $func) (local.get $start))
+                  (ref.cast (ref $thunk) (local.get $start))
                   (br_on_null $fallback (global.get $caml_main_wrapper)))
                (return))
-            (drop (call_ref $func (ref.cast (ref $func) (local.get $start)))))
+            (drop (call_ref $thunk (ref.cast (ref $thunk) (local.get $start)))))
          (catch $ocaml_exit)
          (catch $ocaml_exception
-            (local.set $exn (pop (ref eq)))
+            (local.set $exn)
             (block $exit
                (block $not_registered
                   (try
@@ -500,9 +580,16 @@
                      (call $caml_string_concat
                         (call $caml_format_exception (local.get $exn))
                         (@string "\n"))))
+(@if $wasi
+(@then
+               (call $write_all_to_fd (i32.const 2) (local.get $msg))
+)
+(@else
                (call $write (i32.const 2)
                   (call $unwrap
-                     (call $caml_jsstring_of_string (local.get $msg)))))
+                     (call $caml_jsstring_of_string (local.get $msg))))
+))
+            )
             (call $exit (i32.const 2)))))
 
    (func (export "caml_with_async_exns") (param $f (ref eq)) (result (ref eq))

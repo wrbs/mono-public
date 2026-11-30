@@ -45,8 +45,7 @@ module Make (M : Hardcaml.Interface.S) = struct
         ~underflow_check:true
         ~showahead:true
         ~capacity
-        ~clock:i.clock
-        ~clear:i.clear
+        ~clocking:{ Clocking.clock = i.clock; clear = i.clear }
         ~wr:wr_underlying_fifo
         ~d:(M.Of_signal.pack i.wr_data)
         ~rd:(~:fifo_empty &: i.rd_enable)

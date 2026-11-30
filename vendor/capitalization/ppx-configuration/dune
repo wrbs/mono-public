@@ -1,7 +1,7 @@
 (library
  (name capitalization_ppx_configuration)
  (public_name capitalization.ppx_configuration)
- (libraries base capitalization ppxlib)
+ (libraries capitalization ppx_helpers ppxlib)
  (preprocess
   (pps ppx_base -compare-require-explicit-locality
     -require-template-extension)))

@@ -3,7 +3,7 @@ open! Portable_kernel
 open Await_kernel_intf
 
 let () =
-  Stdlib.Printexc.Safe.register_printer (function
+  Basement.Stdlib_shim.Printexc.Safe.register_printer (function
     | Terminated -> Some "Terminated"
     | _ -> None)
 ;;

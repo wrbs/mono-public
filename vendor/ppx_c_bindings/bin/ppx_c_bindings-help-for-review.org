@@ -11,6 +11,10 @@
 :                                contents verbatim outside of it (without [-cpp],
 :                                a [%%cpp ...] block produces a compile-time
 :                                [#error])
+:   [-function-entry-hook FUNCTION]
+:                              . call FUNCTION at the top of each generated
+:                                binding; FUNCTION must not allocate through the
+:                                OCaml runtime
 :   [-no-line-numbers]         . Do not include line numbers in the output
 :   [-build-info]              . print info about this build and exit
 :   [-version]                 . print the version of this build and exit

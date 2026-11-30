@@ -37,6 +37,9 @@ type binary_annots =
   | Interface of signature
   | Partial_implementation of binary_part array
   | Partial_interface of binary_part array
+  | Functorize
+      (* CR-someday zqian: add data (e.g. the bundle signature and list of
+         input modules) to [Functorize] once tooling needs it. *)
 
 and binary_part =
   | Partial_structure of structure
@@ -55,6 +58,8 @@ type cmt_infos = {
   cmt_declaration_dependencies : (dependency_kind * Uid.t * Uid.t) list;
   cmt_comments : (string * Location.t) list;
   cmt_args : string array;
+    (** {!Sys.argv} from the compiler invocation which created the file.
+        [Sys.argv.(0)] is rewritten using [BUILD_PATH_PREFIX_MAP]. *)
   cmt_sourcefile : string option;
   cmt_builddir : string;
   cmt_loadpath : Load_path.paths;

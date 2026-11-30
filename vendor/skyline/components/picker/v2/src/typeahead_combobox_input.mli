@@ -8,8 +8,8 @@ open! Bonsai_web
     state; selecting an item from the picker transitions back to the committed state.
 
     Items are declared by the caller via a {!Typeahead_controller.Data_source.t} (e.g.
-    {!Typeahead_controller.Data_source.create_from_list}). The combobox handles fuzzy
-    filtering, scoring, and rendering (including match highlighting). The
+    [Skyline.Typeahead.Controller.Data_source.create_from_list]). The combobox handles
+    fuzzy filtering, scoring, and rendering (including match highlighting). The
     {!Typeahead_controller} owns query, selection, committed/uncommitted mode, and
     open/close state.
 
@@ -76,9 +76,21 @@ type ('a, 'selection) render_selection =
     - [?input_attrs] - additional attributes on the inner [<input>] element (e.g. for
       [Attr.on_focus])
     - [~placeholder] - placeholder text for the text input
+    - [?popover_size] - the size popover contents render at, including suggestion rows
+      (default [`Sm]). This should match the [size] used by the enclosing
+      [Skyline.Field.view]; the popover renders outside the field, so it cannot inherit
+      it.
+    - [?render_popover_contents] - wraps the suggestions list inside the popover. When
+      omitted, the suggestions list is rendered directly. The combobox's text input lives
+      above the contents and closes it on blur, so any custom interactive content in the
+      popover (e.g. toolbar buttons) should set [Attr.on_mousedown] to call
+      [evt##preventDefault]; otherwise clicking the element will blur the anchor input and
+      close the popover before the click handler fires.
     - [?render_selection] - custom rendering for the selection area. Use [Render_multi]
       with [Multi_ux] controllers to replace the default dismissable chips with a
       caller-provided node (e.g. an "N selected" summary).
+    - [?render_suggestion] - custom rendering for each suggestion row. When omitted, the
+      controller's [to_string] is used, with query-match highlighting.
     - [?tab_selects_current_item] - when [true], pressing [Tab] while the popover is open
       has the same behavior as [Enter], except that the popover always closes (even for
       [Multi_ux]), Shift+Tab never commits, and when there is nothing to commit Tab falls
@@ -89,12 +101,36 @@ val content
   :  ?test_selector:Test_selector.t
   -> ?attrs:Vdom.Attr.t list
   -> ?input_attrs:Vdom.Attr.t list
+  -> ?popover_size:Skyline_size.t
+  -> ?render_popover_contents:(Vdom.Node.t -> Vdom.Node.t)
   -> ?render_selection:('a, 'selection) render_selection
+  -> ?render_suggestion:
+       ('a
+        -> highlight:(string -> Typeahead_controller.Highlighted_splits.t)
+        -> Vdom.Node.t)
   -> ?tab_selects_current_item:bool
   -> placeholder:string
   -> controller:('a, 'selection) Typeahead_controller.t
   -> unit
   -> Skyline_field_v2.Content.t
+
+(** Library-private APIs for hand-rolled combobox anchors built on
+    [Typeahead_controller.Private]. Please don't use these APIs. *)
+module Private : sig
+  (** The default combobox popover contents: the suggestions list in a listbox container.
+      Pass this as [~contents] to [Typeahead_controller.Private.for_combobox_anchor] (or
+      compose your own contents from [Typeahead_suggestions]). The optional arguments
+      match those on [content]. *)
+  val popover_contents
+    :  ?popover_size:Skyline_size.t
+    -> ?render_popover_contents:(Vdom.Node.t -> Vdom.Node.t)
+    -> ?render_suggestion:
+         ('a
+          -> highlight:(string -> Typeahead_controller.Highlighted_splits.t)
+          -> Vdom.Node.t)
+    -> ('a, _) Typeahead_controller.t
+    -> Vdom.Node.t
+end
 
 module For_testing : sig
   (** The [data-] attribute name used to tag each [Multi_ux] chip dismiss button with its

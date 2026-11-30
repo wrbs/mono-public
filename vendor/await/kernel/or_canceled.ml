@@ -1,12 +1,20 @@
 open Base
 
+[@@@warning "-incompatible-with-upstream"]
+
+type%template ('a : void) t =
+  | Canceled
+  | Completed of 'a [@immediate_all_void_constructor]
+[@@kind void]
+[@@deriving
+  compare ~localize, equal ~localize, globalize, sexp ~stackify, sexp_grammar, hash]
+
 type%template ('a : k) t =
   | Canceled
   | Completed of 'a
 [@@kind
   k
   = ( value_or_null
-    , void
     , value_or_null & void
     , value_or_null & value_or_null
     , (value_or_null & value_or_null) & value_or_null

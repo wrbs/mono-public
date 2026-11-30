@@ -1,0 +1,124 @@
+# Kernelizing `Ox` via `Native_witness`
+
+<!--
+```ocaml
+open! Base
+```
+-->
+
+A library that supports `js_of_ocaml` (JSOO) often has two layers:
+
+- a kernel library, usable from JSOO
+- a full library, usable only on native
+
+The kernel library exposes only the JSOO-safe interface. The full library includes the
+kernel library and adds native-only functions.
+
+This strategy works well when the portable and native-only pieces are easy to separate.
+But in `Ox`, the JSOO-safe `Ptr`, `Addr`, and `Slice` modules share much of the
+implementation with their `*.Ext` native-only counterparts. Fully bifurcating these
+modules would incur a major cost to the ergonomics of developing `Ox`.
+
+## The `Native_witness` pattern
+
+In `Ox`, we use an alternative approach that allows us to keep the JSOO and native
+implementations in the same library. We provide a JSOO-compatible `Ox_kernel`, which
+contains interfaces for both JSOO and native-only code and their shared implementations.
+The key is that functions that are native-only take a `Native_witness_kernel.t` argument
+as evidence that the program is running on the 64-bit native backend.
+
+In JSOO-compatible code, `Native_witness_kernel.t`s can only be safely constructed by dynamically
+branching on or asserting the backend via the `Native_witness_kernel` interface:
+
+<!-- $MDX file=./../../native_witness/kernel/native_witness_kernel.mli,part=native_witness_intf -->
+```ocaml
+type t : void mod everything
+
+type t_opt : immediate = private
+  | Native of t [@immediate_all_void_constructor]
+  | Not_native
+[@@warning
+  "-incompatible-with-upstream"
+  ]
+
+val am_on_native : unit# -> t_opt [@@zero_alloc]
+val am_on_native_exn : unit# -> t [@@zero_alloc]
+```
+
+Note that, because the witness has `void` layout, passing the witness incurs no runtime
+cost on native.
+
+For example, `Ptr.Ext.create` constructs an external pointer from a raw address. That
+operation is native-only, so the `Ox_kernel` version requires a witness:
+
+```ocaml
+open Ox_kernel
+
+let create_external_ptr (n : Native_witness_kernel.t) : u8 Ptr.Ext.t =
+  Ptr.Ext.create n #0L
+;;
+```
+
+The witness marks the native-only boundary locally, without moving `Ptr.Ext` into a
+separate native-only interface.
+
+Libraries and apps that are built only on native can link the native-only `Native_witness`
+library (which, unlike `Native_witness_kernel`, cannot be a dependency of JSOO
+libraries). That library provides a value `Native_witness.t : Native_witness_kernel.t`,
+which allows native-only clients to access the JSOO-incompatible parts of the `Ox_kernel`
+interface without branching or asserting:
+
+```ocaml
+let native_external_ptr () : u8 Ptr.Ext.t =
+  Ptr.Ext.create Native_witness.t #0L
+;;
+```
+
+## Using `Ox_kernel` in JSOO-compatible libraries
+
+A JSOO-compatible library built on `Ox_kernel` can use the same pattern. If a function
+calls a witness-taking `Ox_kernel` function, resurface the witness in the new function's
+interface.
+
+```ocaml
+module M : sig
+  type t = private u8 slice
+
+  val of_array : u8 array -> t
+
+  (* Reinterpreting an array of [isize]s as an array of [u8]s is only safe on
+     the native backend *)
+  val of_word_array : Native_witness_kernel.t -> isize array -> t
+end = struct
+  type t = u8 slice
+
+  let of_array array = (Slice.of_array [@kind bits8]) array
+
+  let of_word_array n (array : isize array) =
+    (* The ability of [Ptr.reinterpret_value] to create [ptr]s of arbitrary
+       kinds is what requires the [Native_witness_kernel.t] argument *)
+    let ptr = Ptr.reinterpret_value n array in
+    let len =
+      Array.length array * Sized.(array_element_size_in_bytes (create array))
+    in
+    Slice.unsafe_of_ptr ptr ~len:(I64.of_int len)
+end
+```
+
+The signature tells users that `of_word_array` is native-only for the same reason that
+`Ox_kernel.Ptr.reinterpret_value` is native-only.
+
+## The `Ox` wrapper
+
+`Ox` is a native-oriented wrapper over `Ox_kernel`. It supplies `Native_witness.t` to the
+native-only `Ox_kernel` functions and exposes a simpler native API.
+
+```ocaml
+open Ox
+
+let ox_external_ptr () : u8 Ptr.Ext.t = Ptr.Ext.create #0L
+```
+
+This wrapper is convenient for `Ox`, because `Ox` is mostly native-oriented, but is not an
+essential part of the native-witness pattern. A smaller library can expose only the
+`Ox_kernel`-style API and ask native-only callers to pass `Native_witness.t` explicitly.

@@ -255,8 +255,7 @@ module Tx = struct
         Fifo.create
           ~scope
           ~capacity:(max_packets * average_packet_words)
-          ~clock:clocking.clock
-          ~clear:clocking.clear
+          ~clocking:{ Clocking.clock = clocking.clock; clear = clocking.clear }
           ~wr:(data_stream.tvalid &: ready.value)
           ~d:
             (data_stream_errorr

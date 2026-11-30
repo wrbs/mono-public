@@ -174,6 +174,13 @@ struct
     | n -> `Timeout (Time_ns.Span.of_int_ms n)
   ;;
 
+  let persist t key =
+    match%map command_key t [ "PERSIST" ] [ key ] (Response.create_int ()) with
+    | 1 -> `Removed
+    | 0 -> `Not_removed
+    | n -> raise_s [%message [%here] "Unexpected response" (n : int)]
+  ;;
+
   let msetnx t kvs =
     (* This atomically sets all the keys/values as long as none of the keys already exist.
        For an empty set of key-values, we always succeed (vacuous truth), so the result of
@@ -456,27 +463,15 @@ struct
     command_key t [ "PUBLISH"; channel ] [ key ] (Response.create_int ())
   ;;
 
-  let keyevent_configuration : Key_event.t -> char = function
-    | `del -> 'g'
-    | `expire -> 'g'
-    | `new_ -> 'n'
-    | `expired -> 'x'
-    | `set -> '$'
-    | `hset -> 'h'
-    | `incrby -> 'g'
-    | `xadd -> 't'
-  ;;
-
-  let keyspace_setup t category events =
-    let events = List.dedup_and_sort events ~compare:Poly.compare in
-    (* Merge any existing keyspace event configuration with what is being requested in
-       this invocation *)
+  (* Merge any existing keyspace event configuration with what is being requested in this
+     invocation *)
+  let update_notify_keyspace_events t notification_class events =
     let%bind existing_configuration =
       match%map
         command_string
           t
           [ "CONFIG"; "GET"; "notify-keyspace-events" ]
-          (Response.create_resp3 ())
+          (Response.create_resp3_or_error ())
       with
       | Resp3.(Map [| (String "notify-keyspace-events", String v) |]) -> v
       | resp3 ->
@@ -485,15 +480,23 @@ struct
     let configuration =
       (* Redis sets flags based on this string and does not care about duplicate
          characters *)
-      String.of_char_list
-        (category :: List.map (events :> Key_event.t list) ~f:keyevent_configuration)
+      Key_event.notify_keyspace_events_config
+        ~classes:[ notification_class ]
+        ~events:(events :> Key_event.t list)
       ^ existing_configuration
     in
+    command_string
+      t
+      [ "CONFIG"; "SET"; "notify-keyspace-events"; configuration ]
+      (Response.create_ok ())
+  ;;
+
+  let keyspace_setup t notification_class events ~server_configuration =
+    let events = List.dedup_and_sort events ~compare:Poly.compare in
     let%map () =
-      command_string
-        t
-        [ "CONFIG"; "SET"; "notify-keyspace-events"; configuration ]
-        (Response.create_ok ())
+      match server_configuration with
+      | `Assume_already_configured -> return ()
+      | `Update -> update_notify_keyspace_events t notification_class events
     in
     (* Transform the string events we may receive back into their variant representation. *)
     String.Map.of_alist_exn
@@ -508,24 +511,25 @@ struct
            event, key)))
   ;;
 
-  let keyevent_notifications t events =
-    let%bind lookup = keyspace_setup t 'E' events in
+  let keyevent_notifications ?(server_configuration = `Update) t events =
+    let%bind lookup = keyspace_setup t Keyevent events ~server_configuration in
+    let keyevent_prefix = Key_event.Notification_class.topic_prefix Keyevent in
     let%map reader =
       subscribe_raw
         t
         (`Literal
           (List.map events ~f:(fun event ->
-             "__keyevent@0__:" ^ Key_event.to_string (event :> Key_event.t))))
+             keyevent_prefix ^ Key_event.to_string (event :> Key_event.t))))
         ~consume:(fun buf ~subscription ->
-          String.drop_prefix subscription 15, Or_error.ok_exn (Key_parser.single buf))
+          ( String.drop_prefix subscription Key_event.Notification_class.prefix_length
+          , Or_error.ok_exn (Key_parser.single buf) ))
     in
     map_events_in_reader reader lookup
   ;;
 
-  let keyspace_notifications t events targets =
-    let keyspace_prefix = "__keyspace@0__:" in
-    let keyspace_prefix_length = 15 in
-    let%bind lookup = keyspace_setup t 'K' events in
+  let keyspace_notifications ?(server_configuration = `Update) t events targets =
+    let%bind lookup = keyspace_setup t Keyspace events ~server_configuration in
+    let keyspace_prefix = Key_event.Notification_class.topic_prefix Keyspace in
     let targets =
       match targets with
       | `Patterns patterns ->
@@ -540,13 +544,15 @@ struct
           match targets with
           | `Pattern _ ->
             Parse_bulk.apply_single buf ~f:(fun ~len buf ->
-              Common.check_length_exn buf ~len:keyspace_prefix_length;
-              Iobuf.unsafe_advance buf keyspace_prefix_length;
-              Key.Redis_bulk_io.consume buf ~len:(len - keyspace_prefix_length))
+              Common.check_length_exn buf ~len:Key_event.Notification_class.prefix_length;
+              Iobuf.unsafe_advance buf Key_event.Notification_class.prefix_length;
+              Key.Redis_bulk_io.consume
+                buf
+                ~len:(len - Key_event.Notification_class.prefix_length))
             |> Or_error.ok_exn
           | `Literal _ ->
             Key.Redis_bulk_io.of_string
-              (String.drop_prefix subscription keyspace_prefix_length)
+              (String.drop_prefix subscription Key_event.Notification_class.prefix_length)
         in
         Resp3.expect_char buf '$';
         let raw_event = Resp3.blob_string buf in
@@ -568,7 +574,7 @@ struct
       [ "EVALSHA"; Sha1.to_string sha1; Int.to_string (List.length keys) ]
       keys
       values
-      (Response.create_resp3 ())
+      (Response.create_resp3_or_error ())
   ;;
 
   let subscribe t subscriptions =
@@ -604,7 +610,7 @@ struct
   let acl_list t = command_string t [ "ACL"; "LIST" ] (Response.create_string_list ())
 
   let acl_getuser t ~username =
-    command_string t [ "ACL"; "GETUSER"; username ] (Response.create_resp3 ())
+    command_string t [ "ACL"; "GETUSER"; username ] (Response.create_resp3_or_error ())
   ;;
 
   let raw_command t commands = command_string t commands (Response.create_resp3 ())
@@ -617,17 +623,12 @@ struct
   ;;
 
   let version t =
-    match%bind raw_command t [ "INFO"; "SERVER" ] with
-    | Resp3.String server_info ->
-      Deferred.return
-        (let%bind.Or_error parsed_info = parse_info server_info in
-         Map.find_or_error parsed_info "redis_version")
-    | unexpected ->
-      Deferred.Or_error.error_s
-        [%message
-          [%here]
-            "Unexpected response while checking the Redis version"
-            (unexpected : Resp3.t)]
+    let%bind server_info =
+      command_string t [ "INFO"; "SERVER" ] (Response.create_string ())
+    in
+    Deferred.return
+      (let%bind.Or_error parsed_info = parse_info server_info in
+       Map.find_or_error parsed_info "redis_version")
   ;;
 
   module Stream_range = struct
@@ -918,6 +919,9 @@ struct
       `Ok consumer_infos
     | Error err when String.is_prefix err ~prefix:"NOGROUP" -> return `No_such_group
     | Error "ERR no such key" -> return `No_such_key
+    | Error _ as resp3 ->
+      Deferred.Or_error.fail
+        (Response.handle_unexpected_response' ~expected:"xinfo consumers response" resp3)
     | resp3 ->
       Deferred.Or_error.error_s
         [%message [%here] "Unexpected response to xinfo consumers" (resp3 : Resp3.t)]
@@ -954,6 +958,11 @@ struct
        | _, errs -> Error (Error.of_list (Array.to_list errs)))
     | Ok (Error err) when String.is_prefix err ~prefix:"NOGROUP" ->
       Ok `No_such_stream_or_group
+    | Ok (Error _ as resp3) ->
+      Error
+        (Response.handle_unexpected_response'
+           ~expected:"xpending extended response"
+           resp3)
     | Error _ as error -> error
     | Ok resp3 ->
       raise_s
@@ -968,6 +977,14 @@ struct
         (Response.create_string_map ())
     in
     Sentinel.Leader.of_string_map result |> Deferred.return
+  ;;
+
+  let sentinel_failover ?(coordinated = false) (t : [< `Sentinel ] t) ~leader_name =
+    let coordinated_arg = Option.some_if coordinated "COORDINATED" |> Option.to_list in
+    command_string
+      t
+      ([ "SENTINEL"; "FAILOVER"; leader_name ] @ coordinated_arg)
+      (Response.create_ok ())
   ;;
 
   let config_get t params =

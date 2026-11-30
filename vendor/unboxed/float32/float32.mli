@@ -30,8 +30,8 @@ include Floatable.S with type t := t
 
 include%template Identifiable.S [@mode local] with type t := t
 
-val of_string : local_ string -> t
-val of_string_opt : local_ string -> t option
+val of_string : string @ local -> t
+val of_string_opt : string @ local -> t option
 
 module Util : sig
     type float32 = t
@@ -93,23 +93,23 @@ val min_positive_normal_value : t
 (** An order-preserving bijection between all float32s except for nans, and all int32s
     with absolute value smaller than or equal to [2**31 - 2**23]. Note both 0.s and -0.s
     map to 0l. *)
-val to_int32_preserve_order : local_ t -> int32 option
+val to_int32_preserve_order : t @ local -> int32 option
 
-val to_int32_preserve_order_exn : local_ t -> int32
+val to_int32_preserve_order_exn : t @ local -> int32
 
 (** Returns [nan] if the absolute value of the argument is too large. *)
-val of_int32_preserve_order : local_ int32 -> t
+val of_int32_preserve_order : int32 @ local -> t
 
 (** The next or previous representable float32. ULP stands for "unit of least precision",
     and is the spacing between floating point numbers. Both [one_ulp `Up infinity] and
     [one_ulp `Down neg_infinity] return a nan. *)
-val one_ulp : [ `Up | `Down ] -> local_ t -> t
+val one_ulp : [ `Up | `Down ] -> t @ local -> t
 
 (** Converts a 64-bit float to the nearest representable float32. *)
-external of_float : local_ float -> (t[@local_opt]) = "%float32offloat"
+external of_float : float @ local -> (t[@local_opt]) = "%float32offloat"
 
 (** Converts a float32 to a 64-bit float. *)
-external to_float : local_ t -> (float[@local_opt]) = "%floatoffloat32"
+external to_float : t @ local -> (float[@local_opt]) = "%floatoffloat32"
 
 (** Convert an integer to a float32. Note that this doesn't round trip in either
     direction. For example, [Float32.to_int (Float32.of_int max_int) <> max_int]. *)
@@ -117,24 +117,24 @@ external of_int : int -> (t[@local_opt]) = "%float32ofint"
 
 (** Truncate the given float32 to an integer. The result is unspecified if the argument is
     [nan] or falls outside the range of representable integers. *)
-val to_int : local_ t -> int
+val to_int : t @ local -> int
 
 (** Converts the given int64 to the nearest representable float32. The amd64
     flambda-backend compiler translates this call to CVTSI2SS. *)
-val of_int64 : local_ int64 -> t
+val of_int64 : int64 @ local -> t
 
 (** Truncate the given float32 number to an int64. The result is unspecified if the
     argument is [nan] or falls outside the range of representable int64s. The amd64
     flambda-backend compiler translates this call to CVTTSS2SI. *)
-val to_int64 : local_ t -> int64
+val to_int64 : t @ local -> int64
 
 (** Converts an int32 to a float32 with the same bit pattern. The amd64 flambda-backend
     compiler translates this call to MOVD. *)
-val of_bits : local_ int32 -> t
+val of_bits : int32 @ local -> t
 
 (** Converts a float32 to an int32 with the same bit pattern. The amd64 flambda-backend
     compiler translates this call to MOVD. *)
-val to_bits : local_ t -> int32
+val to_bits : t @ local -> int32
 
 (** [round] rounds a float32 to an integer float32. [iround{,_exn}] rounds a float32 to an
     int. Both round according to a direction [dir], with default [dir] being [`Nearest].
@@ -171,41 +171,41 @@ val to_bits : local_ t -> int32
     - [round_* i = i] for any float32 [i] that is an integer.
 
     - [iround_*_exn (of_int i) = i] for any int [i] with [-2**23 <= i <= 2**23]. *)
-val round : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> local_ t -> t
+val round : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> t @ local -> t
 
-val iround : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> local_ t -> int option
-val iround_exn : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> local_ t -> int
+val iround : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> t @ local -> int option
+val iround_exn : ?dir:[ `Zero | `Nearest | `Up | `Down ] -> t @ local -> int
 
 (** Rounds a float32 to the next integer float32 toward zero. The amd64 flambda-backend
     compiler translates this call to ROUNDSS. *)
-val round_towards_zero : local_ t -> t
+val round_towards_zero : t @ local -> t
 
 (** Rounds a float32 down to the next integer float32 toward negative infinity. The amd64
     flambda-backend compiler translates this call to ROUNDSS. *)
-val round_down : local_ t -> t
+val round_down : t @ local -> t
 
 (** Rounds a float32 up to the next integer float32 toward positive infinity. The amd64
     flambda-backend compiler translates this call to ROUNDSS. *)
-val round_up : local_ t -> t
+val round_up : t @ local -> t
 
 (** Rounds half integers up. *)
-val round_nearest : local_ t -> t
+val round_nearest : t @ local -> t
 
 (** Rounds half integers to the even integer. *)
-val round_nearest_half_to_even : local_ t -> t
+val round_nearest_half_to_even : t @ local -> t
 
-val iround_towards_zero : local_ t -> int option
-val iround_down : local_ t -> int option
-val iround_up : local_ t -> int option
-val iround_nearest : local_ t -> int option
-val iround_towards_zero_exn : local_ t -> int
-val iround_down_exn : local_ t -> int
-val iround_up_exn : local_ t -> int
-val iround_nearest_exn : local_ t -> int
+val iround_towards_zero : t @ local -> int option
+val iround_down : t @ local -> int option
+val iround_up : t @ local -> int option
+val iround_nearest : t @ local -> int option
+val iround_towards_zero_exn : t @ local -> int
+val iround_down_exn : t @ local -> int
+val iround_up_exn : t @ local -> int
+val iround_nearest_exn : t @ local -> int
 
 (** If the argument is NaN, infinite, or otherwise cannot be represented, no exception is
     raised and the result is an unspecified int64. *)
-val iround_nearest_half_to_even : local_ t -> int64
+val iround_nearest_half_to_even : t @ local -> int64
 
 (** If [f < iround_lbound || f > iround_ubound], then [iround*] functions will refuse to
     round [f], returning [None] or raising as appropriate. *)
@@ -214,16 +214,16 @@ val iround_lbound : t
 val iround_ubound : t
 
 (** A float32 is nan when it is not a rational number or an infinity. *)
-val is_nan : local_ t -> bool
+val is_nan : t @ local -> bool
 
 (** A float32 is infinite when it is either [infinity] or [neg_infinity]. *)
-val is_inf : local_ t -> bool
+val is_inf : t @ local -> bool
 
 (** A float32 is finite when neither [is_nan] nor [is_inf] is true. *)
-val is_finite : local_ t -> bool
+val is_finite : t @ local -> bool
 
 (** [is_integer x] is [true] if and only if [x] is an integer. *)
-val is_integer : local_ t -> bool
+val is_integer : t @ local -> bool
 
 [%%template:
 [@@@mode.default m = (global, local)]
@@ -235,11 +235,11 @@ val is_integer : local_ t -> bool
 val min_inan : t @ m -> t @ m -> t @ m
 val max_inan : t @ m -> t @ m -> t @ m]
 
-external ( + ) : local_ t -> local_ t -> (t[@local_opt]) = "%addfloat32"
-external ( - ) : local_ t -> local_ t -> (t[@local_opt]) = "%subfloat32"
-external ( * ) : local_ t -> local_ t -> (t[@local_opt]) = "%mulfloat32"
-external ( / ) : local_ t -> local_ t -> (t[@local_opt]) = "%divfloat32"
-external ( ~- ) : local_ t -> (t[@local_opt]) = "%negfloat32"
+external ( + ) : t @ local -> t @ local -> (t[@local_opt]) = "%addfloat32"
+external ( - ) : t @ local -> t @ local -> (t[@local_opt]) = "%subfloat32"
+external ( * ) : t @ local -> t @ local -> (t[@local_opt]) = "%mulfloat32"
+external ( / ) : t @ local -> t @ local -> (t[@local_opt]) = "%divfloat32"
+external ( ~- ) : t @ local -> (t[@local_opt]) = "%negfloat32"
 
 (** In analogy to Int.( % ), ( % ):
     - always produces non-negative (or NaN) result
@@ -249,9 +249,9 @@ external ( ~- ) : local_ t -> (t[@local_opt]) = "%negfloat32"
 
     Other cases: (a % Infinity) = a when 0 <= a < Infinity, (a % Infinity) = Infinity when
     -Infinity < a < 0, (+/- Infinity % a) = NaN, (a % 0) = NaN. *)
-val ( % ) : local_ t -> local_ t -> t
+val ( % ) : t @ local -> t @ local -> t
 
-val ( ** ) : local_ t -> local_ t -> t
+val ( ** ) : t @ local -> t @ local -> t
 
 (** Returns the fractional part and the whole (i.e., integer) part. For example,
     [modf (-3.14s)] returns [{ fractional = -0.14s; integral = -3.s; }]! *)
@@ -264,7 +264,7 @@ module Parts : sig
   end
   with type outer := t
 
-val modf : local_ t -> Parts.t
+val modf : t @ local -> Parts.t
 
 (** [mod_float x y] returns a result with the same sign as [x]. It returns [nan] if [y] is
     [0]. It is basically
@@ -280,55 +280,55 @@ val modf : local_ t -> Parts.t
     ]}
 
     and therefore resembles [mod] on integers more than [%]. *)
-val mod_float : local_ t -> local_ t -> t
+val mod_float : t @ local -> t @ local -> t
 
 (** {6 Ordinary functions for arithmetic operations}
 
     These are for modules that inherit from [t], since the infix operators are more
     convenient. *)
 
-external add : local_ t -> local_ t -> (t[@local_opt]) = "%addfloat32"
-external sub : local_ t -> local_ t -> (t[@local_opt]) = "%subfloat32"
-external mul : local_ t -> local_ t -> (t[@local_opt]) = "%mulfloat32"
-external div : local_ t -> local_ t -> (t[@local_opt]) = "%divfloat32"
-external neg : local_ t -> (t[@local_opt]) = "%negfloat32"
-external abs : local_ t -> (t[@local_opt]) = "%absfloat32"
-val pow : local_ t -> local_ t -> t
+external add : t @ local -> t @ local -> (t[@local_opt]) = "%addfloat32"
+external sub : t @ local -> t @ local -> (t[@local_opt]) = "%subfloat32"
+external mul : t @ local -> t @ local -> (t[@local_opt]) = "%mulfloat32"
+external div : t @ local -> t @ local -> (t[@local_opt]) = "%divfloat32"
+external neg : t @ local -> (t[@local_opt]) = "%negfloat32"
+external abs : t @ local -> (t[@local_opt]) = "%absfloat32"
+val pow : t @ local -> t @ local -> t
 
 (** A sub-module designed to be opened to make working with float32s more convenient. *)
 module O : sig
-  external ( + ) : local_ t -> local_ t -> (t[@local_opt]) = "%addfloat32"
-  external ( - ) : local_ t -> local_ t -> (t[@local_opt]) = "%subfloat32"
-  external ( * ) : local_ t -> local_ t -> (t[@local_opt]) = "%mulfloat32"
-  external ( / ) : local_ t -> local_ t -> (t[@local_opt]) = "%divfloat32"
-  external ( ~- ) : local_ t -> (t[@local_opt]) = "%negfloat32"
-  val ( % ) : local_ t -> local_ t -> t
-  val ( ** ) : local_ t -> local_ t -> t
+  external ( + ) : t @ local -> t @ local -> (t[@local_opt]) = "%addfloat32"
+  external ( - ) : t @ local -> t @ local -> (t[@local_opt]) = "%subfloat32"
+  external ( * ) : t @ local -> t @ local -> (t[@local_opt]) = "%mulfloat32"
+  external ( / ) : t @ local -> t @ local -> (t[@local_opt]) = "%divfloat32"
+  external ( ~- ) : t @ local -> (t[@local_opt]) = "%negfloat32"
+  val ( % ) : t @ local -> t @ local -> t
+  val ( ** ) : t @ local -> t @ local -> t
 
   include Comparisons.Infix_with_local_opt with type t := t
 
-  external abs : local_ t -> (t[@local_opt]) = "%absfloat32"
-  external neg : local_ t -> (t[@local_opt]) = "%negfloat32"
+  external abs : t @ local -> (t[@local_opt]) = "%absfloat32"
+  external neg : t @ local -> (t[@local_opt]) = "%negfloat32"
   val zero : t
   external of_int : int -> (t[@local_opt]) = "%float32ofint"
-  external of_float : local_ float -> (t[@local_opt]) = "%float32offloat"
+  external of_float : float @ local -> (t[@local_opt]) = "%float32offloat"
 end
 
 (** Similar to [O], except that operators are suffixed with a dot, allowing one to have
     both int and float32 operators in scope simultaneously. *)
 module O_dot : sig
-  external ( +. ) : local_ t -> local_ t -> (t[@local_opt]) = "%addfloat32"
-  external ( -. ) : local_ t -> local_ t -> (t[@local_opt]) = "%subfloat32"
-  external ( *. ) : local_ t -> local_ t -> (t[@local_opt]) = "%mulfloat32"
-  external ( /. ) : local_ t -> local_ t -> (t[@local_opt]) = "%divfloat32"
-  external ( ~-. ) : local_ t -> (t[@local_opt]) = "%negfloat32"
-  val ( %. ) : local_ t -> local_ t -> t
-  val ( **. ) : local_ t -> local_ t -> t
+  external ( +. ) : t @ local -> t @ local -> (t[@local_opt]) = "%addfloat32"
+  external ( -. ) : t @ local -> t @ local -> (t[@local_opt]) = "%subfloat32"
+  external ( *. ) : t @ local -> t @ local -> (t[@local_opt]) = "%mulfloat32"
+  external ( /. ) : t @ local -> t @ local -> (t[@local_opt]) = "%divfloat32"
+  external ( ~-. ) : t @ local -> (t[@local_opt]) = "%negfloat32"
+  val ( %. ) : t @ local -> t @ local -> t
+  val ( **. ) : t @ local -> t @ local -> t
 end
 
 (** [to_string x] builds a string [s] representing the float32 [x] that guarantees the
     round trip, that is such that [Float32.equal x (Float32.of_string s)]. *)
-val to_string : local_ t -> string
+val to_string : t @ local -> string
 
 (** Pretty print float32, for example [to_string_hum ~decimals:3 1234.1999s = "1_234.200"]
     [to_string_hum ~decimals:3 ~strip_zero:true 1234.1999s = "1_234.2" ]. No delimiters
@@ -339,7 +339,7 @@ val to_string_hum
   -> ?strip_zero:bool (** defaults to [false] *)
   -> ?explicit_plus:bool
        (** Forces a + in front of non-negative values. Defaults to [false] *)
-  -> local_ t
+  -> t @ local
   -> string
 
 (** Produce a lossy compact string representation of the float32. The float32 is scaled by
@@ -398,13 +398,13 @@ val to_string_hum
           ()
       ;;
     ]} *)
-val to_padded_compact_string : local_ t -> string
+val to_padded_compact_string : t @ local -> string
 
 (** Similar to [to_padded_compact_string] but allows the user to provide different
     abbreviations. This can be useful to display currency values, e.g. $1mm3, where
     prefix="$", mega="mm". *)
 val to_padded_compact_string_custom
-  :  local_ t
+  :  t @ local
   -> ?prefix:string
   -> kilo:string
   -> mega:string
@@ -435,103 +435,103 @@ val to_padded_compact_string_custom
     Depending on context, calling this function might or might not allocate 2 minor words.
     Even if called in a way that causes allocation, it still appears to be faster than
     [**]. *)
-val int_pow : local_ t -> int -> t
+val int_pow : t @ local -> int -> t
 
 (** [square x] returns [x *. x]. *)
 val%template square : t @ m -> t @ m
 [@@mode m = (global, local)]
 
 (** [ldexp x n] returns [x *. 2 ** n] *)
-val ldexp : local_ t -> int -> t
+val ldexp : t @ local -> int -> t
 
 (** [frexp f] returns the pair of the significant and the exponent of [f]. When [f] is
     zero, the significant [x] and the exponent [n] of [f] are equal to zero. When [f] is
     non-zero, they are defined by [f = x *. 2 ** n] and [0.5s <= x < 1.0s]. *)
-val frexp : local_ t -> t * int
+val frexp : t @ local -> t * int
 
 (** Base 10 logarithm. *)
-val log10 : local_ t -> t
+val log10 : t @ local -> t
 
 (** Base 2 logarithm. *)
-val log2 : local_ t -> t
+val log2 : t @ local -> t
 
 (** [expm1 x] computes [exp x -. 1.0s], giving numerically-accurate results even if [x] is
     close to [0.0s]. *)
-val expm1 : local_ t -> t
+val expm1 : t @ local -> t
 
 (** [log1p x] computes [log(1.0s +. x)] (natural logarithm), giving numerically-accurate
     results even if [x] is close to [0.0s]. *)
-val log1p : local_ t -> t
+val log1p : t @ local -> t
 
 (** [copysign x y] returns a float whose absolute value is that of [x] and whose sign is
     that of [y]. If [x] is [nan], returns [nan]. If [y] is [nan], returns either [x] or
     [-. x], but it is not specified which. *)
-val copysign : local_ t -> local_ t -> t
+val copysign : t @ local -> t @ local -> t
 
 (** Cosine. Argument is in radians. *)
-val cos : local_ t -> t
+val cos : t @ local -> t
 
 (** Sine. Argument is in radians. *)
-val sin : local_ t -> t
+val sin : t @ local -> t
 
 (** Tangent. Argument is in radians. *)
-val tan : local_ t -> t
+val tan : t @ local -> t
 
 (** Arc cosine. The argument must fall within the range [[-1.0s, 1.0s]]. Result is in
     radians and is between [0.0s] and [pi]. *)
-val acos : local_ t -> t
+val acos : t @ local -> t
 
 (** Arc sine. The argument must fall within the range [[-1.0s, 1.0s]]. Result is in
     radians and is between [-pi/2] and [pi/2]. *)
-val asin : local_ t -> t
+val asin : t @ local -> t
 
 (** Arc tangent. Result is in radians and is between [-pi/2] and [pi/2]. *)
-val atan : local_ t -> t
+val atan : t @ local -> t
 
 (** [atan2 y x] returns the arc tangent of [y /. x]. The signs of [x] and [y] are used to
     determine the quadrant of the result. Result is in radians and is between [-pi] and
     [pi]. *)
-val atan2 : local_ t -> local_ t -> t
+val atan2 : t @ local -> t @ local -> t
 
 (** [hypot x y] returns [sqrt(x *. x + y *. y)], that is, the length of the hypotenuse of
     a right-angled triangle with sides of length [x] and [y], or, equivalently, the
     distance of the point [(x,y)] to origin. *)
-val hypot : local_ t -> local_ t -> t
+val hypot : t @ local -> t @ local -> t
 
 (** Hyperbolic cosine. Argument is in radians. *)
-val cosh : local_ t -> t
+val cosh : t @ local -> t
 
 (** Hyperbolic sine. Argument is in radians. *)
-val sinh : local_ t -> t
+val sinh : t @ local -> t
 
 (** Hyperbolic tangent. Argument is in radians. *)
-val tanh : local_ t -> t
+val tanh : t @ local -> t
 
 (** Hyperbolic arc cosine. The argument must fall within the range [[1.0s, inf]]. Result
     is in radians and is between [0.0s] and [inf]. *)
-val acosh : local_ t -> t
+val acosh : t @ local -> t
 
 (** Hyperbolic arc sine. The argument and result range over the entire real line. Result
     is in radians. *)
-val asinh : local_ t -> t
+val asinh : t @ local -> t
 
 (** Hyperbolic arc tangent. The argument must fall within the range [[-1.0s, 1.0s]].
     Result is in radians and ranges over the entire real line. *)
-val atanh : local_ t -> t
+val atanh : t @ local -> t
 
 (** Square root. *)
-val sqrt : local_ t -> t
+val sqrt : t @ local -> t
 
 (** Cube root. *)
-val cbrt : local_ t -> t
+val cbrt : t @ local -> t
 
 (** Exponential. *)
-val exp : local_ t -> t
+val exp : t @ local -> t
 
 (** Natural logarithm. *)
-val log : local_ t -> t
+val log : t @ local -> t
 
-val classify : local_ t -> Float.Class.t
+val classify : t @ local -> Float.Class.t
 
 (*_ Caution: If we remove this sig item, [sign] will still be present from
     [Comparable.With_zero]. *)
@@ -541,11 +541,11 @@ val sign : t -> Sign.t
 
 (** The sign of a float32. Both [-0.s] and [0.s] map to [Zero]. Raises on nan. All other
     values map to [Neg] or [Pos]. *)
-val sign_exn : local_ t -> Sign.t
+val sign_exn : t @ local -> Sign.t
 
 (** The sign of a float32, with support for NaN. Both [-0.] and [0.] map to [Zero]. All
     NaN values map to [Nan]. All other values map to [Neg] or [Pos]. *)
-val sign_or_nan : local_ t -> Sign_or_nan.t
+val sign_or_nan : t @ local -> Sign_or_nan.t
 
 (** These functions construct and destruct 32-bit floating point numbers based on their
     IEEE representation with a sign bit, an 8-bit non-negative (biased) exponent, and a
@@ -562,9 +562,9 @@ val sign_or_nan : local_ t -> Sign_or_nan.t
 val create_ieee : negative:bool -> exponent:int -> mantissa:int -> t Or_error.t
 
 val create_ieee_exn : negative:bool -> exponent:int -> mantissa:int -> t
-val ieee_negative : local_ t -> bool
-val ieee_exponent : local_ t -> int
-val ieee_mantissa : local_ t -> int
+val ieee_negative : t @ local -> bool
+val ieee_exponent : t @ local -> int
+val ieee_mantissa : t @ local -> int
 
 (** S-expressions contain at most 8 significant digits. *)
 module Terse : sig
@@ -588,7 +588,7 @@ end
 
     https://opensource.janestreet.com/standards/#private-submodules *)
 module Private : sig
-  val box : local_ t -> t
+  val box : t @ local -> t
   val lower_bound_for_int : int -> t
   val upper_bound_for_int : int -> t
   val specialized_hash : t -> int

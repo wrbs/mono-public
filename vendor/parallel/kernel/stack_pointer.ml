@@ -6,7 +6,7 @@ open! Import
    pointers, and thus we can implement the primitives below by simply raising, as they
    should never be called. *)
 
-type 'a t = nativeint#
+type 'a t = nativeint_u
 
 external unsafe_of_value
   :  'a @ local once
@@ -47,7 +47,7 @@ module Imm = struct
   let null = 0
 
   external of_i64
-    :  int64#
+    :  int64_u
     -> 'a t
     @@ portable
     = "%reinterpret_unboxed_int64_as_tagged_int63"

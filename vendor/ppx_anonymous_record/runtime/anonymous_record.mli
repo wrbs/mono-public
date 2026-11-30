@@ -1,5 +1,3 @@
-open! Base
-
 (** [t] is a record without a name or type declaration.
 
     @param 'field_names refers to the labeled elements (field names)
@@ -14,5 +12,5 @@ type (+'field_names, +'tuple_representation) t = private
     See {{:https://opensource.janestreet.com/standards/#private-submodules} style guide}. *)
 module Private : sig
   val create : 'tuple_representation -> (_, 'tuple_representation) t
-  val create_local : local_ 'tuple_representation -> local_ (_, 'tuple_representation) t
+  val create_local : 'tuple_representation @ local -> (_, 'tuple_representation) t @ local
 end

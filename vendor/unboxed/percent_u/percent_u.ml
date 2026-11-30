@@ -9,6 +9,7 @@ module O = struct
 end
 
 include O
+module Boxed = Percent
 
 let[@inline] box t = Float_u.to_float t |> Percent.of_mult
 let[@zero_alloc] unbox (local_ f) = Percent.to_mult f |> Float_u.of_float
@@ -19,6 +20,7 @@ module Serializer_overrides = struct
   ;;
 
   let t_of_sexp s = Percent.t_of_sexp s |> unbox
+  let t_sexp_grammar = Sexplib0.Sexp_grammar.coerce Percent.t_sexp_grammar
   let to_string t = box t |> Percent.to_string
   let of_string s = Percent.of_string s |> unbox
 
@@ -48,6 +50,8 @@ let[@zero_alloc] apply x y = x * y
 let[@zero_alloc] scale x y = x * y
 
 module Option = struct
+  module Boxed = Percent.Option
+
   let[@inline] box' t =
     match%optional_u.UFO t with
     | None -> Percent.Option.none
@@ -83,6 +87,10 @@ module Option = struct
     ;;
 
     let t_of_sexp t = Percent.Stable.Option.V3.t_of_sexp t |> unbox
+
+    let t_sexp_grammar =
+      Sexplib0.Sexp_grammar.coerce Percent.Stable.Option.V3.t_sexp_grammar
+    ;;
 
     let bin_shape_t =
       Bin_prot.Shape.basetype

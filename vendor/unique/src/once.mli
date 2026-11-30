@@ -3,7 +3,7 @@
 open! Import
 
 (** Dynamically checked references that can only be accessed once. *)
-type 'a t : mutable_data with 'a
+type 'a t : mutable_data with 'a @@ many
 
 (** [make a] creates a reference to a [once unique] value [a]. *)
 val make : 'a @ once unique -> 'a t @ unique
@@ -35,7 +35,7 @@ val borrow_exn
   'a t @ local -> f:('a @ local -> 'r @ once unique) @ local once -> 'r @ once unique
 
 module Atomic : sig
-  type (!'a : value) t : immutable_data with 'a @@ contended portable
+  type (!'a : value) t : sync_data with 'a @@ contended many portable
 
   (** [make a] creates a reference to a [once unique] value [a]. *)
   val make : 'a @ contended once portable unique -> 'a t @ unique
@@ -79,7 +79,7 @@ end
 
 module Local : sig
   (** Dynamically checked reference to a local value that can only be accessed once. *)
-  type 'a t : mutable_data with 'a
+  type 'a t : mutable_data with 'a @@ many
 
   (** [make a] creates a reference to a [local once unique] value [a]. *)
   val make : 'a @ local once unique -> 'a t @ local unique

@@ -63,10 +63,13 @@ module Controller : sig
   type 'a t
 
   (** [component] creates a [Controller] component that can be passed to [content].
+      - [?open_state] - an [(is_open, set_is_open)] pair for the popover open/closed
+        state. If omitted, internal state is created (initially closed).
       - [~state] - the currently selected item and a setter
       - [~options] the select's [Options] *)
   val component
     :  (module Comparable.S_plain with type t = 'a)
+    -> ?open_state:bool Bonsai.t * (bool -> unit Effect.t) Bonsai.t
     -> state:'a Bonsai.t * ('a -> unit Effect.t) Bonsai.t
     -> options:'a Select_options.t Bonsai.t
     -> Bonsai.graph @ local
@@ -129,6 +132,11 @@ module Optional : sig
     -> controller:'a Controller.t
     -> unit
     -> Skyline_field_v2.Content.t
+end
+
+(** We expose this for the [Typeahead_select_input] component. *)
+module Private : sig
+  val anchor_style : border_color:Css_data_type.Color.With_var.t -> Vdom.Attr.t
 end
 
 module For_docs : sig

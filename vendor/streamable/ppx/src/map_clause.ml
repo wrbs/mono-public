@@ -1,24 +1,24 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 module Map_config = struct
   module Submodule_form = struct
     let name = "Map"
     let arity = 1
-    let value_types ~type_parameters = [ List.nth_exn type_parameters 0 ]
+    let value_types ~type_parameters = [ List.nth type_parameters 0 ]
   end
 
   module Parameterized_form = struct
     let name = "Map"
     let arity = 3
-    let key_type ~type_parameters = Some (List.nth_exn type_parameters 0)
-    let value_types ~type_parameters = [ List.nth_exn type_parameters 1 ]
+    let key_type ~type_parameters = Some (List.nth type_parameters 0)
+    let value_types ~type_parameters = [ List.nth type_parameters 1 ]
   end
 
   module M_module_form = struct
     let name = "Map"
     let arity = 1
-    let value_types ~type_parameters = [ List.nth_exn type_parameters 0 ]
+    let value_types ~type_parameters = [ List.nth type_parameters 0 ]
   end
 end
 
@@ -32,7 +32,7 @@ let match_map_type ~core_type =
   with
   | Some (key, [ value ]) -> Some (key, value)
   | Some (_, _) ->
-    Location.raise_errorf !"BUG: [Map] types should always have exactly one value type."
+    Location.raise_errorf "BUG: [Map] types should always have exactly one value type."
   | None -> None
 ;;
 
@@ -68,5 +68,7 @@ let maybe_match_map_with_atomic_values type_ =
 ;;
 
 let maybe_match type_ ctx =
-  Option.first_some (maybe_match_map_with_atomic_values type_) (maybe_match type_ ctx)
+  match maybe_match_map_with_atomic_values type_ with
+  | Some _ as match_ -> match_
+  | None -> maybe_match type_ ctx
 ;;

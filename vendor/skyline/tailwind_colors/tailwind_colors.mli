@@ -55,6 +55,7 @@ module Brightness : sig
 end
 
 val create : Hue.t -> Brightness.t -> t
+val to_css_data_type : t -> [> Css_data_type.Color.t ]
 
 (* black and white palette *)
 val black : t
@@ -349,7 +350,9 @@ val stone950 : t
 module Stable : sig
   module Hue : sig
     module V1 : sig
-      type t = Hue.t [@@deriving bin_io, compare, enumerate, equal, sexp, sexp_grammar]
+      type t = Hue.t
+      [@@deriving
+        bin_io, compare ~localize, enumerate, equal ~localize, sexp, sexp_grammar]
     end
   end
 end

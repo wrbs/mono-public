@@ -31,6 +31,9 @@
     POSSIBILITY OF SUCH DAMAGE.
   ----------------------------------------------------------------------------*)
 
+@@ portable
+
+module%template [@mode p = (portable, nonportable)] Internal : sig @@ p
 (** An [Input.t] represents a series of buffers, of which we only have access
     to one, and a pointer to how much has been committed, which is in the
     current buffer.
@@ -59,7 +62,7 @@
     All [int] position arguments should be relative to the beginning of the
     whole input. *)
 
-type t
+type t : mutable_data
 
 val create : Bigstringaf.t -> off:int -> len:int -> committed_bytes:int -> t
 
@@ -81,8 +84,9 @@ val unsafe_get_int64_be : t -> int -> int64
 
 val count_while : t -> int -> f:(char -> bool) -> int
 
-val apply : t -> int -> int -> f:(Bigstringaf.t -> off:int -> len:int -> 'a) -> 'a
+val apply : t -> int -> int -> f:(Bigstringaf.t -> off:int -> len:int -> 'a @ p) -> 'a @ p
 
 val commit : t -> int -> unit
 
 val invariant : t -> unit
+end

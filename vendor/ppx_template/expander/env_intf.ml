@@ -6,8 +6,10 @@ open Typed
 module type Env = sig
   type t
 
+  val sexp_of_t : t -> Sexp.t
+
   (** An [Env.t] populated with initial bindings for [heap] and [stack] *)
-  val initial : t
+  val initial : t Lazy.t
 
   val find : t -> 'a Identifier.t -> 'a Value.t option
   val find_expanding_sets : t -> 'a Identifier.t -> 'a Value.t Nonempty_list.t option
@@ -63,4 +65,18 @@ module type Env = sig
     -> ( (t * Value.Basic.packed list Explicitness.With.t Axis.Map.t) Nonempty_list.t
          , Syntax_error.t )
          result
+
+  module Entry : sig
+    type 'a t
+    type packed = P : _ t -> packed
+
+    val sexp_of_t : _ t -> Sexp.t
+    val identifier : 'a t -> 'a Identifier.t
+    val value : 'a t -> 'a Value.t
+    val value_expanding_sets : 'a t -> 'a Value.t Nonempty_list.t
+  end
+
+  val find_entry : t -> 'a Identifier.t -> 'a Entry.t option
+  val fold_entries : t -> init:'acc -> f:(Entry.packed -> 'acc -> 'acc) -> 'acc
+  val entries : t -> Entry.packed list
 end

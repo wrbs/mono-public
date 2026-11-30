@@ -16,36 +16,55 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
-(@if (= effects "native")
+(@if (= $effects "native")
 (@then
    (import "fail" "caml_raise_constant"
       (func $caml_raise_constant (param (ref eq))))
    (import "fail" "caml_raise_with_arg"
-      (func $caml_raise_with_arg (param $tag (ref eq)) (param $arg (ref eq))))
+      (func $caml_raise_with_arg (param $tg (ref eq)) (param $arg (ref eq))))
    (import "obj" "caml_fresh_oo_id"
      (func $caml_fresh_oo_id (param (ref eq)) (result (ref eq))))
    (import "obj" "cont_tag" (global $cont_tag i32))
    (import "obj" "object_tag" (global $object_tag i32))
+   (import "obj" "null" (global $null (ref eq)))
    (import "stdlib" "caml_named_value"
       (func $caml_named_value (param (ref eq)) (result (ref null eq))))
    (import "fail" "ocaml_exception" (tag $ocaml_exception (param (ref eq))))
    (import "fail" "javascript_exception"
       (tag $javascript_exception (param externref)))
-   (import "jslib" "caml_wrap_exception"
-      (func $caml_wrap_exception (param externref) (result (ref eq))))
    (import "stdlib" "caml_main_wrapper"
       (global $caml_main_wrapper (mut (ref null $wrapper_func))))
    (import "effect" "effect_allowed" (global $effect_allowed (mut i32)))
+(@if $wasi
+(@then
+   ;; Never actually called since there is no JavaScript exception
+   (func $caml_wrap_exception (param externref) (result (ref eq))
+      (ref.i31 (i32.const 0)))
+)
+(@else
+   (import "jslib" "caml_wrap_exception"
+      (func $caml_wrap_exception (param externref) (result (ref eq))))
+))
 
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
    (type $function_1 (func (param (ref eq) (ref eq)) (result (ref eq))))
-   (type $closure (sub (struct (;(field i32);) (field (ref $function_1)))))
+   (type $closure (sub (struct (;(field i32);) (field $func (ref $function_1)))))
+(@if (< $ocaml_version (5 6 0))
+(@then
    (type $function_3
       (func (param (ref eq) (ref eq) (ref eq) (ref eq)) (result (ref eq))))
    (type $closure_3
       (sub $closure
-         (struct (field (ref $function_1)) (field (ref $function_3)))))
+         (struct (field $func (ref $function_1)) (field $direct (ref $function_3)))))
+)
+(@else
+   (type $function_2
+      (func (param (ref eq) (ref eq) (ref eq)) (result (ref eq))))
+   (type $closure_2
+      (sub $closure
+         (struct (field $func (ref $function_1)) (field $direct (ref $function_2)))))
+))
 
    ;; Effect types
 
@@ -53,14 +72,19 @@
 
    (type $cont_function (func (param (ref eq) (ref eq)) (result (ref eq))))
 
-   (type $cont (cont $cont_function))
+   (type $continuation (cont $cont_function))
 
+   ;; Must remain identical to the type in effect.wat. The dynamic binding
+   ;; fields are unused with this backend, which does not track the current
+   ;; fiber (see effect.wat).
    (type $generic_fiber
       (sub
          (struct
             (field $value (mut (ref eq)))
             (field $exn (mut (ref eq)))
-            (field $effect (mut (ref eq))))))
+            (field $effect (mut (ref eq)))
+            (field $dynamic (mut (ref eq)))
+            (field $is_task (mut i32)))))
 
    (type $fiber
       (sub final $generic_fiber
@@ -68,7 +92,9 @@
             (field $value (mut (ref eq)))
             (field $exn (mut (ref eq)))
             (field $effect (mut (ref eq)))
-            (field $cont (mut (ref $cont))))))
+            (field $dynamic (mut (ref eq)))
+            (field $is_task (mut i32))
+            (field $continuation (mut (ref $continuation))))))
 
    ;; Unhandled effects
 
@@ -87,36 +113,34 @@
             (call $caml_fresh_oo_id (ref.i31 (i32.const 0)))))
       (ref.i31 (i32.const 0)))
 
-   (global $raise_unhandled (ref $closure)
+   (global $raise_unhandled_closure (ref $closure)
       (struct.new $closure (ref.func $raise_unhandled)))
 
-   (type $func (func (result (ref eq))))
-   (type $wrapper_func (func (param (ref $func))))
-   (type $func_closure (struct (field (ref $func))))
+   (type $thunk (func (result (ref eq))))
+   (type $wrapper_func (func (param (ref $thunk))))
+   (type $func_closure (struct (field $func (ref $thunk))))
 
    (func $wrapper_cont
       (param $f (ref eq)) (param (ref eq)) (result (ref eq))
-      (return_call_ref $func
+      (return_call_ref $thunk
          (local.get $f)
          (struct.get $func_closure 0
             (ref.cast (ref $func_closure) (local.get $f)))))
 
-   (func $unhandled_effect_wrapper (param $start (ref $func))
-      (local $cont (ref $cont))
+   (func $unhandled_effect_wrapper (param $func (ref $thunk))
+      (local $continuation (ref $continuation))
       (local $f (ref eq)) (local $v (ref eq))
-      (local $resume_res (tuple (ref eq) (ref $cont)))
-      (local.set $cont (cont.new $cont (ref.func $wrapper_cont)))
-      (local.set $f (struct.new $func_closure (local.get $start)))
+      (local.set $continuation (cont.new $continuation (ref.func $wrapper_cont)))
+      (local.set $f (struct.new $func_closure (local.get $func)))
       (local.set $v (ref.i31 (i32.const 0)))
       (loop $loop
-         (local.set $resume_res
-            (block $handle_effect (result (ref eq) (ref $cont))
-               (resume $cont (on $effect $handle_effect)
-                  (local.get $f) (local.get $v) (local.get $cont))
-               (return)))
-         (local.set $cont (tuple.extract 2 1 (local.get $resume_res)))
-         (local.set $v (tuple.extract 2 0 (local.get $resume_res)))
-         (local.set $f (global.get $raise_unhandled))
+         (block $handle_effect (result (ref eq) (ref $continuation))
+            (resume $continuation (on $effect $handle_effect)
+               (local.get $f) (local.get $v) (local.get $continuation))
+            (return))
+         (local.set $continuation)
+         (local.set $v)
+         (local.set $f (global.get $raise_unhandled_closure))
          (br $loop)))
 
    (func $init
@@ -128,13 +152,13 @@
 
    (@string $already_resumed "Effect.Continuation_already_resumed")
 
-   (func $resume (export "%resume")
+   (func $resume_fiber
       (param $vfiber (ref eq)) (param $f (ref eq)) (param $v (ref eq))
       (param $tail (ref eq)) (result (ref eq))
       (local $fiber (ref $fiber))
       (local $res (ref eq))
       (local $exn (ref eq))
-      (local $resume_res (tuple (ref eq) (ref $cont)))
+      (local $val (ref eq)) (local $continuation (ref $continuation))
       (if (ref.eq (local.get $vfiber) (ref.i31 (i32.const 0)))
          (then
             (call $caml_raise_constant
@@ -143,31 +167,34 @@
       (local.set $fiber (ref.cast (ref $fiber) (local.get $vfiber)))
       (local.set $exn
          (block $handle_exception (result (ref eq))
-            (local.set $resume_res
-               (block $handle_effect (result (ref eq) (ref $cont))
+               (block $handle_effect (result (ref eq) (ref $continuation))
                   (local.set $res
                      (try (result (ref eq))
                         (do
-                           (resume $cont
+                           (resume $continuation
                                (on $effect $handle_effect)
                                (local.get $f) (local.get $v)
-                               (struct.get $fiber $cont (local.get $fiber))))
+                               (struct.get $fiber $continuation (local.get $fiber))))
                         (catch $javascript_exception
                            (br $handle_exception
-                              (call $caml_wrap_exception (pop externref))))
+                              (call $caml_wrap_exception)))
                         (catch $ocaml_exception
-                           (br $handle_exception (pop (ref eq))))))
+                           (br $handle_exception))))
                   ;; handle return
                   (return_call_ref $function_1 (local.get $res)
                      (local.tee $f
                         (struct.get $fiber $value (local.get $fiber)))
                      (struct.get $closure 0
-                        (ref.cast (ref $closure) (local.get $f))))))
+                        (ref.cast (ref $closure) (local.get $f)))))
+            (local.set $continuation)
+            (local.set $val)
             ;; handle effect
-            (struct.set $fiber $cont (local.get $fiber)
-               (tuple.extract 2 1 (local.get $resume_res)))
+            (struct.set $fiber $continuation (local.get $fiber)
+               (local.get $continuation))
+(@if (< $ocaml_version (5 6 0))
+(@then
             (return_call_ref $function_3
-               (tuple.extract 2 0 (local.get $resume_res))
+               (local.get $val)
                (array.new_fixed $block 3 (ref.i31 (global.get $cont_tag))
                   (local.get $fiber)
                   (local.get $fiber))
@@ -178,40 +205,118 @@
                (local.tee $f
                   (struct.get $fiber $effect (local.get $fiber)))
                (struct.get $closure_3 1
-                  (ref.cast (ref $closure_3) (local.get $f))))))
+                  (ref.cast (ref $closure_3) (local.get $f))))
+)
+(@else
+            (return_call_ref $function_2
+               (local.get $val)
+               (array.new_fixed $block 3 (ref.i31 (global.get $cont_tag))
+                  (local.get $fiber)
+                  (local.get $fiber))
+               (local.tee $f
+                  (struct.get $fiber $effect (local.get $fiber)))
+               (struct.get $closure_2 1
+                  (ref.cast (ref $closure_2) (local.get $f))))
+))))
       ;; handle exception
       (return_call_ref $function_1 (local.get $exn)
          (local.tee $f
             (struct.get $fiber $exn (local.get $fiber)))
          (struct.get $closure 0 (ref.cast (ref $closure) (local.get $f)))))
 
+   (func $resume_identity
+      (param $x (ref eq)) (param (ref eq)) (result (ref eq))
+      (local.get $x))
+
+   (global $resume_identity (ref $closure)
+      (struct.new $closure (ref.func $resume_identity)))
+
+   (func $resume_raise
+      (param $exn (ref eq)) (param (ref eq)) (result (ref eq))
+      (throw $ocaml_exception (local.get $exn)))
+
+   (global $resume_raise (ref $closure)
+      (struct.new $closure (ref.func $resume_raise)))
+
+   ;; Resume the continuation, returning [$v] to the perform site.
+   (func (export "%continue")
+      (param $vfiber (ref eq)) (param $v (ref eq)) (param $tail (ref eq))
+      (result (ref eq))
+      (return_call $resume_fiber
+         (local.get $vfiber) (global.get $resume_identity)
+         (local.get $v) (local.get $tail)))
+
+   ;; Resume the continuation, raising [$exn] at the perform site.
+   (func (export "%discontinue")
+      (param $vfiber (ref eq)) (param $exn (ref eq)) (param $tail (ref eq))
+      (result (ref eq))
+      (return_call $resume_fiber
+         (local.get $vfiber) (global.get $resume_raise)
+         (local.get $exn) (local.get $tail)))
+
+   ;; As %discontinue; backtraces are not supported, so [$bt] is ignored.
+   (func (export "%discontinue_with_backtrace")
+      (param $vfiber (ref eq)) (param $exn (ref eq)) (param $bt (ref eq))
+      (param $tail (ref eq)) (result (ref eq))
+      (return_call $resume_fiber
+         (local.get $vfiber) (global.get $resume_raise)
+         (local.get $exn) (local.get $tail)))
+
    ;; Perform
 
+(@if (< $ocaml_version (5 6 0))
+(@then
    (func (export "%reperform")
-      (param $eff (ref eq)) (param $cont (ref eq)) (param $tail (ref eq))
+      (param $eff (ref eq)) (param $continuation (ref eq)) (param $tail (ref eq))
       (result (ref eq))
-      (local $res (tuple (ref eq) (ref eq)))
-      (local.set $res (suspend $effect (local.get $eff)))
-      (return_call $resume
+      (local $res_0 (ref eq)) (local $res_1 (ref eq))
+      (suspend $effect (local.get $eff))
+      (local.set $res_1)
+      (local.set $res_0)
+      (return_call $resume_fiber
          (ref.as_non_null
             (array.get $block
-               (ref.cast (ref $block) (local.get $cont))
+               (ref.cast (ref $block) (local.get $continuation))
                (i32.const 1)))
-         (tuple.extract 2 0 (local.get $res))
-         (tuple.extract 2 1 (local.get $res))
+         (local.get $res_0)
+         (local.get $res_1)
          (local.get $tail)))
+)
+(@else
+   (func (export "%reperform")
+      (param $eff (ref eq)) (param $continuation (ref eq)) (param $_tail (ref eq))
+      (result (ref eq))
+      (local $tail (ref eq))
+      (local $res_0 (ref eq)) (local $res_1 (ref eq))
+      (local.set $tail
+         (array.get $block (ref.cast (ref $block) (local.get $continuation))
+            (i32.const 2)))
+      (suspend $effect (local.get $eff))
+      (local.set $res_1)
+      (local.set $res_0)
+      (return_call $resume_fiber
+         (ref.as_non_null
+            (array.get $block
+               (ref.cast (ref $block) (local.get $continuation))
+               (i32.const 1)))
+         (local.get $res_0)
+         (local.get $res_1)
+         (local.get $tail)))
+))
 
    (func (export "%perform") (param $eff (ref eq)) (result (ref eq))
-      (local $res (tuple (ref eq) (ref eq)))
+      (local $res_0 (ref eq)) (local $res_1 (ref eq))
       (if (i32.eqz (global.get $effect_allowed))
          (then
             (return_call $raise_unhandled
                (local.get $eff) (ref.i31 (i32.const 0)))))
-      (local.set $res (suspend $effect (local.get $eff)))
-      (return_call_ref $function_1 (tuple.extract 2 1 (local.get $res))
-         (tuple.extract 2 0 (local.get $res))
+      (suspend $effect (local.get $eff))
+      (local.set $res_1)
+      (local.set $res_0)
+      (return_call_ref $function_1 (local.get $res_1)
+         (local.get $res_0)
          (struct.get $closure 0
-            (ref.cast (ref $closure) (tuple.extract 2 0 (local.get $res))))))
+            (ref.cast (ref $closure) (local.get $res_0)))))
 
    ;; Allocate a stack
 
@@ -222,32 +327,22 @@
          (struct.get $closure 0 (ref.cast (ref $closure) (local.get $f)))))
 
    (func (export "caml_alloc_stack")
-      (param $hv (ref eq)) (param $hx (ref eq)) (param $hf (ref eq))
+      (param $value (ref eq)) (param $exn (ref eq)) (param $effect (ref eq))
       (result (ref eq))
       (struct.new $fiber
-         (local.get $hv) (local.get $hx) (local.get $hf)
-         (cont.new $cont (ref.func $initial_cont))))
+         (local.get $value) (local.get $exn) (local.get $effect)
+         (global.get $null) (i32.const 0)
+         (cont.new $continuation (ref.func $initial_cont))))
 
    (func (export "%with_stack")
-      (param $hv (ref eq)) (param $hx (ref eq)) (param $hf (ref eq))
+      (param $value (ref eq)) (param $exn (ref eq)) (param $effect (ref eq))
       (param $f (ref eq)) (param $v (ref eq))
       (result (ref eq))
-      (return_call $resume
+      (return_call $resume_fiber
          (struct.new $fiber
-            (local.get $hv) (local.get $hx) (local.get $hf)
-            (cont.new $cont (ref.func $initial_cont)))
-         (local.get $f) (local.get $v)
-         (ref.i31 (i32.const 0))))
-
-   (func (export "%with_stack_bind")
-      (param $hv (ref eq)) (param $hx (ref eq)) (param $hf (ref eq))
-      (param $dyn (ref eq)) (param $bind (ref eq))
-      (param $f (ref eq)) (param $v (ref eq))
-      (result (ref eq))
-      (return_call $resume
-         (struct.new $fiber
-            (local.get $hv) (local.get $hx) (local.get $hf)
-            (cont.new $cont (ref.func $initial_cont)))
+            (local.get $value) (local.get $exn) (local.get $effect)
+            (global.get $null) (i32.const 0)
+            (cont.new $continuation (ref.func $initial_cont)))
          (local.get $f) (local.get $v)
          (ref.i31 (i32.const 0))))
 ))

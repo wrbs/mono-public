@@ -2,6 +2,8 @@
  (name ppx_unstring)
  (public_name unstring.ppx)
  (kind ppx_rewriter)
- (libraries base ppxlib)
+ (libraries base char_set ppxlib ppxlib_jane re unstring_from_re)
+ (ppx_runtime_libraries unstring)
  (preprocess
-  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality)))
+  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality
+    -dont-apply=assert,bench,debug_assert,expect_test,here,inline-test,log,module_timer)))

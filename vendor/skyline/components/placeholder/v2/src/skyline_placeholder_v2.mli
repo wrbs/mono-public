@@ -29,7 +29,7 @@ end
 (** [view] creates the placeholder element.
     - [?test_selector] - attaches a test attribute to the container
     - [?attrs] - additional attributes to apply to the container
-    - [?size] - determines the size of the placeholder
+    - [?size] - determines the size of the placeholder (default [`Sm])
     - [?color] - sets the color of the icon and title
     - [?icon] - an optional icon displayed above the title
     - [~title] - heading title text

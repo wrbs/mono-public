@@ -36,16 +36,33 @@
 (package_selection (
   ;; oxcaml-compiler is the real compiler package; ocaml-variants is a stub
   (include (
-    (ocaml           = 5.2.0)
-    (ocaml-variants  = 5.2.0+ox)
-    (oxcaml-compiler = 5.2.0minus40)))
-  (include ((ocaml-lsp-server = 1.19.0+ox2) ocamlformat))
+    (ocaml           = 5.4.0)
+    (ocaml-variants  = 5.4.0+ox)
+    (oxcaml-compiler = 5.4.0-ox9)))
+  (include ((ocaml-lsp-server = 1.24.0+ox) ocamlformat))
+  ;; the dune tool and the vendored dune libraries mono uses, from the same
+  ;; source (see [use_source_of] below)
+  (include (
+    (dune     = 3.22.2+ox)
+    (dune-rpc = 3.22.2+ox)
+    (stdune   = 3.22.2+ox)))
   (include (cinaps))
   (include_all_matching_version
     ;; this is highly specialized for getting latest version of all JS packages
     ;; in ox, probably no other use case
     (in_repo ox)
     (of_     core))
+  ;; the latest release dropped hardcaml_circuits (it moved to parameterised
+  ;; libraries, which the release tooling doesn't export yet) and so everything
+  ;; that depends on it: carry the last release of those against the rest
+  (include (
+    (hardcaml_axi                 = v0.18~preview.130.106+341)
+    (hardcaml_circuits            = v0.18~preview.130.106+341)
+    (hardcaml_computation_dsl     = v0.18~preview.130.106+341)
+    (hardcaml_hobby_boards_demos  = v0.18~preview.130.106+341)
+    (hardcaml_hobby_boards_kernel = v0.18~preview.130.106+341)
+    (hardcaml_paper_demo          = v0.18~preview.130.106+341)
+    (hardcaml_xilinx              = v0.18~preview.130.106+341)))
   ;; unnecesary dune-overlays matches (could complicate solver to resolve but
   ;; this works for now)
   (include (
@@ -71,6 +88,17 @@
   ;; custom for mono
   (include (decompress grace))))
 
+;; the held-back hardcaml packages above pin exact versions of the rest of the
+;; release, and only allow the compiler they were released with
+(unconstrained (
+  hardcaml_axi
+  hardcaml_circuits
+  hardcaml_computation_dsl
+  hardcaml_hobby_boards_demos
+  hardcaml_hobby_boards_kernel
+  hardcaml_paper_demo
+  hardcaml_xilinx))
+
 (vendoring (
   (exclude_pkgs (
     ocamlbuild
@@ -82,40 +110,35 @@
     oxcaml-compiler))
   ;; avoid naming conflicts where oxcaml repo splits same source into different
   ;; packages with different patches
-  (rename_dirs ())
+  (rename_dirs (
+    ;; no dev-repo in their opam files to name the dir after
+    (jsonrpc          ocaml-lsp)
+    (lsp              ocaml-lsp)
+    (ocaml-lsp-server ocaml-lsp)))
   ;; use another package's upstream source + patches, for when packages built from
   ;; the same source dir disagree
   (use_source_of (
-    ;; ox repo only bumped js_of_ocaml + js_of_ocaml-compiler to a newer commit
-    (js_of_ocaml-ppx      js_of_ocaml)
-    (js_of_ocaml-toplevel js_of_ocaml)
-    ;; same patches in a different order (they don't overlap)
-    (js_of_ocaml-compiler js_of_ocaml)
-    ;; ocaml-lsp-server+ox2 needs stdune < 3.22, and on oxcaml-compiler minus40
-    ;; the only allowed one is 3.20.2+ox1 (its patch is a superset of +ox's).
-    ;; The rest of the dune tree resolves to assorted versions, but it's one
-    ;; source dir so build it all from stdune's source
+    ;; one source dir, but only js_of_ocaml-compiler has a patch (an extra
+    ;; library)
+    (js_of_ocaml          js_of_ocaml-compiler)
+    (js_of_ocaml-ppx      js_of_ocaml-compiler)
+    (js_of_ocaml-runtime  js_of_ocaml-compiler)
+    ;; only angstrom has an +ox version
+    (angstrom-async angstrom)
+    ;; the dune tree resolves to assorted versions, but it's one source dir so
+    ;; build it all from stdune's source
     (chrome-trace    stdune)
     (dune            stdune)
     (dune-build-info stdune)
     (dune-rpc        stdune)
     (dyn             stdune)
+    (fs-io           stdune)
     (ocamlc-loc      stdune)
     (ordering        stdune)
+    (top-closure     stdune)
     (xdg             stdune)))
   ;; replace a package's upstream source (keeping its own patches)
-  (source_overrides (
-    ;; merlin-lib/ocaml-index+ox2 are built from external/merlin of a post-minus39
-    ;; oxcaml commit, which can't read minus40's .cmi files: use the minus40 tag
-    ;; (same tarball as oxcaml-compiler)
-    (merlin-lib
-     ((urls (https://github.com/oxcaml/oxcaml/archive/refs/tags/5.2.0minus-40.tar.gz))
-      (hashes (
-        sha256=c051836f1c84dc359dc0bca4590c2e93a8a609094d13c8edcdb0ec579caced11))))
-    (ocaml-index
-     ((urls (https://github.com/oxcaml/oxcaml/archive/refs/tags/5.2.0minus-40.tar.gz))
-      (hashes (
-        sha256=c051836f1c84dc359dc0bca4590c2e93a8a609094d13c8edcdb0ec579caced11))))))
+  (source_overrides ())
   ;; exclude source dirs, no matter what packages provided them
   (exclude_dirs (ocaml bytes))
   ;; custom commands in the opam file that need to run before the build
@@ -124,15 +147,6 @@
    ;; rather than dune's vendored copies (same module names)
    (dune_ ((rm -rf vendor/csexp vendor/pp)))
    (merlin (
-      ;; merlin-lib/ocaml-index+ox2 are built from external/merlin in the
-      ;; oxcaml compiler source: keep only that
-      (bash
-       -O
-       extglob
-       -O
-       dotglob
-       -c
-       "rm -rf !(external) && mv external/merlin/* . && rm -rf external")
       (rm
       -f
       src/ocaml/preprocess/parser_raw.ml

@@ -1,0 +1,6 @@
+(library
+ (name sockaddr_async)
+ (public_name netlib.sockaddr.async)
+ (libraries async core sockaddr sockaddr_unix)
+ (preprocess
+  (pps ppx_jane)))

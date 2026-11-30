@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type type_case =
@@ -64,39 +64,34 @@ let opaque_attribute =
 *)
 let find_minimum_parameters_needed ~total_params ~core_type =
   let parameter_name_to_index =
-    List.foldi
-      total_params
-      ~init:(Map.empty (module String))
-      ~f:(fun index acc (ctype, _) ->
-        match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
-        | Ptyp_var (name, _) -> Map.set acc ~key:name ~data:index
-        | _ -> acc)
+    List.foldi total_params ~init:String.Map.empty ~f:(fun index acc (ctype, _) ->
+      match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
+      | Ptyp_var (name, _) -> String.Map.set acc ~key:name ~data:index
+      | _ -> acc)
   in
   let finder_of_types =
     object
-      inherit [(label, Base.String.comparator_witness) Set.t] Ast_traverse.fold as super
+      inherit [String.Set.t] Ast_traverse.fold as super
 
       method! core_type ctype acc =
         let acc =
           match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ctype.ptyp_desc with
-          | Ptyp_var (name, _) -> Set.add acc name
+          | Ptyp_var (name, _) -> String.Set.add acc name
           | _ -> acc
         in
         super#core_type ctype acc
     end
   in
-  let parameters_needed =
-    finder_of_types#core_type core_type (Set.empty (module String))
-  in
+  let parameters_needed = finder_of_types#core_type core_type String.Set.empty in
   let needed_parameters_as_parameter_list =
     List.filter total_params ~f:(fun (param_type, _) ->
       match Ppxlib_jane.Shim.Core_type_desc.of_parsetree param_type.ptyp_desc with
-      | Ptyp_var (name, _) -> Set.mem parameters_needed name
+      | Ptyp_var (name, _) -> String.Set.mem parameters_needed name
       | _ -> false)
   in
   let needed_parameters_as_id_list =
-    Set.fold parameters_needed ~init:[] ~f:(fun acc parameter_name_needed ->
-      match Map.find parameter_name_to_index parameter_name_needed with
+    String.Set.fold parameters_needed ~init:[] ~f:(fun acc parameter_name_needed ->
+      match String.Map.find parameter_name_to_index parameter_name_needed with
       | Some id -> id :: acc
       | None -> acc)
   in
@@ -277,7 +272,7 @@ let is_valid_subproduct_tree types_that_are_currently_being_defined td =
        | Some _ ->
          (match name with
           | { txt = Lident name; _ }
-            when Set.mem types_that_are_currently_being_defined name ->
+            when String.Set.mem types_that_are_currently_being_defined name ->
             Location.raise_errorf
               ~loc:ctype.ptyp_loc
               "typed_field's subproducts cannot be attached to other types that are \
@@ -309,7 +304,7 @@ let is_valid_subproduct_tree types_that_are_currently_being_defined td =
          somewhere deeper? "
     | Some _, _, Ptyp_constr ({ txt = name; _ }, _) ->
       if match name with
-         | Lident name -> Set.mem types_that_are_currently_being_defined name
+         | Lident name -> String.Set.mem types_that_are_currently_being_defined name
          | _ -> false
       then
         Location.raise_errorf
@@ -323,7 +318,7 @@ let is_valid_subproduct_tree types_that_are_currently_being_defined td =
         ~ignore_current_type:true
     | _, Some _, Ptyp_constr ({ txt = name; _ }, _) ->
       if match name with
-         | Lident name -> Set.mem types_that_are_currently_being_defined name
+         | Lident name -> String.Set.mem types_that_are_currently_being_defined name
          | _ -> false
       then
         Location.raise_errorf
@@ -374,10 +369,8 @@ let is_mli_creation_supported td =
 let check_at_least_one_valid_mli_creation ~loc rec_flag tds =
   raise_if_nonrec ~loc rec_flag;
   let types_that_are_currently_being_defined =
-    List.fold
-      tds
-      ~init:(Set.empty (module String))
-      ~f:(fun acc td -> Set.add acc td.ptype_name.txt)
+    List.fold tds ~init:String.Set.empty ~f:(fun acc td ->
+      String.Set.add acc td.ptype_name.txt)
   in
   match
     List.filter tds ~f:is_mli_creation_supported
@@ -396,10 +389,8 @@ let is_supported td = List.exists [ is_record; is_unit; is_tuple ] ~f:(fun f -> 
 let check_at_least_one_supported_type ~loc rec_flag tds =
   raise_if_nonrec ~loc rec_flag;
   let types_that_are_currently_being_defined =
-    List.fold
-      tds
-      ~init:(Set.empty (module String))
-      ~f:(fun acc td -> Set.add acc td.ptype_name.txt)
+    List.fold tds ~init:String.Set.empty ~f:(fun acc td ->
+      String.Set.add acc td.ptype_name.txt)
   in
   match
     ( List.filter tds ~f:is_supported
@@ -499,6 +490,7 @@ module Gen_struct = struct
       | None -> []
     in
     typed_field_modules @ superset_field_fns
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_structure ~loc tds
   ;;
 end
 
@@ -782,6 +774,7 @@ module Gen_sig = struct
       | None -> []
     in
     typed_field_modules @ superset_field_fns
+    |> Ppxlib_jane.suppress_imprecise_kind_annotation_warning_in_signature ~loc tds
   ;;
 end
 

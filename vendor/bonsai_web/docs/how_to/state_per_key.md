@@ -5,11 +5,12 @@ some `'a Bonsai.t`, each keyed by a unique `'a`, while only displaying
 one at a time. It is a special case of `Bonsai.assoc` with exactly one
 active branch.
 
-Some cases where `scope_model` is useful: - State needs to be reset so
-that it can be used with a different value (e.g. you were editing User
-A, now you're editing User B) - The lifecycle of the value is important;
-for example, you want to register/remove event listeners that depend on
-your value
+Some cases where `scope_model` is useful:
+
+-   State needs to be reset so that it can be used with a different
+    value (e.g. you were editing User A, now you're editing User B)
+-   The lifecycle of the value is important; for example, you want to
+    register/remove event listeners that depend on your value
 
 ## Multiple copies with assoc
 
@@ -79,27 +80,19 @@ owns its own state.
 ## `Scope_model` and Lifecycles
 
 `scope_model` will run any `on_deactivate` and `on_activate` [lifecycle
-handlers](./lifecycles.md) defined inside of `for_` whenever `on`
-changes. `on_deactivate` will run first, and have access to state
-corresponding to the old value of `on`. Then, `on_activate` will run
-with access to state for the new `on`.
+handlers](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events)
+defined inside of `for_` whenever `on` changes. `on_deactivate` will run
+first, and have access to state corresponding to the old value of `on`.
+Then, `on_activate` will run with access to state for the new `on`.
 
-```{=html}
-<aside>
-```
-We also used [Bonsai's form library](./forms.md)!
-```{=html}
-</aside>
-```
 ## The Underlying Machinery
 
-Recall from the [state
-chapter](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md#state)
-that Bonsai aggregates and stores all state centrally. But
-`Bonsai.assoc`s need a dynamic number state copies: one for each key.
-These states all have the same static structure though, so we can just
-use a big `Map.t`.
+Recall from the [quick start](/docs/quick_start.md#state) that Bonsai
+aggregates and stores all state centrally. But `Bonsai.assoc`s need a
+dynamic number state copies: one for each key. These states all have the
+same static structure though, so we can just use a big `Map.t`.
 
-`scope_model` is implemented as a `Bonsai.assoc`, who's input map is
+`scope_model` is implemented as a `Bonsai.assoc`, whose input map is
 `Map.of_alist_exn [THE_CURRENT_KEY, ()]`: that's how we get state
 retention and lifecycles on key change.
+

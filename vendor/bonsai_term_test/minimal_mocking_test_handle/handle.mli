@@ -13,6 +13,7 @@ type 'ret common_handle_args :=
   -> ?time_source:Time_source.t
   -> ?optimize:bool
   -> ?target_frames_per_second:float
+  -> ?instrumentation:Bonsai_driver.Instrumentation.Packed.t
   -> ?cap:Bonsai_term_test.Capability.t
   -> ?file_descriptors:(unit -> File_descriptors.t Deferred.t)
   -> dimensions:Dimensions.t

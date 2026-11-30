@@ -6,7 +6,7 @@ let create ~supported_versions =
 ;;
 
 let earliest_valid_version_number = 1
-let actual_latest_version_number = 11
+let actual_latest_version_number = 13
 
 let forced_rpc_version_number_upper_bound_env_var =
   "ASYNC_RPC_FORCE_PROTOCOL_VERSION_NUMBER_UPPER_BOUND"
@@ -47,6 +47,8 @@ let versions_range start stop =
     (clamp_version_number ~min:start stop)
 ;;
 
+let v13 = create ~supported_versions:(versions_range 1 13)
+let v12 = create ~supported_versions:(versions_range 1 12)
 let v11 = create ~supported_versions:(versions_range 1 11)
 let v10 = create ~supported_versions:(versions_range 1 10)
 let v9 = create ~supported_versions:(versions_range 1 9)
@@ -61,6 +63,8 @@ let v1 = create ~supported_versions:[ 1 ]
 
 (* [latest] is used as the [Connection]'s default header *)
 let latest = create ~supported_versions:(versions_range 1 latest_version_number)
+let v13_at_least_v7 = create ~supported_versions:(versions_range 7 13)
+let v12_at_least_v7 = create ~supported_versions:(versions_range 7 12)
 let v11_at_least_v7 = create ~supported_versions:(versions_range 7 11)
 let v10_at_least_v7 = create ~supported_versions:(versions_range 7 10)
 let v9_at_least_v7 = create ~supported_versions:(versions_range 7 9)

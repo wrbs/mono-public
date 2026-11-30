@@ -3,7 +3,7 @@ open! Async
 open! Import
 
 let run () =
-  let root = Jenga_rules_integration.blocking_root () |> ok_exn in
+  let root = Build_rules_integration.blocking_root_exn () in
   let prog = root ^/ "lib/fzf/test/bin/fd_leaker.exe" in
   Process.run ~prog ~args:[] ()
 ;;

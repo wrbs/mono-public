@@ -27,7 +27,7 @@ module Focus : sig
     :  ?name_for_testing:string
     -> ?prevent_scroll:bool
     -> unit
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> t Bonsai.t
 
   (** [on_activate] will focus the element that the returned attr is attached to when this
@@ -43,7 +43,7 @@ module Focus : sig
     :  ?name_for_testing:string
     -> ?prevent_scroll:bool
     -> unit
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> Vdom.Attr.t Bonsai.t
 end
 
@@ -73,7 +73,7 @@ val set_document_title : string -> unit Effect.t
 
     **JSDom**: When running in JSDom, [on_change_set_document_title] will just print that
     the title is being set. *)
-val on_change_set_document_title : string Bonsai.t -> local_ Bonsai.graph -> unit
+val on_change_set_document_title : string Bonsai.t -> Bonsai.graph @ local -> unit
 
 (** [of_js_promise] takes a JavaScript promise and converts it into a
     ['a Or_error.t Effect.t].

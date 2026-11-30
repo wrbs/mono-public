@@ -3,4 +3,4 @@
  (public_name expectable)
  (libraries textutils.ascii_table_kernel base.composition_infix core)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

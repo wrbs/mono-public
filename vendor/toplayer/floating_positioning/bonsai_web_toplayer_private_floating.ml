@@ -8,6 +8,7 @@ module Match_anchor_side = Update_position.Match_anchor_side
 module Position = struct
   type t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -37,7 +38,15 @@ module Anchor = struct
 
   let sexp_of_t (_ : t) = Sexp.Atom "<anchor>"
   let equal : t -> t -> bool = phys_equal
-  let of_element element = { anchor = `Dom element; strategy = Absolute }
+
+  let of_element ?(strategy = `Absolute) element =
+    let strategy =
+      match strategy with
+      | `Absolute -> Strategy.Absolute
+      | `Fixed -> Strategy.Fixed
+    in
+    { anchor = `Dom element; strategy }
+  ;;
 
   let of_function strategy get_bounding_client_rect =
     { anchor =
@@ -104,13 +113,16 @@ let update_position
   offset
   strategy
   =
-  let side =
+  let placement_strategy =
+    let open Update_position in
+    let open Placement_strategy in
     match position with
-    | Position.Auto -> None
-    | Top -> Some Update_position.Side.Top
-    | Bottom -> Some Bottom
-    | Left -> Some Left
-    | Right -> Some Right
+    | Position.Auto -> Automatic
+    | Auto_vertical -> Automatic_restricted_to Nonempty_list.[ Side.Top; Bottom ]
+    | Top -> Fixed Side.Top
+    | Bottom -> Fixed Bottom
+    | Left -> Fixed Left
+    | Right -> Fixed Right
   in
   let alignment =
     match alignment with
@@ -123,7 +135,7 @@ let update_position
     ~floating
     ~match_anchor_side_length
     ~arrow_selector
-    side
+    placement_strategy
     alignment
     offset
     strategy
@@ -227,7 +239,7 @@ module Position_element = struct
   end
 
   include Impl
-  include Vdom.Attr.Hooks.Make (Impl)
+  include Vdom.Attr.Hooks.Make_js_of_ocaml (Impl)
 end
 
 let hook_name = "floating_positioning_virtual"

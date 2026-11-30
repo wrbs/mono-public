@@ -1,0 +1,9 @@
+(library
+ (name ppx_inline_functor)
+ (public_name ppx_inline_functor)
+ (kind ppx_rewriter)
+ (libraries base compiler-libs.common ppx_helpers ppx_template.expander
+   ppxlib)
+ (preprocess
+  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality
+    -dont-apply=assert,bench,debug_assert,expect_test,here,inline-test,log,module_timer)))

@@ -3,13 +3,14 @@
 (** A linear mutable cell that can be either empty or full (i.e., hold a single unique
     value at a time). *)
 
+open! Base
 open Await_kernel
 
 (** An ['a Mvar.t] is a mutable cell that is either empty or contains a single value of
     type ['a]. One can {!put} new values, and wait to read the value with {!take}.
 
     Mvars are entirely linear - every {!put} value is {!take}n exactly once. *)
-type !'a t : value mod contended non_float portable
+type !'a t : sync_data with 'a @@ contended portable
 
 (** [create ()] returns a new empty mvar.
 

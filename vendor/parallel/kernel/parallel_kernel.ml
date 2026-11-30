@@ -54,8 +54,8 @@ module For_scheduler = struct
   let callback queue =
     let queue = Stack_pointer.Imm.to_ptr queue in
     Stack_pointer.use queue ~f:(function [@inline]
-      | None | Some Sequential -> ()
-      | Some (Parallel { password; queue; scheduler; _ }) ->
+      | None | Some { aliased = Sequential } -> ()
+      | Some { aliased = Parallel { password; queue; scheduler; _ } } ->
         Capsule.Data.Local.iter queue ~password ~f:(fun [@inline] queue ->
           Runqueue.add_tokens queue Env.heartbeat_promotions;
           if TLS.get heartbeat_mask = 0 then promote queue ~scheduler)
@@ -77,7 +77,7 @@ module For_scheduler = struct
   ;;
 
   let await t terminator = exclave_
-    match t with
+    match t.aliased with
     | Sequential -> (Await.Expert.create [@alloc stack]) ~sync:Sync.blocking ~terminator
     | Parallel _ ->
       let sync #({ portended = t }, { global = trigger }) =
@@ -98,7 +98,7 @@ module For_testing = struct
   end
 end
 
-let sequential = Sequential
+let sequential = { aliased = Sequential }
 let sync _ = Sync.blocking
 
 module Lazy = Await_sync.Expert.Lazy.Make (struct
@@ -112,14 +112,14 @@ module Lazy = Await_sync.Expert.Lazy.Make (struct
   end)
 
 let[@inline] [@loop] [@unroll] [@tail_mod_cons] rec unwrap
-  : type l. l Hlist.Gen(Result).t @ local -> l Hlist.t
+  : type l. l Hlist.Make(Result).t @ local -> l Hlist.t
   = function
   | [] -> []
   | a :: aa -> Result.ok_exn a :: unwrap aa
 ;;
 
 let[@inline] [@loop] [@unroll] rec unwrap_local
-  : type l. l Hlist.Gen(Result).t @ local -> l Hlist.Gen(Modes.Global).t @ local
+  : type l. l Hlist.Make(Result).t @ local -> l Hlist.Make(Modes.Global).t @ local
   =
   function%exclave
   | [] -> []
@@ -134,12 +134,17 @@ let[@inline] [@loop] [@unroll] rec unwrap_local
 
 let[@inline] unwrap_encapsulated (first : _ Result.t) rest : _ Hlist.t =
   let[@inline] [@loop] [@unroll] [@tail_mod_cons] rec unwrap_tail
-    : type l. l Hlist.Gen(Result.Capsule).t @ contended local unique -> l Hlist.t
+    : type l. l Hlist.Make(Result.Capsule).t @ contended local unique -> l Hlist.t
     = function
     | [] -> []
     | a :: aa -> Result.Capsule.unwrap_ok_exn a :: unwrap_tail aa
   in
-  Result.ok_exn first :: unwrap_tail rest
+  let first =
+    (* NB: need to evaluate this before constructing the result list so we keep the "raise
+       the leftmost exception" behavior of [unwrap] *)
+    Result.ok_exn first
+  in
+  first :: unwrap_tail rest
 ;;
 
 let[@inline] use_tokens ~queue ~password ~scheduler =
@@ -148,7 +153,8 @@ let[@inline] use_tokens ~queue ~password ~scheduler =
   [@nontail]
 ;;
 
-let[@inline] has_tokens = function
+let[@inline] has_tokens t =
+  match t.aliased with
   | Sequential -> false
   | Parallel { queue; password; _ } ->
     Capsule.Data.Local.extract queue ~password ~f:(fun [@inline] (queue : Runqueue.t) ->
@@ -157,7 +163,7 @@ let[@inline] has_tokens = function
 ;;
 
 let[@inline] heartbeat t ~n =
-  match t with
+  match t.aliased with
   | Sequential -> ()
   | Parallel { queue; password; scheduler; _ } ->
     Capsule.Data.Local.iter queue ~password ~f:(fun [@inline] queue ->
@@ -168,22 +174,24 @@ let[@inline] heartbeat t ~n =
 
 let[@inline] with_jobs t ~queue ~password f ff = exclave_
   let (P current) = Capsule.current () in
-  let f = Capsule.Data.Local.wrap_once ~access:current f in
+  let f = (Capsule.Data.Local.wrap [@mode once]) ~access:current f in
   let { many = { contended = { forkable = first, rest } } } =
     (Capsule.Password.with_current [@mode local])
       current
       (fun [@inline] current -> exclave_
          let[@inline] f (t : t) =
            (Capsule.access ~password:current ~f:(fun [@inline] access ->
-              let f = Capsule.Data.Local.unwrap_once ~access f in
+              let f = (Capsule.Data.Local.unwrap [@mode once]) ~access f in
               { aliased_many = Capsule.Data.wrap ~access (f t) }))
              .aliased_many
          in
          { many =
              { contended =
-                 Capsule.access_local ~password ~f:(fun [@inline] access -> exclave_
-                   let queue = Capsule.Data.Local.unwrap ~access queue in
-                   { forkable = Runqueue.with_jobs queue f ff t })
+                 (Capsule.access [@mode local unique])
+                   ~password
+                   ~f:(fun [@inline] access -> exclave_
+                     let queue = Capsule.Data.Local.unwrap ~access queue in
+                     { forkable = Runqueue.with_jobs queue f ff t })
              }
          })
   in
@@ -192,14 +200,17 @@ let[@inline] with_jobs t ~queue ~password f ff = exclave_
 
 module Seq = struct
   let[@inline never] for_ t ~start ~stop ~f =
-    for i = start to stop - 1 do
-      f t i
-    done
+    if start < stop
+    then
+      for i = start to stop - 1 do
+        f t i
+      done
   ;;
 
   let[@inline never] fork_join t ff =
     let[@inline] [@loop] rec aux
-      : type l. l Hlist.Gen(Thunk).t @ local once -> l Hlist.Gen(Result).t @ local unique
+      : type l.
+        l Hlist.Make(Thunk).t @ local once -> l Hlist.Make(Result).t @ local unique
       = function
       | [] -> []
       | f :: ff ->
@@ -252,7 +263,7 @@ end
 
 module Biased = struct
   let[@inline] fork_join2 t f1 f2 =
-    match t with
+    match t.aliased with
     | Sequential -> Seq.fork_join2 t f1 f2
     | Parallel { queue; password; scheduler; _ } ->
       use_tokens ~queue ~password ~scheduler;
@@ -262,7 +273,7 @@ module Biased = struct
   ;;
 
   let[@inline] fork_join3 t f1 f2 f3 =
-    match t with
+    match t.aliased with
     | Sequential -> Seq.fork_join3 t f1 f2 f3
     | Parallel { queue; password; scheduler; _ } ->
       use_tokens ~queue ~password ~scheduler;
@@ -272,7 +283,7 @@ module Biased = struct
   ;;
 
   let[@inline] fork_join4 t f1 f2 f3 f4 =
-    match t with
+    match t.aliased with
     | Sequential -> Seq.fork_join4 t f1 f2 f3 f4
     | Parallel { queue; password; scheduler; _ } ->
       use_tokens ~queue ~password ~scheduler;
@@ -282,7 +293,7 @@ module Biased = struct
   ;;
 
   let[@inline] fork_join5 t f1 f2 f3 f4 f5 =
-    match t with
+    match t.aliased with
     | Sequential -> Seq.fork_join5 t f1 f2 f3 f4 f5
     | Parallel { queue; password; scheduler; _ } ->
       use_tokens ~queue ~password ~scheduler;
@@ -304,8 +315,8 @@ module Magic = struct
     = "%identity"
 end
 
-let[@inline] fork_join (type l) t (ff : l Hlist.Gen(Thunk).t) : l Hlist.t =
-  match t with
+let[@inline] fork_join (type l) t (ff : l Hlist.Make(Thunk).t) : l Hlist.t =
+  match t.aliased with
   | Sequential -> Seq.fork_join t ff
   | Parallel { queue; password; scheduler; _ } ->
     use_tokens ~queue ~password ~scheduler;
@@ -361,7 +372,10 @@ let[@inline] for_ t ~start ~stop ~f =
          granularity. Otherwise, the fork splits the remaining work and resets [grain].
          This strategy aggregates cheap iterations into sequential blocks while avoiding
          blocking on expensive iterations. *)
-      let pivot = Int.min (start + grain) stop in
+      let pivot =
+        let pivot = start + grain in
+        Bool.select (pivot < start) stop (Int.min pivot stop)
+      in
       Stack_pointer.unsafe_with_value t ~f:(fun [@inline] t_ptr ->
         let #((), ()) =
           fork_join2
@@ -374,7 +388,12 @@ let[@inline] for_ t ~start ~stop ~f =
               (* We get a physically distinct [t] iff we were stolen. *)
               if Stack_pointer.unsafe_with_value t ~f:(fun [@inline] t_ptr' ->
                    Stack_pointer.equal t_ptr t_ptr')
-              then aux t ~start:pivot ~stop ~grain:(grain lsl 1)
+              then (
+                let grain =
+                  let grow = grain lsl 1 in
+                  Bool.select (grow > 0) grow grain
+                in
+                aux t ~start:pivot ~stop ~grain)
               else
                 (* [fork] resets [grain], so worst-case stack depth is θ(log^2(n)). *)
                 fork t ~start:pivot ~stop)
@@ -385,7 +404,8 @@ let[@inline] for_ t ~start ~stop ~f =
     if start >= stop
     then ()
     else (
-      let chunk = (stop - start) / 2 in
+      (* The positive distance may not fit in a signed integer. *)
+      let chunk = (stop - start) lsr 1 in
       let pivot = start + chunk in
       let #((), ()) =
         fork_join2
@@ -395,7 +415,7 @@ let[@inline] for_ t ~start ~stop ~f =
       in
       ())
   in
-  match t with
+  match t.aliased with
   | Sequential -> Seq.for_ t ~start ~stop ~f
   | Parallel _ -> aux t ~start ~stop ~grain:1
 ;;

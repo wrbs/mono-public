@@ -4,4 +4,4 @@
  (ocamlopt_flags :standard -flambda2-inline-max-depth 10)
  (libraries core float_array float_u sexplib)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

@@ -5,8 +5,9 @@ open! Import
 let debug_on_find_state = ref ignore
 
 module%template
-  [@mode m = (global, local)] Make (Key : sig
-    type t [@@deriving sexp_of, hash, (compare [@mode m])]
+  [@mode m = (global, local)]
+  Make (Key : sig
+    type t [@@deriving sexp_of, hash, (compare [@mode.explicit m])]
   end) =
 struct
   module Tag = struct

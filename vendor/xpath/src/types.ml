@@ -4,14 +4,14 @@ module Path_kind = struct
   type t =
     | Absolute
     | Relative
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Equality_op = struct
   type t =
     | Equal
     | Not_equal
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Relational_op = struct
@@ -20,14 +20,14 @@ module Relational_op = struct
     | Less_than_or_equal
     | Greater_than
     | Greater_than_or_equal
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Additive_op = struct
   type t =
     | Add
     | Subtract
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Multiplicative_op = struct
@@ -35,7 +35,7 @@ module Multiplicative_op = struct
     | Multiply
     | Divide
     | Modulo
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 type step =
@@ -94,7 +94,7 @@ and path =
   { path : relative_path
   ; kind : Path_kind.t
   }
-[@@deriving sexp_of, compare]
+[@@deriving sexp_of, compare ~localize]
 
 module To_string = struct
   let to_string_with_separator ~sep ~f ~buffer list =
@@ -320,13 +320,13 @@ module Step = struct
     ; node_test : Node_test.t
     ; predicates : predicate list [@sexp.list]
     }
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 end
 
 module Predicate = struct
   include (val To_string.(make_signature predicate_to_string))
 
-  type t = predicate [@@deriving sexp_of, compare]
+  type t = predicate [@@deriving sexp_of, compare ~localize]
 end
 
 module Expression = struct
@@ -336,7 +336,7 @@ module Expression = struct
     | Or of t list
     | And of t list
     | Expression of equality_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Equality_expression = struct
@@ -346,7 +346,7 @@ module Equality_expression = struct
   type t = equality_expression =
     | Value of relational_expression
     | Operation of Op.t * t * relational_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Relational_expression = struct
@@ -356,7 +356,7 @@ module Relational_expression = struct
   type t = relational_expression =
     | Value of additive_expression
     | Operation of Op.t * t * additive_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Additive_expression = struct
@@ -366,7 +366,7 @@ module Additive_expression = struct
   type t = additive_expression =
     | Value of multiplicative_expression
     | Operation of Op.t * t * multiplicative_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Multiplicative_expression = struct
@@ -376,7 +376,7 @@ module Multiplicative_expression = struct
   type t = multiplicative_expression =
     | Value of unary_expression
     | Operation of Op.t * t * unary_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Unary_expression = struct
@@ -385,7 +385,7 @@ module Unary_expression = struct
   type t = unary_expression =
     | Value of union_expression
     | Negation of t
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Union_expression = struct
@@ -394,7 +394,7 @@ module Union_expression = struct
   type t = union_expression =
     | Value of path_expression
     | Union of t * path_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Path_expression = struct
@@ -403,13 +403,13 @@ module Path_expression = struct
   type t = path_expression =
     | Path of path
     | Filter of filter_expression * relative_path option
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Filter_expression = struct
   include (val To_string.(make_signature filter_expression_to_string))
 
-  type t = filter_expression [@@deriving sexp_of, compare]
+  type t = filter_expression [@@deriving sexp_of, compare ~localize]
 end
 
 module Primary_expression = struct
@@ -421,11 +421,11 @@ module Primary_expression = struct
     | Variable_reference of Qualified_name.t
     | Number of float
     | Function_call of Qualified_name.t * expression list
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Relative_path = struct
-  type t = step list [@@deriving sexp_of, compare]
+  type t = step list [@@deriving sexp_of, compare ~localize]
 end
 
 module Path = struct
@@ -436,5 +436,5 @@ module Path = struct
     { path : relative_path
     ; kind : Path_kind.t
     }
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 end

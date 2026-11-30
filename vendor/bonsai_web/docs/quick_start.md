@@ -7,24 +7,24 @@ easily parsed.
 
 ## Writing HTML with `ppx_html`
 
+In Bonsai, we create reusable components that return markup. These
+components can be composed together to build user interfaces.
+
 `ppx_html` is a syntax extension that lets you write HTML-like markup
 directly in OCaml code, similar to JSX in React. It converts your HTML
 tags into calls to `Vdom.Node` functions at compile time.
 
-In Bonsai, we create reusable functions that return markup. These
-functions can be composed together to build user interfaces.
-
-**Important constraint:** A `ppx_html` block must return a single root
-node. If you need multiple sibling nodes, wrap them in a parent element
-like `<div></div>` or use a fragment `<></>`.
+A `ppx_html` block must return a single root node. If you need multiple
+sibling nodes, wrap them in a parent element like `<div></div>` or use a
+fragment `<></>`.
 
 ``` ocaml
 (* Multiple root nodes - use a fragment *)
 {%html|
-  <>
-    <h1>Welcome</h1>
-    <p>This is my page</p>
-  </>
+ <>
+   <h1>Welcome</h1>
+   <p>This is my page</p>
+ </>
 |}
 ```
 
@@ -48,11 +48,14 @@ Any HTML tag with a corresponding function in `Vdom.Node` can be used in
 
 ``` ocaml
 {%html|
-  <div>
-    <h1>Title</h1>
-    <span>Here is a span</span>
-    <form><label>Here is a label</label><input type="text" /></form>
-  </div>
+ <div>
+   <h1>Title</h1>
+   <span>Here is a span</span>
+   <form>
+     <label>Here is a label</label>
+     <input type="text" />
+   </form>
+ </div>
 |}
 ```
 
@@ -61,13 +64,18 @@ Any HTML tag with a corresponding function in `Vdom.Node` can be used in
 You can use OCaml values in your markup using different syntaxes
 depending on the value's type.
 
-**Rendering text:** - `#{string_value}` - renders a string variable as
-text - `%{value#Module}` - calls `Module.to_string value` and renders
-the result as text (works like `ppx_string`)
+**Rendering text:**
 
-**Rendering nodes:** - `%{node}` - inserts a `Vdom.Node.t` value -
-`*{node_list}` - inserts a `Vdom.Node.t list` - `?{node_option}` -
-inserts a `Vdom.Node.t option` (renders nothing if `None`)
+-   `#{string_value}` - renders a string variable as text
+-   `%{value#Module}` - calls `Module.to_string value` and renders the
+    result as text (works like `ppx_string`)
+
+**Rendering nodes:**
+
+-   `%{node}` - inserts a `Vdom.Node.t` value
+-   `*{node_list}` - inserts a `Vdom.Node.t list`
+-   `?{node_option}` - inserts a `Vdom.Node.t option` (renders nothing
+    if `None`)
 
 ``` ocaml
 let name = "Alice"
@@ -77,10 +85,10 @@ let optional_subtitle = Some {%html|<em>(new user)</em>|}
 
 let view =
   {%html|
-    <div>
-      #{name} is %{age#Int} years old. %{greeting_node}
-      ?{optional_subtitle}
-    </div>
+   <div>
+     #{name} is %{age#Int} years old. %{greeting_node}
+     ?{optional_subtitle}
+   </div>
   |}
 ;;
 ```
@@ -94,21 +102,18 @@ let view =
   let item_nodes =
     List.map items ~f:(fun item -> {%html|<li>#{item}</li>|})
   in
-  {%html|
-    <ul>
-      *{item_nodes}
-    </ul>
-  |}
+  {%html|<ul>*{item_nodes}</ul>|}
 ;;
 ```
 
 ### Rendering Components
 
-Components are reusable functions that return markup. There are two
-syntaxes for rendering them in `ppx_html`:
+There are two syntaxes for using components in `ppx_html`:
 
-**`<Module.path>` syntax** - Only works with literal module paths like
-`Card.view` - Cannot pass positional (unlabeled) arguments
+**`<Module.path>` syntax**
+
+-   Only works with literal module paths like `Card.view`
+-   Cannot pass positional (unlabeled) arguments
 
 ``` ocaml
 module Card = struct
@@ -119,32 +124,34 @@ end
 let view = {%html|<Card.view>Hello, world!</>|}
 ```
 
-**`<%{expression}>` syntax** (general form) - Can use any OCaml
-expression: local variables, conditionals, function calls - Can pass
-positional arguments
+**`<%{expression}>` syntax**
+
+-   More general, since it can use any OCaml expression: local
+    variables, conditionals, function calls, etc
+-   Can pass positional arguments
 
 ``` ocaml
 (* Note the positional `header` argument *)
 let card (header : string) ?(attrs = []) children =
   {%html|
-    <div *{attrs}>
-      <h1>#{header}</h1>
-      *{children}
-    </div>
+   <div *{attrs}>
+     <h1>#{header}</h1>
+     *{children}
+   </div>
   |}
 ;;
 
 let view =
   {%html|
-    <%{card "Hello, world!"} class="greeting"
-      >#{" Card content here "}</>
+   <%{card "Hello, world!"} class="greeting">
+     #{" Card content here "}
+   </>
   |}
 ;;
 ```
 
 When you use a component in `ppx_html`, the syntax you use determines
-what function signature `ppx_html` expects. This is how `ppx_html` knows
-how to call your function.
+what function signature `ppx_html` expects.
 
 **Self-closing syntax:** `<Foo.view />` requires the function to take
 `unit` as its last positional parameter:
@@ -172,10 +179,10 @@ end
 
 let view =
   {%html|
-    <Component_with_children.view>
-      <Component_with_children.view>Child 1</Component_with_children.view>
-      <div>Child 2</div>
-    </>
+   <Component_with_children.view>
+     <Component_with_children.view>Child 1</Component_with_children.view>
+     <div>Child 2</div>
+   </>
   |}
 ;;
 ```
@@ -206,7 +213,7 @@ let id = "my-id"
 
 let view =
   (* [id] is being passed to the function [Vdom.Attr.id] *)
-  {%html|<Greeting.view id=%{id} style="background-color: yellow" />|}
+  {%html|<Greeting.view id=%{id} css="background-color: yellow" />|}
 ;;
 ```
 
@@ -227,7 +234,11 @@ let optional_id = Some (Vdom.Attr.id "my-div")
 let extra_attrs = [ Vdom.Attr.style (Css_gen.color (`Name "red")) ]
 
 let view =
-  {%html|<div %{class_attr} ?{optional_id} *{extra_attrs}>Hello, world!</div>|}
+  {%html|
+   <div %{class_attr} ?{optional_id} *{extra_attrs}>
+     Hello, world!
+   </div>
+  |}
 ;;
 ```
 
@@ -240,10 +251,10 @@ same name, you can use the `~arg` shorthand
 module Name_input = struct
   let view ?(placeholder_name = "") ~label () =
     {%html|
-      <div %{style}>
-        <label>#{label}</label>
-        <input type="text" placeholder=%{placeholder_name} />
-      </div>
+     <div %{style}>
+       <label>#{label}</label>
+       <input type="text" placeholder=%{placeholder_name} />
+     </div>
     |}
   ;;
 end
@@ -263,10 +274,10 @@ the `~arg:(<></>)` syntax.
 module Container = struct
   let view ?(bottom = Vdom.Node.None) ~top () =
     {%html|
-      <div>
-        <div>%{top}</div>
-        <div>%{bottom}</div>
-      </div>
+     <div>
+       <div>%{top}</div>
+       <div>%{bottom}</div>
+     </div>
     |}
   ;;
 end
@@ -282,8 +293,8 @@ let view =
 
 ``` ocaml
 {%html|
-  <!-- this is a comment! -->
-  <div></div>
+ <!-- this is a comment! -->
+ <div></div>
 |}
 ```
 
@@ -292,7 +303,7 @@ let view =
 [`ppx_css`](https://github.com/janestreet/ppx_css) is a syntax extension
 that validates CSS at compile time. There are three ways to use it:
 
-**1. Inline `style` attribute** - For simple, one-off styles on a single
+**1. Inline `css` attribute** - For simple, one-off styles on a single
 element
 
 **2. `{%css| |}` blocks** - For reusable styles with pseudo-selectors
@@ -301,23 +312,23 @@ like `:hover`
 **3. `[%css stylesheet {| |}]`** - For named classes with media queries,
 relative selectors, and other @at-rules
 
-### Inline `style` attribute
+### Inline `css` attribute
 
-The simplest way to add styles is using the `style` attribute directly
-in your markup. You can embed OCaml values into the styles:
+The simplest way to add styles is using the `css` attribute directly in
+your markup. You can embed OCaml values into the styles:
 
 ``` ocaml
 let height = `Px 20 in
 {%html|
-  <div
-    style="
-      background-color: #ff0099;
-      width: 300px;
-      height: %{height#Css_gen.Length};
-    "
-  >
-    #{" On Wednesdays We Wear Pink "}
-  </div>
+ <div
+   css="
+     background-color: #ff0099;
+     width: 300px;
+     height: #{height#Css_gen.Length};
+   "
+ >
+   #{" On Wednesdays We Wear Pink "}
+ </div>
 |}
 ```
 
@@ -336,7 +347,7 @@ let style =
     height: 20px;
 
     &:hover {
-      background-color: %{hover_color#Css_gen.Color};
+      background-color: #{hover_color#Css_gen.Color};
       color: white;
     }
   |}
@@ -377,25 +388,42 @@ module Styles =
     |}]
 
 let view =
-  {%html|<div %{Styles.greeting}><span %{Styles.child}>Good morning!</span></div>|}
+  {%html|
+   <div %{Styles.greeting}>
+     <span %{Styles.child}>Good morning!</span>
+   </div>
+  |}
 ;;
 ```
+
+### Which ppx_css format should I use?
+
+We recommend using the `css` attribute as much as possible. It keeps
+styles local and easy to understand. If you need to reuse styles, use
+`{%css| |}` blocks. Only use `[%css stylesheet {| |}]` if you need media
+queries or other at-rules.
 
 ## Mapping and Control Flow
 
 ### Transforming values with `let%arr`
 
-Use this when you want to map a `Bonsai.t` to another `Bonsai.t`. This
-is equivalent to `Bonsai.map` plus an optimization that adds an
-[incremental
-cutoff](https://github.com/janestreet/bonsai_web/blob/master/docs/how_to/cutoff.md)
-when destructuring a type.
+Use `let%arr` to transform the value produced by a `Bonsai.t`, producing
+another `Bonsai.t`. The transformation reruns whenever the input value
+changes.
+
+`let%arr` is equivalent to `Bonsai.map`, but adds an [incremental
+cutoff](/docs/guide/bonsais_lifecycle.md#what-are-incremental-cutoffs)
+when destructuring its input.
 
 ``` ocaml
 module Student_badge = struct
   let component student =
     let%arr student in
-    {%html|<div class="student-badge">My name is #{Student.name student}</div>|}
+    {%html|
+     <div class="student-badge">
+       My name is #{Student.name student}
+     </div>
+    |}
   ;;
 end
 
@@ -409,26 +437,42 @@ let component =
 ;;
 ```
 
+### Splitting values with `let%sub`
+
+Use `let%sub` to split a `Bonsai.t` of a record or tuple into multiple
+`Bonsai.t` values.
+
+``` ocaml
+let%sub { Session.user; score } = session in
+let%arr score_counter = Score_counter.component ~score () and user in
+{%html|<div>#{user}: %{score_counter}</div>|}
+```
+
 ### Pattern matching: `match%arr` vs `match%sub`
 
 When you need to conditionally render different content based on a
 `Bonsai.t` value, you have two options:
 
-**Use `match%arr`** (simpler, preferred) when each branch just returns a
-different value: - You're transforming data, not creating new
-computations - No branch needs state, effects, or access to
-[`graph`](https://github.com/janestreet/bonsai_web/blob/master/docs/thinking_in_bonsai.md) -
-It's syntactic sugar for `let%arr value in match value with ...`
+**`match%arr`**:
 
-**Use `match%sub`** (more powerful, can have significant overhead) when
-each branch may need their own state: - You need to use
-[`graph`](https://github.com/janestreet/bonsai_web/blob/master/docs/thinking_in_bonsai.md)
-within the match arms - Each match arm creates a separate Bonsai node
-with state local to the arm
+-   Syntactic sugar for `let%arr value in match value with ...`
+-   Branches can't initialize state or call other APIs that use
+    [`graph`](/docs/guide/thinking_in_bonsai.md#what-is-bonsaigraph)
+-   Mostly used to transform existing data, not create new computations
 
-**Rule of thumb:** Start with `match%arr`. Only use `match%sub` when you
-need stateful branches or computations that depend on `graph`. **Example
-using `match%arr`** (just transforming values):
+**`match%sub`**:
+
+-   Branches can call APIs that use
+    [`graph`](/docs/guide/thinking_in_bonsai.md#what-is-bonsaigraph).
+-   Each match arm creates a separate Bonsai node with state local to
+    the arm
+-   There's signficant overhead, especially if multiple `match%sub`s are
+    nested.
+
+**Which should I use?:** Start with `match%arr`. Only use `match%sub`
+when you need stateful branches or computations that depend on `graph`.
+
+**Example using `match%arr`** (just transforming values):
 
 ``` ocaml
 module Student_category = struct
@@ -461,30 +505,33 @@ let component (student_name : string Bonsai.t) (graph @ local) =
       if is_light_mode then light_on_style else light_off_style
     in
     {%html|
-      <div %{style}>
-        #{student_name}#{" is an electrician "}<button
-          on_click=%{fun _ -> toggle_light_mode}
-        >
-          #{"toggle light"}
-        </button>
-      </div>
+     <div %{style}>
+       #{student_name}
+       #{" is an electrician "}
+       <button on_click_js_of_ocaml=%{fun _ -> toggle_light_mode}>
+         #{"toggle light"}
+       </button>
+     </div>
     |}
   | "Alice" ->
     (* Alice's page needs counter state *)
     let count, set_count = Bonsai.state' 0 graph in
     let%arr count and set_count in
     {%html|
-      <div>
-        #{" Alice is an accountant "}<button
-          on_click=%{fun _ -> set_count (fun count -> count - 1)}
-        >
-          #{"-"}</button
-        >%{count#Int}<button
-          on_click=%{fun _ -> set_count (fun count -> count + 1)}
-        >
-          #{"+"}
-        </button>
-      </div>
+     <div>
+       #{" Alice is an accountant "}
+       <button
+         on_click_js_of_ocaml=%{fun _ -> set_count (fun count -> count - 1)}
+       >
+         #{"-"}
+       </button>
+       %{count#Int}
+       <button
+         on_click_js_of_ocaml=%{fun _ -> set_count (fun count -> count + 1)}
+       >
+         #{"+"}
+       </button>
+     </div>
     |}
   | student ->
     (* This branch doesn't need state, just returns markup *)
@@ -495,11 +542,9 @@ let component (student_name : string Bonsai.t) (graph @ local) =
 
 ### Lazy conditional rendering with `match%sub [%lazy]`
 
-This version of `match%sub` defers the construction of the Bonsai nodes
-in a match arm until it is matched on.
-
-In other words, this allows you to only construct the Bonsai nodes for
-the parts of your app that the user actually visits.
+`match%sub [%lazy]` defers the construction of the Bonsai nodes in a
+match arm until that arm is actually executed. Bonsai will only
+construct the nodes for parts of your app that the user actually visits.
 
 **When to use it:** Use sparingly, as lazy construction introduces
 overhead. We've seen it useful when branching on URLs, where each route
@@ -520,7 +565,11 @@ module Student_page = struct
       Grad_student_page.component ~name ~thesis
     | Bachelors { name; major } ->
       let%arr name and major in
-      {%html|<div>#{name} is a Bachelors student majoring in #{major}!</div>|}
+      {%html|
+       <div>
+         #{name} is a Bachelors student majoring in #{major}!
+       </div>
+      |}
   ;;
 end
 
@@ -558,19 +607,63 @@ let component ~todos (graph @ local) =
           | true -> {%html|<span %{icon_style}>✓</span>|}
           | false ->
             {%html|
-              <button %{button_style} on_click=%{fun _ ->
-                set_is_finished true
-              }>
-                #{" Complete "}
-              </button>
+             <button
+               %{button_style}
+               on_click_js_of_ocaml=%{fun _ -> set_is_finished true}
+             >
+               #{" Complete "}
+             </button>
             |}
         in
-        {%html|<div %{todo_style}>%{icon}<span> #{todo}</span></div>|})
+        {%html|
+         <div %{todo_style}>
+           %{icon}
+           <span> #{todo}</span>
+         </div>
+        |})
       graph
   in
   let%arr assoc_view in
   Vdom.Node.Map_children.div assoc_view
 ;;
+```
+
+### Recursive components with `Bonsai.fix`
+
+Use `Bonsai.fix` for recursive components. Without `Bonsai.fix`,
+recursive components expand immediately during graph construction and
+can cause a stack overflow.
+
+``` ocaml
+module Tree = struct
+  type t =
+    { label : string
+    ; children : t Int.Map.t
+    }
+end
+
+module Tree_display = struct
+  let component ~tree (graph @ local) =
+    Bonsai.fix tree graph ~f:(fun ~recurse tree (graph @ local) ->
+      let%sub { Tree.label; children } = tree in
+      let children =
+        Bonsai.assoc
+          (module Int)
+          children
+          ~f:(fun _ child (graph @ local) -> recurse child graph)
+          graph
+      in
+      let%arr label and children in
+      {%html|
+       <div>
+         <div>#{label}</div>
+         <div %{children_style}>
+           %{Vdom.Node.Map_children.div children}
+         </div>
+       </div>
+      |})
+  ;;
+end
 ```
 
 ## State
@@ -581,14 +674,14 @@ what has changed and allows your UI to respond dynamically.
 
 Bonsai provides several state APIs depending on your needs. Each takes a
 [`graph`
-parameter](https://github.com/janestreet/bonsai_web/blob/master/docs/thinking_in_bonsai.md)
-and returns both the current state value and a way to update it (either
-a setter function or an action dispatcher).
+parameter](/docs/guide/thinking_in_bonsai.md#what-is-bonsaigraph) and
+returns both the current state value and a way to update it (either a
+setter function or an action dispatcher).
 
 ### Simple state: `Bonsai.state`
 
 Use `Bonsai.state` if all updates to state completely replace the old
-state and do not depend on the old state
+state and do not depend on the old state.
 
 ``` ocaml
 module Student_major = struct
@@ -600,16 +693,21 @@ module Student_major = struct
     let major, set_major = Bonsai.state (Array.get majors 0) graph in
     let%arr major and set_major in
     {%html|
-      <div>
-        #{" Your major is "}#{major}<button
-          style="margin-left: 8px; margin-right: 8px"
-          on_click=%{fun _ ->
-            let index = Random.int (Array.length majors) in
-            set_major (Array.get majors index)}
-        >
-          #{" Change Major "}
-        </button>
-      </div>
+     <div>
+       #{" Your major is "}
+       #{major}
+       <button
+         css="
+           margin-left: 8px;
+           margin-right: 8px;
+         "
+         on_click_js_of_ocaml=%{fun _ ->
+           let index = Random.int (Array.length majors) in
+           set_major (Array.get majors index)}
+       >
+         #{" Change Major "}
+       </button>
+     </div>
     |}
   ;;
 end
@@ -618,20 +716,27 @@ end
 ### State based on previous value: `Bonsai.state'`
 
 Use `Bonsai.state'` if all updates to state completely replace the old
-state, and the new state depends on the old state (e.g. counters).
+state, and the new state depends on the old state (e.g. counters). For
+more details on when to use `Bonsai.state'` instead of `Bonsai.state`,
+read [this
+section](/docs/guide/thinking_in_bonsai.md#when-should-i-use-bonsaistate-or-bonsaistate)
 
 ``` ocaml
 let component (graph @ local) =
   let classes, set_classes = Bonsai.state' 0 graph in
   let%arr classes and set_classes in
   {%html|
-    <div>
-      #{" You are enrolled in "}#{Int.to_string classes}#{" classes. "}<button
-        on_click=%{fun _ -> set_classes (fun classes -> classes + 1)}
-      >
-        #{"Enroll"}
-      </button>
-    </div>
+   <div>
+     #{" You are enrolled in "}
+     #{Int.to_string classes}
+     #{" classes. "}
+     <button
+       on_click_js_of_ocaml=%{fun _ ->
+         set_classes (fun classes -> classes + 1)}
+     >
+       #{"Enroll"}
+     </button>
+   </div>
   |}
 ;;
 ```
@@ -659,14 +764,16 @@ module Theme_toggle = struct
       else dark_mode_styles, "Dark Mode"
     in
     {%html|
-      <div %{style}>
-        #{" Current theme: "}#{mode_text}<button
-          style="margin-left: 16px"
-          on_click=%{fun _ -> toggle_theme}
-        >
-          #{" Toggle Theme "}
-        </button>
-      </div>
+     <div %{style}>
+       #{" Current theme: "}
+       #{mode_text}
+       <button
+         css="margin-left: 16px"
+         on_click_js_of_ocaml=%{fun _ -> toggle_theme}
+       >
+         #{" Toggle Theme "}
+       </button>
+     </div>
     |}
   ;;
 end
@@ -692,14 +799,35 @@ module Settings_panel = struct
       if notifications_enabled then "Enabled" else "Disabled"
     in
     {%html|
-      <div style="padding: 16px; border: 1px solid #d1d5db">
-        <div>Notifications: #{status_text}</div>
-        <div style="display: flex; gap: 8px; margin-top: 8px">
-          <button on_click=%{fun _ -> toggle_notifications}>Toggle</button>
-          <button on_click=%{fun _ -> set_notifications true}>Enable</button>
-          <button on_click=%{fun _ -> set_notifications false}>Disable</button>
-        </div>
-      </div>
+     <div
+       css="
+         padding: 16px;
+         border: 1px solid #d1d5db;
+       "
+     >
+       <div>Notifications: #{status_text}</div>
+       <div
+         css="
+           display: flex;
+           gap: 8px;
+           margin-top: 8px;
+         "
+       >
+         <button on_click_js_of_ocaml=%{fun _ -> toggle_notifications}>
+           Toggle
+         </button>
+         <button
+           on_click_js_of_ocaml=%{fun _ -> set_notifications true}
+         >
+           Enable
+         </button>
+         <button
+           on_click_js_of_ocaml=%{fun _ -> set_notifications false}
+         >
+           Disable
+         </button>
+       </div>
+     </div>
     |}
   ;;
 end
@@ -749,16 +877,35 @@ module Student_progress = struct
       else Float.to_string (total_points /. Float.of_int num_grades)
     in
     {%html|
-      <div style="display: flex; flex-direction: column">
-        <span style="padding: 16px">#{"Average grade: "}#{average}</span
-        ><button style="padding: 16px" on_click=%{fun _ -> inject (Add_grade 90.0)}>
-          #{" Add A "}</button
-        ><button style="padding: 16px" on_click=%{fun _ -> inject (Add_grade 80.0)}>
-          #{" Add B "}</button
-        ><button style="padding: 16px" on_click=%{fun _ -> inject Reset}>
-          #{" Reset "}
-        </button>
-      </div>
+     <div
+       css="
+         display: flex;
+         flex-direction: column;
+       "
+     >
+       <span css="padding: 16px">
+         #{"Average grade: "}
+         #{average}
+       </span>
+       <button
+         css="padding: 16px"
+         on_click_js_of_ocaml=%{fun _ -> inject (Add_grade 90.0)}
+       >
+         #{" Add A "}
+       </button>
+       <button
+         css="padding: 16px"
+         on_click_js_of_ocaml=%{fun _ -> inject (Add_grade 80.0)}
+       >
+         #{" Add B "}
+       </button>
+       <button
+         css="padding: 16px"
+         on_click_js_of_ocaml=%{fun _ -> inject Reset}
+       >
+         #{" Reset "}
+       </button>
+     </div>
     |}
   ;;
 end
@@ -817,24 +964,25 @@ module Todo_list = struct
     let todo_items =
       List.map todos ~f:(fun (id, text) ->
         {%html|
-          <li>
-            #{text}<button
-              style="margin-left: 8px"
-              on_click=%{fun _ ->
-                Effect.ignore_m (inject (Remove_todo id))}
-            >
-              #{" Remove "}
-            </button>
-          </li>
+         <li>
+           #{text}
+           <button
+             css="margin-left: 8px"
+             on_click_js_of_ocaml=%{fun _ ->
+               Effect.ignore_m (inject (Remove_todo id))}
+           >
+             #{" Remove "}
+           </button>
+         </li>
         |})
     in
     {%html|
-      <div style="padding: 16px">
-        <button on_click=%{fun _ -> add_todo_effect}>Add Todo</button>
-        <ul style="margin-top: 8px">
-          *{todo_items}
-        </ul>
-      </div>
+     <div css="padding: 16px">
+       <button on_click_js_of_ocaml=%{fun _ -> add_todo_effect}>
+         Add Todo
+       </button>
+       <ul css="margin-top: 8px">*{todo_items}</ul>
+     </div>
     |}
   ;;
 end
@@ -876,19 +1024,27 @@ module Counter_with_step = struct
     in
     let%arr count and update_count and step_size and set_step_size in
     {%html|
-      <div style="padding: 16px">
-        <div style="margin-bottom: 16px">
-          <span>Step size: %{step_size#Int}</span>
-          <Step_button.view ~set_step_size ~step_size:%{1} />
-          <Step_button.view ~set_step_size ~step_size:%{5} />
-          <Step_button.view ~set_step_size ~step_size:%{10} />
-        </div>
-        <div>
-          <button on_click=%{fun _ -> update_count Decrement}>-</button>
-          <span style="margin: 0 16px">Count: %{count#Int}</span>
-          <button on_click=%{fun _ -> update_count Increment}>+</button>
-        </div>
-      </div>
+     <div css="padding: 16px">
+       <div css="margin-bottom: 16px">
+         <span>Step size: %{step_size#Int}</span>
+         <Step_button.view ~set_step_size ~step_size:%{1} />
+         <Step_button.view ~set_step_size ~step_size:%{5} />
+         <Step_button.view ~set_step_size ~step_size:%{10} />
+       </div>
+       <div>
+         <button
+           on_click_js_of_ocaml=%{fun _ -> update_count Decrement}
+         >
+           -
+         </button>
+         <span css="margin: 0 16px">Count: %{count#Int}</span>
+         <button
+           on_click_js_of_ocaml=%{fun _ -> update_count Increment}
+         >
+           +
+         </button>
+       </div>
+     </div>
     |}
   ;;
 end
@@ -910,14 +1066,19 @@ module Counter = struct
     let count, set_count = Bonsai.state' 0 graph in
     let%arr count and set_count in
     {%html|
-      <div>
-        #{" Count: "}#{Int.to_string count}<button
-          style="margin-left: 16px; margin-right: 16px"
-          on_click=%{fun _ -> set_count (fun c -> c + 1)}
-        >
-          #{" Increment "}
-        </button>
-      </div>
+     <div>
+       #{" Count: "}
+       #{Int.to_string count}
+       <button
+         css="
+           margin-left: 16px;
+           margin-right: 16px;
+         "
+         on_click_js_of_ocaml=%{fun _ -> set_count (fun c -> c + 1)}
+       >
+         #{" Increment "}
+       </button>
+     </div>
     |}
   ;;
 end
@@ -943,10 +1104,10 @@ module Scoped_counters = struct
         let%arr counter = Counter.component graph
         and form in
         {%html|
-          <div>
-            <div>User: %{Form.view form}</div>
-            %{counter}
-          </div>
+         <div>
+           <div>User: %{Form.view form}</div>
+           %{counter}
+         </div>
         |})
   ;;
 end
@@ -962,9 +1123,12 @@ run asynchronously.
 
 An effect will run every time it is *scheduled* by the Bonsai runtime.
 
-**How it works:** - You specify what should happen (update state,
-network request, DOM manipulation) - The Bonsai runtime schedules it
-(typically from event handlers like `on_click`)
+**How it works:**
+
+-   You specify what should happen (update state, network request, DOM
+    manipulation)
+-   The Bonsai runtime schedules it (typically from event handlers like
+    `on_click`)
 
 ### Scheduling Effects
 
@@ -982,12 +1146,12 @@ let component (graph @ local) =
   let decrement : unit Effect.t = set_counter (fun c -> c - 1) in
   let increment : unit Effect.t = set_counter (fun c -> c + 1) in
   {%html|
-    <div>
-      <!-- Effects are scheduled (run) when the button is clicked -->
-      <button on_click=%{fun _ -> decrement}>-</button>
-      <span>%{counter#Int}</span>
-      <button on_click=%{fun _ -> increment}>+</button>
-    </div>
+   <div>
+     <!-- Effects are scheduled (run) when the button is clicked -->
+     <button on_click_js_of_ocaml=%{fun _ -> decrement}>-</button>
+     <span>%{counter#Int}</span>
+     <button on_click_js_of_ocaml=%{fun _ -> increment}>+</button>
+   </div>
   |}
 ;;
 ```
@@ -1012,10 +1176,12 @@ module Multi_step_form = struct
     in
     let%arr message and submit_form in
     {%html|
-      <div style="padding: 16px">
-        <button on_click=%{fun _ -> submit_form}>Submit Form</button>
-        <div style="margin-top: 8px">#{message}</div>
-      </div>
+     <div css="padding: 16px">
+       <button on_click_js_of_ocaml=%{fun _ -> submit_form}>
+         Submit Form
+       </button>
+       <div css="margin-top: 8px">#{message}</div>
+     </div>
     |}
   ;;
 end
@@ -1041,12 +1207,18 @@ module Random_number_generator = struct
     in
     let%arr current_number and generate_random in
     {%html|
-      <div style="padding: 16px">
-        <div>#{"Current number: "}%{current_number#Int}</div>
-        <button style="margin-top: 8px" on_click=%{fun _ -> generate_random}>
-          #{" Generate Random Number "}
-        </button>
-      </div>
+     <div css="padding: 16px">
+       <div>
+         #{"Current number: "}
+         %{current_number#Int}
+       </div>
+       <button
+         css="margin-top: 8px"
+         on_click_js_of_ocaml=%{fun _ -> generate_random}
+       >
+         #{" Generate Random Number "}
+       </button>
+     </div>
     |}
   ;;
 end
@@ -1073,17 +1245,23 @@ module Custom_link = struct
         ]
     in
     {%html|
-      <div style="padding: 16px">
-        <a
-          href="https://example.com"
-          on_click=%{fun _ -> handle_click}
-          style="color: #3b82f6; text-decoration: underline"
-          >#{" Click me (won't navigate) "}</a
-        >
-        <div style="margin-top: 8px">
-          #{" Clicked "}#{Int.to_string clicked_count}#{" times "}
-        </div>
-      </div>
+     <div css="padding: 16px">
+       <a
+         href="https://example.com"
+         on_click_js_of_ocaml=%{fun _ -> handle_click}
+         css="
+           color: #3b82f6;
+           text-decoration: underline;
+         "
+       >
+         #{" Click me (won't navigate) "}
+       </a>
+       <div css="margin-top: 8px">
+         #{" Clicked "}
+         #{Int.to_string clicked_count}
+         #{" times "}
+       </div>
+     </div>
     |}
   ;;
 end
@@ -1105,7 +1283,11 @@ module Student_profile = struct
     | Ok student ->
       {%html|<div %{student_style}>Hi I'm #{Student.name student}</div>|}
     | Error error ->
-      {%html|<div %{error_style}>Failed to fetch student: #{Error.to_string_hum error}</div>|}
+      {%html|
+       <div %{error_style}>
+         Failed to fetch student: #{Error.to_string_hum error}
+       </div>
+      |}
   ;;
 end
 
@@ -1117,13 +1299,24 @@ module Student_profile_page = struct
     let%arr student and set_student in
     let has_error = Or_error.is_error student in
     {%html|
-      <div %{container_style}><div %{button_wrapper_style}><button
-            disabled'=%{has_error}
-            on_click=%{fun _ -> set_student (Or_error.error_string "Student not found")}
-          >#{" Error "}</button><button
-            disabled'=%{not has_error}
-            on_click=%{fun _ -> set_student (Ok eve)}
-          >#{" Success "}</button></div><Student_profile.component ~student /></div>
+     <div %{container_style}>
+       <div %{button_wrapper_style}>
+         <button
+           disabled'=%{has_error}
+           on_click_js_of_ocaml=%{fun _ ->
+             set_student (Or_error.error_string "Student not found")}
+         >
+           #{" Error "}
+         </button>
+         <button
+           disabled'=%{not has_error}
+           on_click_js_of_ocaml=%{fun _ -> set_student (Ok eve)}
+         >
+           #{" Success "}
+         </button>
+       </div>
+       <Student_profile.component ~student />
+     </div>
     |}
   ;;
 end

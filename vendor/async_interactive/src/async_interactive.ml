@@ -293,7 +293,7 @@ let show_string_with_pager ?pager contents =
     ~finally:(fun () -> Unix.unlink filename)
 ;;
 
-let with_writer_to_pager ?pager () ~f =
+let with_writer_to_pager ?pager ?(on_pager_exit = Fn.ignore) () ~f =
   let info = Info.of_string "Async_interactive.with_writer_to_pager" in
   let%bind `Reader pipe_r, `Writer pipe_w = Unix.pipe info in
   let writer =
@@ -319,7 +319,11 @@ let with_writer_to_pager ?pager () ~f =
            Writer.close ~force_close:(Deferred.never ()) writer))
    and () =
      Monitor.try_with_or_error ~extract_exn:true (fun () ->
-       run_with_pager ?pager ~cmd:"cat" ~stdin:(Some pipe_r) ())
+       Monitor.protect
+         (fun () -> run_with_pager ?pager ~cmd:"cat" ~stdin:(Some pipe_r) ())
+         ~finally:(fun () ->
+           on_pager_exit ();
+           return ()))
    in
    f_result)
   >>| ok_exn

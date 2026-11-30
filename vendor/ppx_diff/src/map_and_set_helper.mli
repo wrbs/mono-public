@@ -1,4 +1,4 @@
-open Base
+open! Ppx_helpers.Base_lite
 
 (* Makes an educated guess at the key of a map / elt of a set module.
 

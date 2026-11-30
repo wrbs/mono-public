@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 module Modes = Ppxlib_jane.Shim.Modes
 

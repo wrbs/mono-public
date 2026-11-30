@@ -3,4 +3,4 @@
  (public_name ppx_bin_and_sexp_digest.examples)
  (libraries core expect_test_helpers_core)
  (preprocess
-  (pps ppx_bin_and_sexp_digest ppx_jane)))
+  (pps ppx_bin_and_sexp_digest ppx_jane -compare-require-explicit-locality)))

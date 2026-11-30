@@ -18,17 +18,17 @@ type t = Types.Cursor.t =
   }
 [@@deriving sexp_of, equal]
 
-val set_cursor_position : local_ Bonsai.graph -> (t option -> unit Ui_effect.t) Bonsai.t
+val set_cursor_position : Bonsai.graph @ local -> (t option -> unit Ui_effect.t) Bonsai.t
 
 val register
   :  _ Term.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 module For_mock_tests : sig
   val register
-    :  (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    :  (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end

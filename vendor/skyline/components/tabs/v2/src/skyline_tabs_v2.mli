@@ -55,7 +55,7 @@ type 'a t = private
     - [?test_selectors] - for testing hooks
     - [?attrs] - additional attrs for the container
     - [?item_attrs] - additional attrs for each tab
-    - [?size] - controls tab dimensions (default [`Md])
+    - [?size] - controls tab dimensions (default [`Sm])
     - [?is_disabled] - can disable the view so it is non-interactable
 
     Returns a styled div element containing the tab buttons with an underlined active
@@ -92,7 +92,7 @@ val component
   -> equal:('a -> 'a -> bool)
   -> items:'a Nonempty_list.t Bonsai.t
   -> label:('a -> Vdom.Node.t) Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'a t Bonsai.t
 
 module For_docs : sig

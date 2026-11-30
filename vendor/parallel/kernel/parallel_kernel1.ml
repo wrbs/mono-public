@@ -40,7 +40,7 @@ let with_parallel f ~scheduler ~tokens ~password ~handler = exclave_
       stack_
         { tokens; head = Q (Stack_pointer.null ()); cursor = Q (Stack_pointer.null ()) })
   in
-  let t = stack_ Parallel { password; queue; handler; scheduler } in
+  let t = { aliased = stack_ Parallel { password; queue; handler; scheduler } } in
   (* Assure [t] outlives the application of [f]. *)
   (Stack_pointer.unsafe_with_value [@kind value & value])
     t
@@ -59,7 +59,8 @@ let with_parallel f ~scheduler ~tokens ~password ~handler = exclave_
   [@nontail]
 ;;
 
-let[@inline] handler_exn = function
+let[@inline] handler_exn t =
+  match t.aliased with
   | Sequential -> failwith "sequential schedulers have no effect handler"
   | Parallel { handler; _ } -> handler
 ;;

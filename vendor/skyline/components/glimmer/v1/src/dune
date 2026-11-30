@@ -3,4 +3,4 @@
  (public_name skyline.glimmer_v1)
  (preprocess
   (pps ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai ppx_css))
- (libraries bonsai bonsai_web core virtual_dom.css_gen))
+ (libraries bonsai_web core virtual_dom.css_gen))

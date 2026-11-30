@@ -28,7 +28,7 @@ module Style =
 
       /* If this accordion is preceded by an open accordion, add 4px gap. */
       .container:has(details[open]) + .container {
-        margin-top: %{Classes.spacing 1.#Css_gen.Length};
+        margin-top: #{Classes.spacing 1.#Css_gen.Length};
       }
     |}]
 
@@ -147,7 +147,7 @@ let view
   ?(default_open = false)
   ?(on_toggle = fun ~open_:_ -> Effect.Ignore)
   ?group
-  ?(size = `Md)
+  ?(size = `Sm)
   ~(header : Header.t)
   (children : Section.t list)
   =
@@ -162,7 +162,7 @@ let view
     | None -> Attr.empty
   in
   let on_toggle =
-    Attr.on_toggle (fun evt ->
+    Attr.on_toggle_js_of_ocaml (fun evt ->
       let open Js_of_ocaml in
       match
         evt |> Dom_html.eventTarget |> Dom_html.CoerceTo.details |> Js.Opt.to_option
@@ -172,8 +172,14 @@ let view
   in
   {%html|
     <Container.view ?test_selector ?attrs>
-      <details %{open_attr} %{Style.details} %{name_attr} %{on_toggle}>
-        %{header ~attr:Attr.empty ~size} *{List.map children ~f:(fun section -> section ~size)}
+      <details
+        %{open_attr}
+        %{Style.details}
+        %{name_attr}
+        %{on_toggle}
+      >
+        %{header ~attr:Attr.empty ~size}#{" "}
+        *{List.map children ~f:(fun section -> section ~size)}
       </details>
     </>
   |}
@@ -182,7 +188,7 @@ let view
 module Controlled = struct
   let view
     ?test_selector
-    ?(size = `Md)
+    ?(size = `Sm)
     ?attrs
     ~(header : Header.t)
     (children : Section.t list)
@@ -202,7 +208,7 @@ module Controlled = struct
           [ Attr.role "button"; Attr.create "aria-expanded" (Bool.to_string open_state) ]
       in
       let on_summary_click =
-        Attr.on_click (fun _ ->
+        Attr.on_click_js_of_ocaml (fun _ ->
           Effect.Many
             [ (Effect.Prevent_default [@alert "-deprecated"])
             ; set_open_state (not open_state)

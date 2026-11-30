@@ -31,7 +31,7 @@ let normalise_arch raw =
     when a = "armv8b"
          || a = "armv8l"
          || List.exists
-              ~f:(fun prefix -> String.is_prefix ~prefix a)
+              ~f:(fun prefix -> String.starts_with ~prefix a)
               [ "armv5"; "armv6"; "earmv6"; "armv7"; "earmv7" ] -> "arm32"
   | s -> s
 ;;
@@ -50,10 +50,8 @@ let run_capture_line ~path ~prog ~args =
 
 module Config_override_variables = struct
   let string_option_config name =
-    let config =
-      Dune_config.Config.make ~name ~of_string:(fun s -> Ok (Some s)) ~default:None
-    in
-    fun () -> Dune_config.Config.get config
+    let config = Config.make ~name ~of_string:(fun s -> Ok (Some s)) ~default:None in
+    fun () -> Config.get config
   ;;
 
   let os = string_option_config "os"
@@ -194,6 +192,18 @@ let os_distribution ~os ~android_release ~os_release_fields ~path =
                    (match Scanf.sscanf s " %s " Fun.id with
                     | Error _ -> linux
                     | Ok s -> norm s)))))
+     | Some "win32" as os ->
+       uname ~path [ "-s" ]
+       >>| (function
+        (* The output of `uname -s` generally looks like this:
+           - Cygwin :: CYGWIN_NT-10.0-26200
+           - MSYS2 (MSYS env) :: MSYS_NT-10.0-26200
+           - MSYS2 (any other env) :: MINGW64_NT-10.0-26200 *)
+        | Some s when String.starts_with s ~prefix:"cygwin" -> Some "cygwin"
+        | Some s
+          when String.starts_with s ~prefix:"msys" || String.starts_with s ~prefix:"mingw"
+          -> Some "msys2"
+        | _ -> os)
      | os -> Fiber.return os)
 ;;
 
@@ -223,7 +233,7 @@ let sys_ocaml_version ~path =
   | None -> run_capture_line ~path ~prog:"ocamlc" ~args:[ "-vnum" ]
 ;;
 
-let make_lazy f = Fiber_lazy.create f |> Fiber_lazy.force
+let make_lazy f = Fiber.Lazy.create f |> Fiber.Lazy.force
 
 let make ~path =
   let arch = make_lazy (fun () -> arch ~path) in

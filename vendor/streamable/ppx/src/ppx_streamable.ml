@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 module For_testing = struct
@@ -230,36 +230,40 @@ module Structure = struct
     ~required_derivers
     ~actual_derivers
     =
-    List.fold_until
-      actual_derivers
-      ~init:required_derivers
-      ~finish:(fun (_ : Set.M(String).t) -> ())
-      ~f:(fun required_derivers deriver ->
-        match String.(deriver = streamable_name) with
-        | false -> Continue (Set.remove required_derivers deriver)
-        | true ->
-          if Set.is_empty required_derivers
-          then Stop ()
-          else (
-            let required_derivers_names =
-              String.concat (Set.to_list required_derivers) ~sep:", "
-            in
-            let streamable_args =
-              List.map streamable_args ~f:(fun arg -> "~" ^ arg) |> String.concat ~sep:" "
-            in
-            Helpers.unsupported_use
-              ~loc
-              ~why:
-                [%string
-                  "The following derivers must appear before %{streamable_name} \
-                   %{streamable_args}: %{required_derivers_names}"]))
+    let rec loop required_derivers = function
+      | [] -> ()
+      | deriver :: derivers ->
+        (match String.(deriver = streamable_name) with
+         | false ->
+           loop
+             (String.Set.diff required_derivers (String.Set.of_list [ deriver ]))
+             derivers
+         | true ->
+           if String.Set.is_empty required_derivers
+           then ()
+           else (
+             let required_derivers_names =
+               String.concat (String.Set.to_list required_derivers) ~sep:", "
+             in
+             let streamable_args =
+               List.map streamable_args ~f:(fun arg -> "~" ^ arg)
+               |> String.concat ~sep:" "
+             in
+             Helpers.unsupported_use
+               ~loc
+               ~why:
+                 [%string
+                   "The following derivers must appear before %{streamable_name} \
+                    %{streamable_args}: %{required_derivers_names}"]))
+    in
+    loop required_derivers actual_derivers
   ;;
 
   let generate_atomic type_dec ~loc ~rpc ~version =
     let required_derivers =
       match rpc with
-      | true -> Set.of_list (module String) [ "bin_io" ]
-      | false -> Set.of_list (module String) [ "bin_io"; "sexp" ]
+      | true -> String.Set.of_list [ "bin_io" ]
+      | false -> String.Set.of_list [ "bin_io"; "sexp" ]
     in
     let actual_derivers = extract_derivers type_dec in
     verify_required_derivers_appear_before
@@ -270,7 +274,7 @@ module Structure = struct
     let deriving_expression =
       pexp_tuple
         ~loc
-        (List.map (Set.to_list required_derivers) ~f:(fun name ->
+        (List.map (String.Set.to_list required_derivers) ~f:(fun name ->
            pexp_ident ~loc (Loc.make ~loc (lident name))))
     in
     let type_t_with_deriving =
@@ -335,7 +339,7 @@ module Structure = struct
             with
             | Ptyp_var (name, _) -> Some (name, module_name)
             | _ -> None)
-        |> Map.of_alist_exn (module String)
+        |> String.Map.of_alist_exn
       in
       object
         inherit Ast_traverse.map as super
@@ -343,7 +347,7 @@ module Structure = struct
         method! core_type ct =
           match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ct.ptyp_desc with
           | Ptyp_var (name, _) ->
-            (match Map.find type_var_subst name with
+            (match String.Map.find type_var_subst name with
              | Some module_name ->
                (* Consume any streamable-specific attributes on the original type variable
                   so ppxlib does not report them as unused. Before this substitution,

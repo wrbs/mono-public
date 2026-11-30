@@ -1,5 +1,4 @@
-ppx_derive_at_runtime - create your own deriver without writing ppx code
-========================================================================
+# ppx_derive_at_runtime - create your own deriver without writing ppx code
 
 Define a new deriver without writing ppx code, just by naming a
 runtime module.
@@ -181,8 +180,6 @@ with `ppx_derive_at_runtime_lib`. For `Size`, we do this in
 
 <!-- $MDX file=for-doc/ppx_derive_at_runtime_for_doc.ml -->
 ```ocaml
-open! Base
-
 let () =
   Ppx_derive_at_runtime.register_fully_qualified_runtime_module
     [%here]
@@ -206,7 +203,7 @@ This library should be declared as a ppx rewriter and should list
   (ppx_runtime_libraries (ppx_derive_at_runtime_example))
   (js_of_ocaml ())
   (extension_universe upstream_compatible)
-  (preprocess (pps (ppx_jane -compare-require-explicit-locality)))))
+  (preprocess (pps (ppx_here)))))
 ```
 
 Code using `[@@deriving size]` should include

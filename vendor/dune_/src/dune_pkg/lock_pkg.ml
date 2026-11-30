@@ -21,7 +21,8 @@ let simplify_filter get_solver_var =
       then
         (* We don't generate lockfiles for local packages, and we don't include
            test dependencies for non-local packages, so "with-test" always
-           evaluates to "false". *)
+           evaluates to "false" even if the solver environment is set to true.
+           *)
         Some (B false)
       else get_solver_var name |> Option.map ~f:Variable_value.to_opam_variable_contents
     | _ -> None)
@@ -43,8 +44,7 @@ let is_valid_global_variable_name = function
 
 (* CR-rgrinberg: we need this validation in substitution actions as well *)
 let is_valid_package_variable_name = function
-  | "hash" | "build-id" | "misc" | "opam-version" | "depends" | "build" | "opamfile" ->
-    false
+  | "hash" | "misc" | "opam-version" | "depends" | "build" | "opamfile" -> false
   | _ -> true
 ;;
 
@@ -57,37 +57,37 @@ let invalid_variable_error ~loc variable =
 let opam_variable_to_slang ~loc packages variable =
   let variable_string = OpamVariable.to_string variable in
   let convert_with_package_name package_name =
-    if not (is_valid_package_variable_name variable_string)
-    then invalid_variable_error ~loc variable;
-    let pform =
-      let name = Package_variable_name.of_string variable_string in
-      let scope : Package_variable.Scope.t =
-        match package_name with
-        | None -> Self
-        | Some p -> Package (Package_name.of_opam_package_name p)
+    match is_valid_package_variable_name variable_string with
+    | false -> invalid_variable_error ~loc variable
+    | true ->
+      let pform =
+        let name = Package_variable_name.of_string variable_string in
+        let scope : Package_variable.Scope.t =
+          match package_name with
+          | None -> Self
+          | Some p -> Package (Package_name.of_opam_package_name p)
+        in
+        Package_variable.to_pform { Package_variable.name; scope }
       in
-      Package_variable.to_pform { Package_variable.name; scope }
-    in
-    Slang.pform pform
+      Slang.pform pform
   in
   match packages with
   | [] ->
-    if not (is_valid_global_variable_name variable_string)
-    then
-      (* Note that there's no syntactic distinction between global variables
-         and package variables in the current package. This check will prevent
-         invalid global variable names from being used for package variables in the
-         current package where the optional qualifier "_:" is omitted. *)
-      invalid_variable_error ~loc variable;
-    (match Pform.Var.of_opam_global_variable_name variable_string with
-     | Some global_var -> Slang.pform (Pform.Var global_var)
-     | None -> convert_with_package_name None)
+    (match is_valid_global_variable_name variable_string with
+     | false ->
+       (* Note that there's no syntactic distinction between global variables
+          and package variables in the current package. This check will prevent
+          invalid global variable names from being used for package variables in the
+          current package where the optional qualifier "_:" is omitted. *)
+       invalid_variable_error ~loc variable
+     | true ->
+       (match Pform.Var.of_opam_global_variable_name variable_string with
+        | Some global_var -> Slang.pform (Pform.Var global_var)
+        | None -> convert_with_package_name None))
   | [ package_name ] -> convert_with_package_name package_name
   | many ->
-    Slang.blang
-      (Blang.And
-         (List.map many ~f:(fun package_name ->
-            Blang.Expr (convert_with_package_name package_name))))
+    let many = List.map many ~f:convert_with_package_name in
+    Slang.blang (Blang.And (List.map many ~f:(fun slang -> Blang.Expr slang)))
 ;;
 
 (* Handles the special case for packages whose names contain '+' characters
@@ -143,8 +143,8 @@ let opam_string_to_slang ~package ~loc opam_string =
       (match Re.Group.get group 0 with
        | "%%" -> Slang.text "%"
        | interp
-         when String.is_prefix ~prefix:"%{" interp && String.is_suffix ~suffix:"}%" interp
-         ->
+         when String.starts_with ~prefix:"%{" interp
+              && String.ends_with ~suffix:"}%" interp ->
          let ident = String.sub ~pos:2 ~len:(String.length interp - 4) interp in
          opam_raw_fident_to_slang ~loc ident
        | other ->
@@ -234,17 +234,25 @@ let filter_to_blang ~package ~loc filter =
     match filter with
     | FBool true -> Blang.Ast.true_
     | FBool false -> Blang.Ast.false_
-    | (FString _ | FIdent _) as slangable -> Blang.Expr (filter_to_slang slangable)
+    | (FString _ | FIdent _) as slangable ->
+      let slang = filter_to_slang slangable in
+      Blang.Expr slang
     | FOp (lhs, op, rhs) ->
       let op = Package_dependency.Constraint.Op.of_opam op in
-      Blang.Compare (op, filter_to_slang lhs, filter_to_slang rhs)
+      let lhs = filter_to_slang lhs
+      and rhs = filter_to_slang rhs in
+      Blang.Compare (op, lhs, rhs)
     | FAnd (lhs, rhs) ->
-      Blang.Expr
-        (Slang.and_absorb_undefined_var [ filter_to_blang lhs; filter_to_blang rhs ])
+      let lhs = filter_to_blang lhs
+      and rhs = filter_to_blang rhs in
+      Blang.Expr (Slang.and_absorb_undefined_var [ lhs; rhs ])
     | FOr (lhs, rhs) ->
-      Blang.Expr
-        (Slang.or_absorb_undefined_var [ filter_to_blang lhs; filter_to_blang rhs ])
-    | FNot f -> Blang.Not (filter_to_blang f)
+      let lhs = filter_to_blang lhs
+      and rhs = filter_to_blang rhs in
+      Blang.Expr (Slang.or_absorb_undefined_var [ lhs; rhs ])
+    | FNot f ->
+      let blang = filter_to_blang f in
+      Blang.Not blang
     | FDefined f ->
       let blang = filter_to_blang f in
       Blang.Not (Blang.Expr (Slang.has_undefined_var (Slang.blang blang)))
@@ -285,25 +293,27 @@ let opam_commands_to_actions
               Slang.simplify slang
             in
             Some
-              (Slang.simplify
-                 (match filter with
-                  | None -> slang
-                  | Some filter ->
-                    let filter_blang =
-                      filter_to_blang ~package ~loc filter |> Slang.simplify_blang
-                    in
-                    let filter_blang_handling_undefined =
-                      (* Wrap the blang filter so that if any undefined
+              (let slang =
+                 match filter with
+                 | None -> slang
+                 | Some filter ->
+                   let filter_blang =
+                     filter_to_blang ~package ~loc filter |> Slang.simplify_blang
+                   and slang = slang in
+                   let filter_blang_handling_undefined =
+                     (* Wrap the blang filter so that if any undefined
                          variables are expanded while evaluating the filter,
                          the filter will return false. *)
-                      let slang =
-                        Slang.catch_undefined_var
-                          (Slang.blang filter_blang)
-                          ~fallback:(Slang.bool false)
-                      in
-                      Blang.Expr slang
-                    in
-                    Slang.when_ filter_blang_handling_undefined slang)))
+                     let slang =
+                       Slang.catch_undefined_var
+                         (Slang.blang filter_blang)
+                         ~fallback:(Slang.bool false)
+                     in
+                     Blang.Expr slang
+                   in
+                   Slang.when_ filter_blang_handling_undefined slang
+               in
+               Slang.simplify slang))
       in
       if List.is_empty terms
       then None
@@ -319,6 +329,33 @@ let opam_commands_to_actions
             Action.When (condition, action)
         in
         Some action))
+;;
+
+(* Standard package variables that are always defined at build time.
+   CR-Alizter soon: Consolidate with Package_variable_name handling elsewhere. *)
+let is_standard_package_variable var_name =
+  match var_name with
+  | "name" | "version" | "pinned" | "enable" | "installed" | "build-id" | "dev" -> true
+  | _ ->
+    (* Section directories like bin, lib, etc. *)
+    Option.is_some (Pform.Var.Pkg.Section.of_string var_name)
+;;
+
+(* Check if all variables in a filter are defined. A variable that isn't a
+   known platform variable or standard package variable will be undefined at
+   build time. *)
+let rec filter_vars_are_defined : OpamTypes.filter -> bool = function
+  | FBool _ | FString _ -> true
+  | FUndef _ -> false
+  | FIdent (_, var, None) ->
+    let var_name = OpamVariable.to_string var in
+    (* Known platform variable or standard package variable *)
+    Option.is_some (Pform.Var.of_opam_global_variable_name var_name)
+    || is_standard_package_variable var_name
+  | FIdent (_, _, Some _) -> true (* String converter handles undefined *)
+  | FOp (l, _, r) | FAnd (l, r) | FOr (l, r) ->
+    filter_vars_are_defined l && filter_vars_are_defined r
+  | FNot f | FDefined f -> filter_vars_are_defined f
 ;;
 
 (* Translate the entire depexts field from the opam file into the lockfile by
@@ -338,14 +375,20 @@ let opam_commands_to_actions
    mapping distro/version to package names must be preserved in lockfiles when
    solving. Opam allows depexts to be filtered by arbitrary filter expressions,
    which is why the slang dsl is needed as opposed to (say) a map from
-   distro/version to depext name. *)
+   distro/version to depext name.
+
+   Depexts with filters that reference undefined variables are excluded, as
+   they would error at build time. *)
 let depexts_to_conditional_external_dependencies package depexts =
-  List.map depexts ~f:(fun (sys_pkgs, filter) ->
-    let external_package_names =
-      OpamSysPkg.Set.to_list_map OpamSysPkg.to_string sys_pkgs
-    in
+  List.filter_map depexts ~f:(fun (sys_pkgs, filter) ->
+    let open Option.O in
+    let* () = Option.some_if (filter_vars_are_defined filter) () in
     let condition =
       filter_to_blang ~package ~loc:Loc.none filter |> Slang.simplify_blang
+    in
+    let+ () = Option.some_if (not (Slang.Blang.equal condition Slang.Blang.false_)) () in
+    let external_package_names =
+      OpamSysPkg.Set.to_list_map OpamSysPkg.to_string sys_pkgs
     in
     let enabled_if =
       if Slang.Blang.equal condition Slang.Blang.true_
@@ -468,12 +511,12 @@ let opam_package_to_lock_file_pkg
           match filter with
           | None -> action
           | Some filter ->
-            Action.When
-              ( filter_to_blang ~package:opam_package ~loc:Loc.none filter
-                |> Slang.simplify_blang
-              , action ))
-      in
-      let build_step =
+            let blang =
+              filter_to_blang ~package:opam_package ~loc:Loc.none filter
+              |> Slang.simplify_blang
+            in
+            Action.When (blang, action))
+      and build_step =
         opam_commands_to_actions
           get_solver_var
           loc
@@ -543,4 +586,27 @@ let opam_package_to_lock_file_pkg
   ; exported_env
   ; enabled_on_platforms
   }
+;;
+
+let opam_package_to_lock_file_pkg
+      solver_env
+      stats_updater
+      version_by_package_name
+      opam_package
+      ~pinned
+      resolved_package
+      ~portable_lock_dir
+  =
+  try
+    Ok
+      (opam_package_to_lock_file_pkg
+         solver_env
+         stats_updater
+         version_by_package_name
+         opam_package
+         ~pinned
+         resolved_package
+         ~portable_lock_dir)
+  with
+  | User_error.E exn -> Error exn
 ;;

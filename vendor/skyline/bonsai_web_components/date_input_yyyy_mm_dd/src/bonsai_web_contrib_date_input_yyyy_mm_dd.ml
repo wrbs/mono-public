@@ -33,7 +33,7 @@ let hidden_input_for_date_picker date ~id ~disabled ~on_change ~on_forwarded_cli
       ; Vdom.Attr.tabindex (-1)
       ; (* [on_forwarded_click] is the click event forwarded to <input> by a <label>
            ancestor. It's not possible otherwise to click this element. *)
-        Vdom.Attr.on_click on_forwarded_click
+        Vdom.Attr.on_click_js_of_ocaml on_forwarded_click
       ]
     ~disabled
     ~value:date
@@ -271,18 +271,18 @@ module Content = struct
                  then focus_next_part
                  else Effect.Ignore)
           in
-          let on_key_down_attr = Vdom.Attr.on_keydown on_key_down in
+          let on_key_down_attr = Vdom.Attr.on_keydown_js_of_ocaml on_key_down in
           (* Instead of explicitly handling clicks on the yyyy/mm/dd segments, we add
              tabindex and listen for focus events (which include mousedown). This also
              handles keyboard navigation more robustly. *)
           let on_focus_attr =
-            Vdom.Attr.on_focus (fun _ ->
+            Vdom.Attr.on_focus_js_of_ocaml (fun _ ->
               apply_action Date_part_input_state.Action.Focus |> ignore_result)
           in
           (* Work around native <label> click forwarding, which triggers a click event on
              the hidden input that we don't want. *)
           let on_click_attr =
-            Vdom.Attr.on_click (fun event ->
+            Vdom.Attr.on_click_js_of_ocaml (fun event ->
               (* We use [preventDefault] instead of [stopPropagation] because <label>
                  click forwarding doesn't actually use event bubbling; it uses "legacy
                  pre-activation behavior" which [preventDefault] disables:
@@ -321,12 +321,12 @@ module Content = struct
                 date_input##showPicker ()))
           in
           let on_click =
-            Vdom.Attr.on_click (fun (event : Dom_html.mouseEvent Js.t) ->
+            Vdom.Attr.on_click_js_of_ocaml (fun (event : Dom_html.mouseEvent Js.t) ->
               Dom.preventDefault event;
               open_date_picker)
           in
           let on_keydown =
-            Vdom.Attr.on_keydown (fun (event : Dom_html.keyboardEvent Js.t) ->
+            Vdom.Attr.on_keydown_js_of_ocaml (fun (event : Dom_html.keyboardEvent Js.t) ->
               match Vdom_keyboard.Keystroke.Keyboard_code.of_event event with
               | Space -> open_date_picker
               | Escape | ArrowLeft -> focus_last_part
@@ -401,7 +401,9 @@ let view ?test_selector ?(attrs = []) ?(disabled = false) ~(state : State.t) chi
         child)
   in
   let on_focus =
-    if disabled then Vdom.Attr.empty else Vdom.Attr.on_focus (fun _ -> focus_first_part)
+    if disabled
+    then Vdom.Attr.empty
+    else Vdom.Attr.on_focus_js_of_ocaml (fun _ -> focus_first_part)
   in
   (* Use [tabindex (-1)] to make the parent div interactable but not in the tab order.
      Clicking on the whitespace in this input focuses the first part (via [on_focus]), but
@@ -421,7 +423,11 @@ let view ?test_selector ?(attrs = []) ?(disabled = false) ~(state : State.t) chi
 
 let make_part ?test_selector ?(attrs = []) () ~value ~attrs:inner_attrs =
   {%html|
-    <div %{Test_selector.attr_of_opt test_selector} *{attrs} *{inner_attrs}>
+    <div
+      %{Test_selector.attr_of_opt test_selector}
+      *{attrs}
+      *{inner_attrs}
+    >
       #{value}
     </div>
   |}
@@ -445,7 +451,7 @@ let delimiter ?test_selector ?(attrs = []) ?(char = '-') () : Content.t =
       <div
         %{Test_selector.attr_of_opt test_selector}
         *{attrs}
-        style="user-select: none"
+        css="user-select: none"
       >
         #{Char.to_string char}
       </div>
@@ -456,7 +462,11 @@ let calendar_icon ?test_selector ?(attrs = []) children : Content.t =
   Content.Date_picker_icon
     (fun ~attrs:inner_attrs ->
       {%html|
-        <div %{Test_selector.attr_of_opt test_selector} *{attrs} *{inner_attrs}>
+        <div
+          %{Test_selector.attr_of_opt test_selector}
+          *{attrs}
+          *{inner_attrs}
+        >
           *{children}
         </div>
       |})

@@ -1,4 +1,4 @@
 open! Core
 open! Bonsai_web
 
-val view : exn -> Vdom.Node.t
+val view : id:string -> exn -> Vdom.Node.t

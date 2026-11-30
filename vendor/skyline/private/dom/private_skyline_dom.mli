@@ -42,6 +42,16 @@ module Element : sig
   val focus : t -> unit Effect.t
 end
 
+module Window : sig
+  (** [is_in_cross_origin_iframe ()] is [true] when the current document is embedded in an
+      iframe and the top-level document has a different origin (e.g. an app running inside
+      a VSCode webview). Browsers restrict some APIs in such frames — notably
+      [HTMLInputElement.showPicker], which raises a [SecurityError] — so components should
+      avoid rendering UI that relies on such APIs when this returns [true]. Always [false]
+      in node tests. *)
+  val is_in_cross_origin_iframe : unit -> bool
+end
+
 module Event : sig
   val get_target_bounding_box
     :  Js_of_ocaml.Dom_html.event Js_of_ocaml.Js.t

@@ -14,6 +14,8 @@ open! Ppx_template_test_common
   end
   [@@mode (p, c) = ((nonportable, uncontended), (portable, contended))]]
 
+[@@@ocaml.warning "-redundant-modality"]
+
 module Delay : sig
   type 'a t = unit -> 'a
 
@@ -34,4 +36,5 @@ end = struct
   let return x () = x
 end
 
+[@@@ocaml.warning "+redundant-modality"]
 [@@@end]

@@ -65,28 +65,28 @@ module List : sig
 
   [@@@ocaml.text "/*"]
 
-  val cons__stack : 'a @ global -> 'a t @ global -> local_ 'a t [@@zero_alloc]
+  val cons__stack : 'a @ global -> 'a t @ global -> 'a t @ local [@@zero_alloc]
 
   [@@@ocaml.text "/*"]
 
   [@@@ocaml.text "/*"]
 
-  val cons__local__stack : local_ 'a -> local_ 'a t -> local_ 'a t [@@zero_alloc]
+  val cons__local__stack : 'a @ local -> 'a t @ local -> 'a t @ local [@@zero_alloc]
 
   [@@@ocaml.text "/*"]
 
   [@@@ocaml.text "/*"]
 
-  val map__local : local_ 'a t -> f:(local_ 'a -> 'a @ global) -> 'a t @ global
+  val map__local : 'a t @ local -> f:('a @ local -> 'a @ global) -> 'a t @ global
 
   [@@@ocaml.text "/*"]
 
   [@@@ocaml.text "/*"]
 
   val fold__local
-    :  local_ 'a t
+    :  'a t @ local
     -> init:'acc @ global
-    -> f:('acc @ global -> local_ 'a -> 'acc @ global)
+    -> f:('acc @ global -> 'a @ local -> 'acc @ global)
     -> 'acc @ global
 
   [@@@ocaml.text "/*"]
@@ -101,7 +101,7 @@ module List : sig
 
   [@@@ocaml.text "/*"]
 
-  val map__local__stack : local_ 'a t -> f:(local_ 'a -> local_ 'a) -> local_ 'a t
+  val map__local__stack : 'a t @ local -> f:('a @ local -> 'a @ local) -> 'a t @ local
   [@@zero_alloc]
 
   [@@@ocaml.text "/*"]
@@ -109,17 +109,17 @@ module List : sig
   [@@@ocaml.text "/*"]
 
   val fold__local__stack
-    :  local_ 'a t
-    -> init:local_ 'acc
-    -> f:(local_ 'acc -> local_ 'a -> local_ 'acc)
-    -> local_ 'acc
+    :  'a t @ local
+    -> init:'acc @ local
+    -> f:('acc @ local -> 'a @ local -> 'acc @ local)
+    -> 'acc @ local
   [@@zero_alloc]
 
   [@@@ocaml.text "/*"]
 
   [@@@ocaml.text "/*"]
 
-  val map__stack : 'a t @ global -> f:('a @ global -> local_ 'a) -> local_ 'a t
+  val map__stack : 'a t @ global -> f:('a @ global -> 'a @ local) -> 'a t @ local
   [@@zero_alloc]
 
   [@@@ocaml.text "/*"]
@@ -128,9 +128,9 @@ module List : sig
 
   val fold__stack
     :  'a t @ global
-    -> init:local_ 'acc
-    -> f:(local_ 'acc -> 'a @ global -> local_ 'acc)
-    -> local_ 'acc
+    -> init:'acc @ local
+    -> f:('acc @ local -> 'a @ global -> 'acc @ local)
+    -> 'acc @ local
   [@@zero_alloc]
 
   [@@@ocaml.text "/*"]

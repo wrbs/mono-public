@@ -9,18 +9,18 @@ open! Core
     without necessarily needing to add support to these on bonsai_term. (e.g. OSC 52 /
     adhoc protocols) *)
 
-val write_string_to_tty : local_ Bonsai.graph -> (string -> unit Effect.t) Bonsai.t
+val write_string_to_tty : Bonsai.graph @ local -> (string -> unit Effect.t) Bonsai.t
 
 val register
   :  _ Term.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 module For_mock_tests : sig
   val register
     :  ?write_string_to_tty:(string -> unit Effect.t)
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end

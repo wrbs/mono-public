@@ -2,12 +2,10 @@ open Base
 open! Jsonaf_kernel
 open! Jsonaf
 open Expect_test_helpers_core
-open Async_log_kernel.Ppx_log_syntax
+open Portable_log_syntax
 
 (* Module names below are used in error messages being tested. *)
 open Jsonaf.Export
-
-[@@@warning "-unused-module"]
 
 include struct
   [@@@ocaml.warning "-32"]
@@ -798,6 +796,8 @@ module Polymorphic_record_field = struct
 end
 
 module No_unused_value_warnings : sig end = struct
+  [@@@warning "-unused-module"]
+
   module No_warning : sig
     type t = [ `A ] [@@deriving jsonaf]
   end = struct
@@ -1599,13 +1599,21 @@ module Allow_extra_fields_log = struct
 
     let ( = ) = equal_t2
 
+    (* We use portable_log_syntax to demonstrate that the generated code is portable, but
+       that queues log messages instead of sending them directly, which requires the
+       scheduler running pending cycles for them to make it to the output. This is a
+       behavior of portable_log_syntax, and is completely opt in depending on what log
+       syntax you open. *)
+
     let%expect_test _ =
       let jsonaf = Jsonaf.of_string {|{"a":1}|} in
       let jsonaf_extra = Jsonaf.of_string {|{"a":1,"b":2}|} in
       require (t2_of_jsonaf jsonaf = t2_of_jsonaf jsonaf_extra);
+      Async_kernel.Async_kernel_scheduler.Expert.run_cycles_until_no_jobs_remain ();
       [%expect
         {| 1969-12-31 19:00:00.000000-05:00 Error "ppx_jsonaf_test.ml.Allow_extra_fields_log.M1.t2_of_jsonaf: extra fields: b" |}];
       require (t1_of_jsonaf jsonaf = t2_of_jsonaf jsonaf_extra);
+      Async_kernel.Async_kernel_scheduler.Expert.run_cycles_until_no_jobs_remain ();
       [%expect
         {| 1969-12-31 19:00:00.000000-05:00 Error "ppx_jsonaf_test.ml.Allow_extra_fields_log.M1.t2_of_jsonaf: extra fields: b" |}]
     ;;

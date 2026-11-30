@@ -19,7 +19,7 @@ open Base
     terminated, this thread is also terminated. *)
 
 (** Represents the capability to block for an {i unbounded} amount of time. *)
-type t : value mod contended non_float portable
+type t : value mod aliased contended non_float portable
 
 (** @inline *)
 include module type of struct
@@ -57,6 +57,10 @@ val await_until_terminated_or_canceled
 (** [await_with_terminate t trigger ~terminate r] will attach a trigger to call
     [terminate r] to the {!terminator} of [t] and wait until [trigger] has been signalled.
 
+    The return value indicates whether the trigger to which [terminate] was attached was
+    [Already_signalled] or not [Dropped]. Note that a return value of [Already_signalled]
+    does not mean that [terminate] has already been called.
+
     The caller must always check for the reason that this call returned and act
     accordingly. In particular, it is possible that both the operation being awaited upon
     has completed successfully and that the terminator has been terminated. *)
@@ -65,11 +69,15 @@ val await_with_terminate
   -> Trigger.t
   -> terminate:('r @ contended once portable unique -> unit) @ global once portable
   -> 'r @ contended once portable unique
-  -> unit
+  -> Trigger.Dropped_or_already_signalled.t
 
 (** [await_with_terminate_or_cancel t c trigger ~terminate_or_cancel r] will attach a
     trigger to call [terminate_or_cancel r] to both the {!terminator} of [t] and to the
     given cancellation token [c] and then wait until [trigger] has been signalled.
+
+    The return value indicates whether the trigger to which [terminate] was attached was
+    [Already_signalled] or not [Dropped]. Note that a return value of [Already_signalled]
+    does not mean that [terminate] has already been called.
 
     The caller must always check for the reason that this call returned and act
     accordingly. In particular, it is possible that both the operation being awaited upon
@@ -82,7 +90,7 @@ val await_with_terminate_or_cancel
   -> terminate_or_cancel:('r @ contended once portable unique -> unit)
      @ global once portable
   -> 'r @ contended once portable unique
-  -> unit
+  -> Trigger.Dropped_or_already_signalled.t
 
 (** [is_terminated t] is [Terminator.is_terminated (terminator t)]. *)
 val is_terminated : t @ local -> bool

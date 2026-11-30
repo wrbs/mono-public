@@ -93,7 +93,7 @@ module Rpc_error : sig @@ portable
     | Message_too_big of Transport.Send_result.message_too_big
     | Unknown of Sexp.t
     | Lift_error of Sexp.t
-  [@@deriving bin_io ~localize, compare ~localize, globalize, sexp, variants]
+  [@@deriving bin_io ~localize, compare ~localize, globalize, sexp, variants ~iter]
 
   include%template Comparable.S [@modality portable] with type t := t
 end = struct
@@ -109,7 +109,7 @@ end = struct
       | Message_too_big of Transport.Send_result.message_too_big
       | Unknown of Core.Sexp.t
       | Lift_error of Core.Sexp.t
-    [@@deriving bin_io ~localize, compare ~localize, globalize, sexp, variants]
+    [@@deriving bin_io ~localize, compare ~localize, globalize, sexp, variants ~iter]
 
     let%expect_test "Stable unless we purposefully add a new variant" =
       print_endline [%bin_digest: t];
@@ -206,14 +206,64 @@ module Connection_metadata = struct
       }
     [@@deriving bin_io ~localize ~portable, globalize, sexp_of, fields ~getters]
 
-    let of_v1 { V1.identification; menu } =
-      { identification; menu = Base.Or_null.map menu ~f:Menu.of_v2_response }
-    ;;
-
     let to_v1 t : V1.t =
       { identification = t.identification
       ; menu = Base.Or_null.bind t.menu ~f:Menu.Stable.V3.to_v2_response
       }
+    ;;
+  end
+
+  module V3 = struct
+    type t : mutable_data =
+      { identification : Stable_bigstring_v1_with_globalize.t Core.Or_null.Stable.V1.t
+      ; menu : Menu.Stable.V4.response Core.Or_null.Stable.V1.t
+      }
+    [@@deriving bin_io ~localize ~portable, globalize, sexp_of, fields ~getters]
+
+    let to_v2 t : V2.t =
+      { identification = t.identification
+      ; menu = Base.Or_null.map t.menu ~f:Menu.Stable.V4.to_v3_response
+      }
+    ;;
+  end
+
+  module V4 = struct
+    type t : mutable_data =
+      { identification : Stable_bigstring_v1_with_globalize.t Core.Or_null.Stable.V1.t
+      ; menu : Menu.Stable.V4.response Core.Or_null.Stable.V1.t
+      ; metadata : Rpc_metadata.V2.t Core.Or_null.Stable.V1.t
+      }
+    [@@deriving bin_io ~localize ~portable, globalize, sexp_of, fields ~getters]
+
+    let of_v1 { V1.identification; menu } =
+      { identification
+      ; menu = Base.Or_null.map menu ~f:Menu.of_v2_response
+      ; metadata = Base.Null
+      }
+    ;;
+
+    let of_v2 { V2.identification; menu } =
+      { identification
+      ; menu = Base.Or_null.map menu ~f:Menu.of_v3_response
+      ; metadata = Base.Null
+      }
+    ;;
+
+    let of_v3 { V3.identification; menu } =
+      { identification
+      ; menu = Base.Or_null.map menu ~f:Menu.of_v4_response
+      ; metadata = Base.Null
+      }
+    ;;
+
+    let to_v3 t : V3.t = { identification = t.identification; menu = t.menu }
+
+    (* [t] is both the v13 wire type and the normalized in-memory type, so bin-prot can
+       deserialize a peer's bytes directly into a value that type-checks as
+       [Connection_metadata.V4.t] / [Menu.t]. Since deserialization doesn't check
+       [Menu.t]'s invariants, this function will check them before storing the menu *)
+    let validated_exn { identification; menu; metadata } =
+      { identification; menu = Base.Or_null.map menu ~f:Menu.of_v4_response; metadata }
     ;;
   end
 end
@@ -334,7 +384,7 @@ module Query = struct
          match callee_menu with
          | Base.Null -> Base.Null
          | Base.This callee_menu ->
-           Menu.index__local callee_menu ~tag:(Rpc_tag.to_string_local tag) ~version
+           Menu.index_of_parts callee_menu ~tag:(Rpc_tag.to_string_local tag) ~version
        in
        let specifier =
          match rank with
@@ -487,11 +537,13 @@ module Message = struct
     | Close_started
     | Close_reason_v2 of Close_reason.Protocol.Binable.t
     | Query_v4 of 'a Query.V4.needs_length
-  [@@deriving bin_io ~localize ~portable, globalize, sexp_of, variants]
+    | Metadata_v3 of Connection_metadata.V3.t
+    | Metadata_v4 of Connection_metadata.V4.t
+  [@@deriving bin_io ~localize ~portable, globalize, sexp_of, variants ~iter]
 
   let%expect_test "Stable unless we purposefully add a new variant" =
     print_endline [%bin_digest: unit maybe_needs_length];
-    [%expect {| 0c52c2d4463055e34701c04c0fe6066f |}]
+    [%expect {| b43cb5b48313398a5d9fb58354c580af |}]
   ;;
 
   type 'a t = 'a maybe_needs_length [@@deriving bin_read ~portable, sexp_of]
@@ -525,13 +577,37 @@ module Message = struct
       ; metadata =
           This
             (Rpc_metadata.V2.singleton
-               Rpc_metadata.V2.Key.default_for_legacy
+               Rpc_metadata.V2.Key.Query.default_for_legacy
                (Rpc_metadata.V2.Payload.of_string_maybe_truncate "metadata")
              [@alert "-legacy_query_metadata"])
       ; data = ()
       }
     in
     let metadata : Connection_metadata.V2.t = { identification = Null; menu = Null } in
+    let metadata_v3 : Connection_metadata.V3.t =
+      { identification = Null
+      ; menu =
+          This
+            (Menu.With_kinds.of_supported_rpcs_and_kinds
+               [ { name = "tag"; version = 0 }, Rpc ]
+              :> Menu.t)
+      }
+    in
+    let metadata_v4 : Connection_metadata.V4.t =
+      { identification = Null
+      ; menu =
+          This
+            (Menu.With_kinds.of_supported_rpcs_and_kinds
+               [ { name = "tag"; version = 0 }, Rpc ]
+              :> Menu.t)
+      ; metadata =
+          This
+            (Rpc_metadata.V2.singleton
+               (Rpc_metadata.V2.Key.Query.default_for_legacy
+               [@alert "-legacy_query_metadata"])
+               (Rpc_metadata.V2.Payload.of_string_maybe_truncate "connection metadata"))
+      }
+    in
     let close_reason = Core.Info.Portable.create_s [%message "Close reason"] in
     let user_close_reason = Core.Info.Portable.create_s [%message "User close reason"] in
     Variants_of_maybe_needs_length.iter
@@ -553,6 +629,7 @@ module Message = struct
                    (This
                       (Menu.of_supported_rpcs
                          ~rpc_shapes:`Unknown
+                         ~kinds:`Unknown
                          [ { Description.name = "not_the_intended_rpc"; version = 0 }
                          ; { name = "not_the_intended_rpc"; version = 1 }
                          ; { name = "tag"; version = 0 }
@@ -579,7 +656,9 @@ module Message = struct
               ; data = Ok ()
               }
               : _ Response.V2.needs_length)))
-      ~close_started:(print (fun c -> c));
+      ~close_started:(print (fun c -> c))
+      ~metadata_v3:(print (fun c -> c metadata_v3))
+      ~metadata_v4:(print (fun c -> c metadata_v4));
     [%expect
       {|
       Heartbeat: 0
@@ -617,6 +696,12 @@ module Message = struct
       Query_v4: 12
       00000000  0c 01 02 01 01 01 00 08  6d 65 74 61 64 61 74 61  |........metadata|
       00000010  00                                                |.|
+      Metadata_v3: 13
+      00000000  0d 00 01 01 03 74 61 67  00 01 01 00 00           |.....tag.....|
+      Metadata_v4: 14
+      00000000  0e 00 01 01 03 74 61 67  00 01 01 00 00 01 01 00  |.....tag........|
+      00000010  13 63 6f 6e 6e 65 63 74  69 6f 6e 20 6d 65 74 61  |.connection meta|
+      00000020  64 61 74 61                                       |data|
       |}]
   ;;
 end

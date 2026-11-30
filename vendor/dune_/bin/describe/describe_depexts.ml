@@ -5,15 +5,16 @@ let print_depexts context_name =
   let+ depexts =
     build_exn (fun () -> Dune_rules.Pkg_rules.all_filtered_depexts context_name)
   in
-  Console.print [ Pp.concat_map ~sep:Pp.newline ~f:Pp.verbatim depexts ]
+  List.iter depexts ~f:print_endline
 ;;
 
 let term =
   let+ builder = Common.Builder.term
-  and+ context_name = Common.context_arg ~doc:"Build context to use." in
+  and+ context_name = Common.context_arg ~doc:(Some "Build context to use.") in
   let builder = Common.Builder.forbid_builds builder in
   let common, config = Common.init builder in
-  Scheduler.go_with_rpc_server ~common ~config (fun () -> print_depexts context_name)
+  Scheduler_setup.go_with_rpc_server ~common ~config (fun () ->
+    print_depexts context_name)
 ;;
 
 let info =

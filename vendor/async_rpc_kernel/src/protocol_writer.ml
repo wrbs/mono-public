@@ -40,16 +40,43 @@ module For_handshake = struct
     [@nontail]
   ;;
 
-  let send_connection_metadata_if_supported t menu ~identification =
+  let send_connection_metadata_if_supported
+    t
+    (menu : Menu.With_kinds.t or_null)
+    ~identification
+    ~metadata
+    =
     match Set_once.get t.negotiated_protocol_version with
     | Some version when Version_dependent_feature.is_supported Peer_metadata ~version ->
-      if Version_dependent_feature.is_supported Peer_metadata_v2 ~version
+      let menu = (menu :> Menu.t or_null) in
+      if Version_dependent_feature.is_supported Peer_metadata_v4 ~version
+      then (
+        ((Transport.Writer.send_bin_prot
+            t.writer
+            (Protocol.Message.bin_writer_maybe_needs_length
+               Protocol.Connection_metadata.V4.bin_writer_t)
+            (Protocol.Message.Metadata_v4 { identification; menu; metadata })
+          |> handle_handshake_result ~step:Handshake_error.Step.Connection_metadata)
+         [@nontail]))
+      else if Version_dependent_feature.is_supported Peer_metadata_v3 ~version
+      then (
+        ((Transport.Writer.send_bin_prot
+            t.writer
+            (Protocol.Message.bin_writer_maybe_needs_length
+               Protocol.Connection_metadata.V3.bin_writer_t)
+            (Protocol.Message.Metadata_v3 { identification; menu })
+          |> handle_handshake_result ~step:Handshake_error.Step.Connection_metadata)
+         [@nontail]))
+      else if Version_dependent_feature.is_supported Peer_metadata_v2 ~version
       then (
         ((Transport.Writer.send_bin_prot
             t.writer
             (Protocol.Message.bin_writer_maybe_needs_length
                Protocol.Connection_metadata.V2.bin_writer_t)
-            (Protocol.Message.Metadata_v2 { identification; menu })
+            (Protocol.Message.Metadata_v2
+               { identification
+               ; menu = Or_null.map menu ~f:Menu.Stable.V4.to_v3_response
+               })
           |> handle_handshake_result ~step:Handshake_error.Step.Connection_metadata)
          [@nontail]))
       else (
@@ -60,7 +87,7 @@ module For_handshake = struct
         let menu =
           Or_null.bind menu ~f:(fun menu ->
             if Menu.includes_shape_digests menu
-            then Menu.Stable.V3.to_v2_response menu
+            then Menu.Stable.V4.to_v3_response menu |> Menu.Stable.V3.to_v2_response
             else
               Menu.supported_rpcs menu
               |> List.map ~f:(fun description -> description, garbage_digest)

@@ -1,7 +1,6 @@
 (library
  (name parallel_map)
  (public_name parallel.map)
- (libraries base parallel_kernel parallel_sequence portable.kernel
-   unboxed_datatypes)
+ (libraries base parallel_kernel parallel_sequence unboxed_datatypes)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

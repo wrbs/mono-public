@@ -1,0 +1,5 @@
+(library
+ (name sockaddr_async_bench)
+ (libraries async core sockaddr sockaddr_async)
+ (preprocess
+  (pps ppx_jane)))

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 open Ast_builder.Default
 open Ppxlib_helpers
@@ -30,9 +30,9 @@ module Parsed_field = struct
     (** We keep the [parsed_type] lazy since parsing types can raise errors. There might
         be a case where people have complicated types and want it to work with custom rcp.
         Making parsed_type non-lazy will eliminate this ability. *)
-    ; custom_roundtrippable_arg_type : expression Or_default.t Lazy.t option
+    ; custom_roundtrippable_arg_type : expression Or_default_type.t Lazy.t option
     ; docstring : label loc option
-    ; custom_rcp : expression Or_default.t Lazy.t option
+    ; custom_rcp : expression Or_default_type.t Lazy.t option
     ; default : expression option
     ; with_defaults : bool
     ; bool_no_arg : unit Lazy.t option
@@ -48,7 +48,7 @@ module Parsed_field = struct
       "roundtrippable_command_param.roundtrippable_arg_type"
       Attribute.Context.label_declaration
       Ast_pattern.(alt_option (single_expr_payload __) (pstr nil))
-      Or_default.of_option
+      Or_default_type.of_option
   ;;
 
   (** [@rcp.custom] means to use the default roundtrippable_command_param
@@ -59,7 +59,7 @@ module Parsed_field = struct
       "roundtrippable_command_param.roundtrippable_command_param"
       Attribute.Context.label_declaration
       Ast_pattern.(alt_option (single_expr_payload __) (pstr nil))
-      Or_default.of_option
+      Or_default_type.of_option
   ;;
 
   (** [@rcp.bool_no_arg] means to return true if the flag is present, false otherwise. *)
@@ -186,8 +186,9 @@ module Parsed_field = struct
       | None -> Default_roundtrippable_arg_type (Lazy.force type_lid)
       | Some expr ->
         (match Lazy.force expr with
-         | Or_default.Default -> Default_roundtrippable_arg_type (Lazy.force type_lid)
-         | Or_default.Custom expr -> Custom_roundtrippable_arg_type expr)
+         | Or_default_type.Default ->
+           Default_roundtrippable_arg_type (Lazy.force type_lid)
+         | Or_default_type.Custom expr -> Custom_roundtrippable_arg_type expr)
     ;;
 
     let to_roundtrippable_arg_type_expr = function
@@ -264,7 +265,7 @@ module Parsed_field = struct
       lazy
         (let roundtrippable_arg_type =
            Which_roundtrippable_arg_type.of_optional_attribute
-             ~type_lid:(Lazy.map ~f:Parsed_type.type_lid parsed_type)
+             ~type_lid:(Lazy.map Parsed_type.type_lid parsed_type)
              custom_roundtrippable_arg_type
          in
          let open_runtime_lib =
@@ -303,20 +304,20 @@ module Parsed_field = struct
          inferred") still points at [Foo.roundtrippable_command_param_with_defaults]. For
          [Or_default.Custom], the user-provided expression is used as-is and the flag is
          ignored. *)
-      Specification.Existing_param.of_expr
-        ~type_lid:(Lazy.map ~f:Parsed_type.type_lid parsed_type)
-        ~with_defaults
-        rcp
-      |> Specification.Existing_param
+      Specification.Existing_param
+        (Specification.Existing_param.of_expr
+           ~type_lid:(Lazy.map Parsed_type.type_lid parsed_type)
+           ~with_defaults
+           rcp)
     | _, true, _, _ ->
       (* For nested [@with_defaults] fields, point at
          [Foo.roundtrippable_command_param_with_defaults] rather than
          [Foo.roundtrippable_command_param]. *)
-      Specification.Existing_param.of_expr
-        ~type_lid:(Lazy.map ~f:Parsed_type.type_lid parsed_type)
-        ~with_defaults:true
-        Default
-      |> Specification.Existing_param
+      Specification.Existing_param
+        (Specification.Existing_param.of_expr
+           ~type_lid:(Lazy.map Parsed_type.type_lid parsed_type)
+           ~with_defaults:true
+           Default)
     | _, _, Some bool_no_arg, _ ->
       ignore (Lazy.force bool_no_arg : unit);
       Specification.Bool_no_arg_param { doc; flag_name; loc }
@@ -341,7 +342,8 @@ module Parsed_field = struct
            { doc; flag_name; roundtrippable_arg_type; open_runtime_lib; loc }
        | List_type _ ->
          let list_method =
-           Option.map ~f:Lazy.force list_method |> Option.value ~default:Listed
+           Option.map ~f:Lazy.force list_method
+           |> Option.value ~default:Specification.List_param.List_method.Listed
          in
          Specification.List_param
            { doc; flag_name; roundtrippable_arg_type; list_method; open_runtime_lib; loc })
@@ -351,14 +353,14 @@ end
 let with_defaults_module_name declared_type_name : longident =
   match declared_type_name with
   | "t" -> Longident.parse "With_defaults"
-  | name -> Longident.parse [%string "%{String.capitalize name}_with_defaults"]
+  | name -> Longident.parse (String.capitalize name ^ "_with_defaults")
 ;;
 
 (** [ppx_or_default] names the [With_defaults] submodule's constructor [create] for type
     [t] and [create_<name>] for non-[t] types. *)
 let with_defaults_create_function_name = function
   | "t" -> "create"
-  | type_name -> [%string "create_%{type_name}"]
+  | type_name -> "create_" ^ type_name
 ;;
 
 (** We generate a [(t, 'b) Roundtrippable_command_param.T2.t] when
@@ -378,7 +380,7 @@ let fields_make_creator_function input_type =
   let module_expr =
     unapplied_type_constr_conv ~loc:input_type.loc input_type ~f:(function
       | "t" -> "Fields"
-      | name -> [%string "Fields_of_%{name}"])
+      | name -> "Fields_of_" ^ name)
   in
   match module_expr.pexp_desc with
   | Pexp_ident { txt = module_path; _ } ->

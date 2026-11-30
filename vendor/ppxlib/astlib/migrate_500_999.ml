@@ -44,19 +44,22 @@ and copy_directive_argument :
     Ast_500.Parsetree.directive_argument -> Ast_999.Parsetree.directive_argument
     =
  fun { Ast_500.Parsetree.pdira_desc; Ast_500.Parsetree.pdira_loc } ->
+  let loc = copy_location pdira_loc in
   {
-    Ast_999.Parsetree.pdira_desc = copy_directive_argument_desc pdira_desc;
+    Ast_999.Parsetree.pdira_desc = copy_directive_argument_desc_with_loc ~loc pdira_desc;
     Ast_999.Parsetree.pdira_loc = copy_location pdira_loc;
   }
 
-and copy_directive_argument_desc :
+and copy_directive_argument_desc_with_loc :
+    loc:Location.t ->
     Ast_500.Parsetree.directive_argument_desc ->
-    Ast_999.Parsetree.directive_argument_desc = function
+    Ast_999.Parsetree.directive_argument_desc =
+ fun ~loc -> function
   | Ast_500.Parsetree.Pdir_string x0 -> Ast_999.Parsetree.Pdir_string x0
   | Ast_500.Parsetree.Pdir_int (x0, x1) ->
       Ast_999.Parsetree.Pdir_int (x0, Option.map (fun x -> x) x1)
   | Ast_500.Parsetree.Pdir_ident x0 ->
-      Ast_999.Parsetree.Pdir_ident (copy_Longident_t x0)
+      Ast_999.Parsetree.Pdir_ident (copy_Longident_t ~loc x0)
   | Ast_500.Parsetree.Pdir_bool x0 -> Ast_999.Parsetree.Pdir_bool x0
 
 and copy_expression :
@@ -67,20 +70,32 @@ and copy_expression :
     Ast_500.Parsetree.pexp_loc_stack;
     Ast_500.Parsetree.pexp_attributes;
   } ->
+  let loc = copy_location pexp_loc in
     {
-      Ast_999.Parsetree.pexp_desc = copy_expression_desc pexp_desc;
-      Ast_999.Parsetree.pexp_loc = copy_location pexp_loc;
+      Ast_999.Parsetree.pexp_desc = copy_expression_desc_with_loc ~loc pexp_desc;
+      Ast_999.Parsetree.pexp_loc = loc;
       Ast_999.Parsetree.pexp_loc_stack = copy_location_stack pexp_loc_stack;
       Ast_999.Parsetree.pexp_attributes = copy_attributes pexp_attributes;
     }
 
 and copy_expression_desc :
-    Ast_500.Parsetree.expression_desc -> Ast_999.Parsetree.expression_desc =
-  function
+    loc:Location.t ->
+    Ast_500.Parsetree.expression_desc ->
+    Ast_999.Parsetree.expression_desc =
+ fun ~loc desc -> copy_expression_desc_with_loc ~loc desc
+
+and copy_expression_desc_with_loc :
+    loc:Location.t ->
+    Ast_500.Parsetree.expression_desc ->
+    Ast_999.Parsetree.expression_desc =
+ fun ~loc desc ->
+  match desc with
   | Ast_500.Parsetree.Pexp_ident x0 ->
-      Ast_999.Parsetree.Pexp_ident (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pexp_ident (copy_loc (copy_Longident_t ~loc) x0)
   | Ast_500.Parsetree.Pexp_constant x0 ->
-      Ast_999.Parsetree.Pexp_constant (copy_constant x0)
+      let loc = { loc with loc_ghost = true } in
+      let constant = copy_constant ~loc x0 in
+      Ast_999.Parsetree.Pexp_constant constant
   | Ast_500.Parsetree.Pexp_let (x0, x1, x2, x3) ->
       Ast_999.Parsetree.Pexp_let
         ( copy_mutable_flag x0
@@ -113,7 +128,7 @@ and copy_expression_desc :
         (List.map (fun (l, e) -> l, copy_expression e) x0)
   | Ast_500.Parsetree.Pexp_construct (x0, x1) ->
       Ast_999.Parsetree.Pexp_construct
-        (copy_loc copy_Longident_t x0, Option.map copy_expression x1)
+        (copy_loc (copy_Longident_t ~loc) x0, Option.map copy_expression x1)
   | Ast_500.Parsetree.Pexp_variant (x0, x1) ->
       Ast_999.Parsetree.Pexp_variant
         (copy_label x0, Option.map copy_expression x1)
@@ -122,7 +137,7 @@ and copy_expression_desc :
         ( List.map
             (fun x ->
               let x0, x1 = x in
-              (copy_loc copy_Longident_t x0, copy_expression x1))
+              (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0, copy_expression x1))
             x0,
           Option.map copy_expression x1 )
   | Ast_500.Parsetree.Pexp_record_unboxed_product (x0, x1) ->
@@ -130,18 +145,18 @@ and copy_expression_desc :
         ( List.map
             (fun x ->
               let x0, x1 = x in
-              (copy_loc copy_Longident_t x0, copy_expression x1))
+              (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0, copy_expression x1))
             x0,
           Option.map copy_expression x1 )
   | Ast_500.Parsetree.Pexp_field (x0, x1) ->
       Ast_999.Parsetree.Pexp_field
-        (copy_expression x0, copy_loc copy_Longident_t x1)
+        (copy_expression x0, copy_loc (copy_Longident_t ~loc:x1.loc) x1)
   | Ast_500.Parsetree.Pexp_unboxed_field (x0, x1) ->
       Ast_999.Parsetree.Pexp_unboxed_field
-        (copy_expression x0, copy_loc copy_Longident_t x1)
+        (copy_expression x0, copy_loc (copy_Longident_t ~loc:x1.loc) x1)
   | Ast_500.Parsetree.Pexp_setfield (x0, x1, x2) ->
       Ast_999.Parsetree.Pexp_setfield
-        (copy_expression x0, copy_loc copy_Longident_t x1, copy_expression x2)
+        (copy_expression x0, copy_loc (copy_Longident_t ~loc:x1.loc) x1, copy_expression x2)
   | Ast_500.Parsetree.Pexp_array (x0, x1) ->
       Ast_999.Parsetree.Pexp_array (copy_mutable_flag x0, List.map copy_expression x1)
 
@@ -172,7 +187,7 @@ and copy_expression_desc :
   | Ast_500.Parsetree.Pexp_send (x0, x1) ->
       Ast_999.Parsetree.Pexp_send (copy_expression x0, copy_loc copy_label x1)
   | Ast_500.Parsetree.Pexp_new x0 ->
-      Ast_999.Parsetree.Pexp_new (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pexp_new (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
   | Ast_500.Parsetree.Pexp_setvar (x0, x1) ->
       Ast_999.Parsetree.Pexp_setvar
         (copy_loc copy_label x0, copy_expression x1)
@@ -204,7 +219,7 @@ and copy_expression_desc :
       Ast_999.Parsetree.Pexp_newtype
         (copy_loc (fun x -> x) x0, Option.map copy_jkind_annotation x1, copy_expression x2)
   | Ast_500.Parsetree.Pexp_pack x0 ->
-      Ast_999.Parsetree.Pexp_pack (copy_module_expr x0)
+      Ast_999.Parsetree.Pexp_pack (copy_module_expr x0, None)
   | Ast_500.Parsetree.Pexp_open (x0, x1) ->
       Ast_999.Parsetree.Pexp_open (copy_open_declaration x0, copy_expression x1)
   | Ast_500.Parsetree.Pexp_letop x0 ->
@@ -231,15 +246,21 @@ and copy_block_access :
     Ast_500.Parsetree.block_access -> Ast_999.Parsetree.block_access
   = function
     | Baccess_field lid ->
-      Baccess_field (copy_loc copy_Longident_t lid)
+      Baccess_field (copy_loc (copy_Longident_t ~loc:lid.loc) lid)
     | Baccess_block (mut, e) ->
-      Baccess_block (copy_mutable_flag mut, copy_expression e)
+      Baccess_block (copy_access_flag mut, copy_expression e)
+
+and copy_access_flag :
+    Ast_500.Asttypes.access_flag -> Ast_999.Asttypes.access_flag = function
+  | Ast_500.Asttypes.Immutable_access -> Ast_999.Asttypes.Immutable_access
+  | Ast_500.Asttypes.Mutable_access -> Ast_999.Asttypes.Mutable_access
+  | Ast_500.Asttypes.Atomic_access -> Ast_999.Asttypes.Atomic_access
 
 and copy_unboxed_access :
     Ast_500.Parsetree.unboxed_access -> Ast_999.Parsetree.unboxed_access
   = function
     | Uaccess_unboxed_field lid ->
-      Uaccess_unboxed_field (copy_loc copy_Longident_t lid)
+      Uaccess_unboxed_field (copy_loc (copy_Longident_t ~loc:lid.loc) lid)
 
 and copy_comprehension_iterator :
     Ast_500.Parsetree.comprehension_iterator -> Ast_999.Parsetree.comprehension_iterator
@@ -309,6 +330,13 @@ and copy_binding_op :
     Ast_999.Parsetree.pbop_exp = copy_expression pbop_exp;
     Ast_999.Parsetree.pbop_loc = copy_location pbop_loc;
   }
+and copy_function_param_desc :
+  Ast_500.Parsetree.function_param_desc -> Ast_999.Parsetree.function_param_desc =
+  function
+  | Pparam_val (l, e, p) ->
+      Pparam_val (copy_arg_label l, Option.map copy_expression e, copy_pattern p)
+  | Pparam_newtype (x0, x1) ->
+      Pparam_newtype (x0, Option.map copy_jkind_annotation x1)
 
 and copy_function_param :
   Ast_500.Parsetree.function_param -> Ast_999.Parsetree.function_param =
@@ -317,13 +345,12 @@ and copy_function_param :
     pparam_desc = copy_function_param_desc pparam_desc;
   }
 
-and copy_function_param_desc :
-  Ast_500.Parsetree.function_param_desc -> Ast_999.Parsetree.function_param_desc =
+and copy_function_body :
+  Ast_500.Parsetree.function_body -> Ast_999.Parsetree.function_body =
   function
-  | Pparam_newtype (x0, x1) ->
-      Pparam_newtype (x0, Option.map copy_jkind_annotation x1)
-  | Pparam_val (x0, x1, x2) ->
-      Pparam_val (copy_arg_label x0, Option.map copy_expression x1, copy_pattern x2)
+  | Pfunction_body x0 -> Pfunction_body (copy_expression x0)
+  | Pfunction_cases (x0, x1, x2) ->
+    Pfunction_cases (List.map copy_case x0, copy_location x1, copy_attributes x2)
 
 and copy_function_constraint :
   Ast_500.Parsetree.function_constraint -> Ast_999.Parsetree.function_constraint =
@@ -333,28 +360,28 @@ and copy_function_constraint :
     ret_mode_annotations = copy_modes ret_mode_annotations;
   }
 
+
 and copy_type_constraint :
   Ast_500.Parsetree.type_constraint -> Ast_999.Parsetree.type_constraint =
   function
   | Pcoerce (x0, x1) -> Pcoerce (Option.map copy_core_type x0, copy_core_type x1)
   | Pconstraint x0 -> Pconstraint (copy_core_type x0)
 
-and copy_function_body :
-  Ast_500.Parsetree.function_body -> Ast_999.Parsetree.function_body =
-  function
-  | Pfunction_body x0 -> Pfunction_body (copy_expression x0)
-  | Pfunction_cases (x0, x1, x2) ->
-    Pfunction_cases (List.map copy_case x0, copy_location x1, copy_attributes x2)
-
 and copy_jkind_annotation_desc :
   Ast_500.Parsetree.jkind_annotation_desc -> Ast_999.Parsetree.jkind_annotation_desc =
   function
   | Pjk_default -> Pjk_default
-  | Pjk_abbreviation (x0, x1) -> Pjk_abbreviation (x0, x1)
-  | Pjk_mod (x0, x1) -> Pjk_mod (copy_jkind_annotation x0, copy_modes x1)
-  | Pjk_with (x0, x1, x2) -> Pjk_with (copy_jkind_annotation x0, copy_core_type x1, copy_modalities x2)
+  | Pjk_abbreviation x0 ->
+    Pjk_abbreviation (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
+  | Pjk_operator (x0, x1) ->
+    Pjk_operator (copy_jkind_annotation x0, x1)
+  | Pjk_mod (x0, x1) ->
+    Pjk_mod (copy_jkind_annotation x0, copy_modes x1)
+  | Pjk_with (x0, x1, x2) ->
+    Pjk_with (copy_jkind_annotation x0, copy_core_type x1, copy_modalities x2)
   | Pjk_kind_of x0 -> Pjk_kind_of (copy_core_type x0)
-  | Pjk_product x0 -> Pjk_product (List.map copy_jkind_annotation x0)
+  | Pjk_product x0 ->
+    Pjk_product (List.map copy_jkind_annotation x0)
 
 and copy_bound_var (var, jkind) =
     copy_loc (fun x -> x) var, Option.map copy_jkind_annotation jkind
@@ -398,66 +425,23 @@ and copy_value_binding :
        Ast_500.Parsetree.pvb_is_poly;
        Ast_500.Parsetree.pvb_pat;
        Ast_500.Parsetree.pvb_expr;
+       Ast_500.Parsetree.pvb_constraint;
        Ast_500.Parsetree.pvb_modes;
        Ast_500.Parsetree.pvb_attributes;
        Ast_500.Parsetree.pvb_loc;
      } ->
-  (* Copied and adapted from OCaml 5.0 Ast_helper *)
-  let varify_constructors vars t =
-    let var_names = List.map (fun (v, _) -> v.Location.txt) vars in
-    let rec loop t =
-      let desc =
-        match t.Ast_500.Parsetree.ptyp_desc with
-        | Ast_500.Parsetree.Ptyp_any x -> Ast_500.Parsetree.Ptyp_any x
-        | Ptyp_var (x1, x2) -> Ptyp_var (x1,x2)
-        | Ptyp_arrow (label, core_type, core_type', m1, m2) ->
-            Ptyp_arrow (label, loop core_type, loop core_type', m1, m2)
-        | Ptyp_tuple lst -> Ptyp_tuple (List.map (fun (l, p) -> l, loop p) lst)
-        | Ptyp_unboxed_tuple lst ->
-            Ptyp_unboxed_tuple (List.map (fun (l, t) -> l, loop t) lst)
-        | Ptyp_constr ({ txt = Longident.Lident s }, [])
-          when List.mem s var_names ->
-            Ptyp_var (s, None)
-        | Ptyp_constr (longident, lst) ->
-            Ptyp_constr (longident, List.map loop lst)
-        | Ptyp_object (lst, o) -> Ptyp_object (List.map loop_object_field lst, o)
-        | Ptyp_class (longident, lst) ->
-            Ptyp_class (longident, List.map loop lst)
-        | Ptyp_alias (core_type, string, j) -> Ptyp_alias (loop core_type, string, j)
-        | Ptyp_variant (row_field_list, flag, lbl_lst_option) ->
-            Ptyp_variant
-              (List.map loop_row_field row_field_list, flag, lbl_lst_option)
-        | Ptyp_poly (string_lst, core_type) ->
-            Ptyp_poly (string_lst, loop core_type)
-        | Ptyp_package (longident, lst) ->
-            Ptyp_package
-              (longident, List.map (fun (n, typ) -> (n, loop typ)) lst)
-        | Ptyp_quote core_type -> Ptyp_quote (loop core_type)
-        | Ptyp_splice core_type -> Ptyp_splice (loop core_type)
-        | Ptyp_of_kind x1 -> Ptyp_of_kind x1
-        | Ptyp_repr (vars, core_type) -> Ptyp_repr (vars, loop core_type)
-        | Ptyp_newlayout (vars, core_type) -> Ptyp_newlayout (vars, loop core_type)
-        | Ptyp_extension (s, arg) -> Ptyp_extension (s, arg)
-      in
-      { t with ptyp_desc = desc }
-    and loop_row_field field =
-      let prf_desc =
-        match field.prf_desc with
-        | Ast_500.Parsetree.Rtag (label, flag, lst) ->
-            Ast_500.Parsetree.Rtag (label, flag, List.map loop lst)
-        | Rinherit t -> Rinherit (loop t)
-      in
-      { field with prf_desc }
-    and loop_object_field field =
-      let pof_desc =
-        match field.pof_desc with
-        | Ast_500.Parsetree.Otag (label, t) ->
-            Ast_500.Parsetree.Otag (label, loop t)
-        | Oinherit t -> Oinherit (loop t)
-      in
-      { field with pof_desc }
+
+  let pvb_pat = copy_pattern pvb_pat in
+  let pvb_expr = copy_expression pvb_expr in
+  let pvb_constraint = Option.map copy_value_constraint pvb_constraint in
+  let equal_core_types_ignoring_locations =
+    let module Ast_mapper = Ocaml_common.Ast_mapper in
+    let mapper =
+      { Ast_mapper.default_mapper with
+        Ast_mapper.location = (fun _this _loc -> Ocaml_common.Location.none) }
     in
-    loop t
+    let strip cty = mapper.Ast_mapper.typ mapper cty in
+    fun t1 t2 -> strip t1 = strip t2
   in
   (* Match the form of the expr and pattern to decide the value of
      [pvb_constraint]. Adapted from OCaml 5.0 PPrinter. *)
@@ -465,7 +449,7 @@ and copy_value_binding :
     let value_pattern =
       match p with
       | {
-       Ast_500.Parsetree.ppat_desc =
+       Ast_999.Parsetree.ppat_desc =
          Ppat_constraint
            ( ({ ppat_desc = Ppat_var _ } as pat),
              Some ({ ptyp_desc = Ptyp_poly (args_tyvars, rt) } as ty_ext), modes );
@@ -477,9 +461,9 @@ and copy_value_binding :
           assert (List.is_empty modes);
           assert (match rt.ptyp_desc with Ptyp_poly _ -> false | _ -> true);
           let ty = match args_tyvars with [] -> rt | _ -> ty_ext in
-          `Var (pat, args_tyvars, rt, ty)
+          `Var (pat, args_tyvars, ty_ext, ty)
       | {
-       Ast_500.Parsetree.ppat_desc = Ppat_constraint (pat, Some rt, modes);
+       Ast_999.Parsetree.ppat_desc = Ppat_constraint (pat, Some rt, modes);
        ppat_attributes = [];
       } ->
           assert (List.is_empty modes);
@@ -489,7 +473,7 @@ and copy_value_binding :
     let rec value_exp tyvars e =
       match e with
       | {
-       Ast_500.Parsetree.pexp_desc = Pexp_newtype (tyvar, jkind, e);
+       Ast_999.Parsetree.pexp_desc = Pexp_newtype (tyvar, jkind, e);
        pexp_attributes = [];
       } ->
           value_exp ((tyvar, jkind) :: tyvars) e
@@ -505,53 +489,84 @@ and copy_value_binding :
     in
     let value_exp = value_exp [] e in
     match (value_pattern, value_exp) with
-    | `Var (p, pt_tyvars, pt_ct, extern_ct), Some (e_tyvars, inner_e, e_ct)
-      when pt_tyvars = e_tyvars ->
-        let no_jkinds = List.for_all (Fun.compose Option.is_none snd) pt_tyvars in
-        let ety = varify_constructors e_tyvars e_ct in
-        if no_jkinds && ety = pt_ct then
-          `Desugared_locally_abstract (p, List.map fst pt_tyvars, e_ct, inner_e)
-        else
-          (* the expression constraint and the pattern constraint either have jkinds or
-             don't match, but we still have a Ptyp_poly pattern constraint that
-             should be resugared to a value binding *)
-          `Univars (p, pt_tyvars, extern_ct, e)
-    | `Var (p, pt_tyvars, pt_ct, extern_ct), _ ->
+    | `Var (p, pt_tyvars, ty_ext, extern_ct), Some (e_tyvars, inner_e, e_ct) -> (
+        match
+          Ocaml_common.Ast_helper.Typ.varify_constructors
+            (List.map fst e_tyvars) e_ct
+        with
+        | exception Ocaml_common.Syntaxerr.Error _ ->
+            `Univars (p, pt_tyvars, extern_ct, e)
+        | ety ->
+            (* Pprintast is slightly deficient here, see the handling for
+               `Desugared_locally_abstract_jkinded case when constructing
+                pvb_{pat,expr,constraint} below. *)
+            let canonical_poly =
+              { ty_ext with
+                Ast_999.Parsetree.ptyp_desc = Ptyp_poly (e_tyvars, ety) }
+            in
+            if equal_core_types_ignoring_locations ty_ext canonical_poly then
+              if List.for_all (fun (_, jkind) -> Option.is_none jkind) e_tyvars
+              then
+                `Desugared_locally_abstract
+                  (p, List.map fst e_tyvars, e_ct, inner_e)
+              else `Desugared_locally_abstract_jkinded (p, canonical_poly)
+            else
+              (* the expression constraint and the pattern constraint don't
+                 match, but we still have a Ptyp_poly pattern constraint that
+                 should be resugared to a value binding *)
+              `Univars (p, pt_tyvars, extern_ct, e))
+    | `Var (p, pt_tyvars, _ty_ext, extern_ct), None ->
         `Univars (p, pt_tyvars, extern_ct, e)
     | `NonVar (p, pt_ct), Some ([], e, e_ct) when pt_ct = e_ct -> `NonVar (p, pt_ct, e)
     | `NonVar (p, pt_ct), _ -> `NonVar (p, pt_ct, e)
-    | _ -> `None
+    | `None, _ -> `None
   in
   let with_constraint ty_vars typ =
-    let typ = copy_core_type typ in
     Some
       (Ast_999.Parsetree.Pvc_constraint
          { locally_abstract_univars = ty_vars; typ })
   in
   let pvb_pat, pvb_expr, pvb_constraint =
+    match pvb_constraint with
+    | Some _ ->
+        (* Unlike OCaml 5.0's parsetree, our [Ast_500] already carries
+           [pvb_constraint]; copy it as is. Only bindings whose constraint is
+           encoded in the pattern and expression (typically built by ppxes)
+           take the resugaring path below. *)
+        (pvb_pat, pvb_expr, pvb_constraint)
+    | None -> (
     match resugarable_value_binding pvb_pat pvb_expr with
     | `Desugared_locally_abstract (p, ty_vars, typ, e) ->
         (p, e, with_constraint ty_vars typ)
+    | `Desugared_locally_abstract_jkinded (inner_pat, canonical_poly) ->
+
+        let pat =
+          { pvb_pat with
+            Ast_999.Parsetree.ppat_desc =
+              Ppat_constraint (inner_pat, Some canonical_poly, [])
+          }
+        in
+        (pat, pvb_expr, None)
     | `Univars (pat, [], ct, expr) -> (
         (* check if we are in the [let x : ty? :> coer = expr ] case *)
         match expr with
         | { pexp_desc = Pexp_coerce (expr, gr, coerce); pexp_attributes = [] }
           ->
-            let ground = Option.map copy_core_type gr in
-            let coercion = copy_core_type coerce in
             let pvb_constraint =
-              Some (Ast_999.Parsetree.Pvc_coercion { ground; coercion })
+              Some
+                (Ast_999.Parsetree.Pvc_coercion
+                   { ground = gr; coercion = coerce })
             in
             (pat, expr, pvb_constraint)
         | _ -> (pat, expr, with_constraint [] ct))
     | `Univars (pat, _, ct, expr) -> (pat, expr, with_constraint [] ct)
     | `NonVar (p, typ, e) -> (p, e, with_constraint [] typ)
-    | `None -> (pvb_pat, pvb_expr, None)
+    | `None -> (pvb_pat, pvb_expr, None))
   in
   {
     Ast_999.Parsetree.pvb_is_poly;
-    Ast_999.Parsetree.pvb_pat = copy_pattern pvb_pat;
-    Ast_999.Parsetree.pvb_expr = copy_expression pvb_expr;
+    Ast_999.Parsetree.pvb_pat;
+    Ast_999.Parsetree.pvb_expr;
     Ast_999.Parsetree.pvb_constraint;
     Ast_999.Parsetree.pvb_modes = copy_modes pvb_modes;
     Ast_999.Parsetree.pvb_attributes = copy_attributes pvb_attributes;
@@ -565,24 +580,40 @@ and copy_pattern : Ast_500.Parsetree.pattern -> Ast_999.Parsetree.pattern =
        Ast_500.Parsetree.ppat_loc_stack;
        Ast_500.Parsetree.ppat_attributes;
      } ->
+     let loc = copy_location ppat_loc in
      {
-       Ast_999.Parsetree.ppat_desc = copy_pattern_desc ppat_desc;
-       Ast_999.Parsetree.ppat_loc = copy_location ppat_loc;
+       Ast_999.Parsetree.ppat_desc = copy_pattern_desc_with_loc ~loc ppat_desc;
+       Ast_999.Parsetree.ppat_loc = loc;
        Ast_999.Parsetree.ppat_loc_stack = copy_location_stack ppat_loc_stack;
        Ast_999.Parsetree.ppat_attributes = copy_attributes ppat_attributes;
      }
 
 and copy_pattern_desc :
-    Ast_500.Parsetree.pattern_desc -> Ast_999.Parsetree.pattern_desc = function
+    loc:Location.t ->
+    Ast_500.Parsetree.pattern_desc ->
+    Ast_999.Parsetree.pattern_desc =
+ fun ~loc desc -> copy_pattern_desc_with_loc ~loc desc
+
+and copy_pattern_desc_with_loc :
+    loc:Location.t ->
+    Ast_500.Parsetree.pattern_desc ->
+    Ast_999.Parsetree.pattern_desc =
+ fun ~loc desc ->
+  match desc with
   | Ast_500.Parsetree.Ppat_any -> Ast_999.Parsetree.Ppat_any
   | Ast_500.Parsetree.Ppat_var x0 ->
       Ast_999.Parsetree.Ppat_var (copy_loc (fun x -> x) x0)
   | Ast_500.Parsetree.Ppat_alias (x0, x1) ->
       Ast_999.Parsetree.Ppat_alias (copy_pattern x0, copy_loc (fun x -> x) x1)
   | Ast_500.Parsetree.Ppat_constant x0 ->
-      Ast_999.Parsetree.Ppat_constant (copy_constant x0)
+      let loc = { loc with loc_ghost = true } in
+      let constant = copy_constant ~loc x0 in
+      Ast_999.Parsetree.Ppat_constant constant
   | Ast_500.Parsetree.Ppat_interval (x0, x1) ->
-      Ast_999.Parsetree.Ppat_interval (copy_constant x0, copy_constant x1)
+      let loc = { loc with loc_ghost = true } in
+      let constant0 = copy_constant ~loc x0 in
+      let constant1 = copy_constant ~loc x1 in
+      Ast_999.Parsetree.Ppat_interval (constant0, constant1)
   | Ast_500.Parsetree.Ppat_unboxed_unit -> Ast_999.Parsetree.Ppat_unboxed_unit
   | Ast_500.Parsetree.Ppat_unboxed_bool x -> Ast_999.Parsetree.Ppat_unboxed_bool x
   | Ast_500.Parsetree.Ppat_tuple (x0, x1) ->
@@ -593,7 +624,7 @@ and copy_pattern_desc :
         (List.map (fun (l, p) -> l, copy_pattern p) x0, copy_closed_flag x1)
   | Ast_500.Parsetree.Ppat_construct (x0, x1) ->
       Ast_999.Parsetree.Ppat_construct
-        ( copy_loc copy_Longident_t x0,
+        ( copy_loc (copy_Longident_t ~loc:x0.loc) x0,
           Option.map
             (fun x ->
               let x0, x1 = x in
@@ -609,7 +640,7 @@ and copy_pattern_desc :
         ( List.map
             (fun x ->
               let x0, x1 = x in
-              (copy_loc copy_Longident_t x0, copy_pattern x1))
+              (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0, copy_pattern x1))
             x0,
           copy_closed_flag x1 )
   | Ast_500.Parsetree.Ppat_record_unboxed_product (x0, x1) ->
@@ -617,7 +648,7 @@ and copy_pattern_desc :
         ( List.map
             (fun x ->
               let x0, x1 = x in
-              (copy_loc copy_Longident_t x0, copy_pattern x1))
+              (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0, copy_pattern x1))
             x0,
           copy_closed_flag x1 )
   | Ast_500.Parsetree.Ppat_array (x0, x1) ->
@@ -630,7 +661,7 @@ and copy_pattern_desc :
         Option.map copy_core_type x1,
         copy_modes x2 )
   | Ast_500.Parsetree.Ppat_type x0 ->
-      Ast_999.Parsetree.Ppat_type (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Ppat_type (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0)
   | Ast_500.Parsetree.Ppat_lazy x0 ->
       Ast_999.Parsetree.Ppat_lazy (copy_pattern x0)
   | Ast_500.Parsetree.Ppat_unpack x0 ->
@@ -641,7 +672,24 @@ and copy_pattern_desc :
   | Ast_500.Parsetree.Ppat_extension x0 ->
       Ast_999.Parsetree.Ppat_extension (copy_extension x0)
   | Ast_500.Parsetree.Ppat_open (x0, x1) ->
-      Ast_999.Parsetree.Ppat_open (copy_loc copy_Longident_t x0, copy_pattern x1)
+      Ast_999.Parsetree.Ppat_open (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_pattern x1)
+
+and copy_value_constraint :
+    Ast_500.Parsetree.value_constraint -> Ast_999.Parsetree.value_constraint =
+  function
+  | Ast_500.Parsetree.Pvc_constraint { locally_abstract_univars; typ } ->
+      Ast_999.Parsetree.Pvc_constraint
+        {
+          locally_abstract_univars =
+            List.map (copy_loc (fun x -> x)) locally_abstract_univars;
+          typ = copy_core_type typ;
+        }
+  | Ast_500.Parsetree.Pvc_coercion { ground; coercion } ->
+      Ast_999.Parsetree.Pvc_coercion
+        {
+          ground = Option.map copy_core_type ground;
+          coercion = copy_core_type coercion;
+        }
 
 and copy_core_type : Ast_500.Parsetree.core_type -> Ast_999.Parsetree.core_type
     =
@@ -652,7 +700,7 @@ and copy_core_type : Ast_500.Parsetree.core_type -> Ast_999.Parsetree.core_type
        Ast_500.Parsetree.ptyp_attributes;
      } ->
     {
-      Ast_999.Parsetree.ptyp_desc = copy_core_type_desc ptyp_desc;
+      Ast_999.Parsetree.ptyp_desc = copy_core_type_desc ~loc:ptyp_loc ptyp_desc;
       Ast_999.Parsetree.ptyp_loc = copy_location ptyp_loc;
       Ast_999.Parsetree.ptyp_loc_stack = copy_location_stack ptyp_loc_stack;
       Ast_999.Parsetree.ptyp_attributes = copy_attributes ptyp_attributes;
@@ -663,8 +711,8 @@ and copy_location_stack :
  fun x -> List.map copy_location x
 
 and copy_core_type_desc :
-    Ast_500.Parsetree.core_type_desc -> Ast_999.Parsetree.core_type_desc =
-  function
+  loc:Location.t -> Ast_500.Parsetree.core_type_desc -> Ast_999.Parsetree.core_type_desc =
+  fun ~loc -> function
   | Ast_500.Parsetree.Ptyp_any x0 ->
     Ast_999.Parsetree.Ptyp_any (Option.map copy_jkind_annotation x0)
   | Ast_500.Parsetree.Ptyp_var (x0, x1) ->
@@ -683,13 +731,13 @@ and copy_core_type_desc :
         (List.map (fun (l, t) -> l, copy_core_type t) x0)
   | Ast_500.Parsetree.Ptyp_constr (x0, x1) ->
       Ast_999.Parsetree.Ptyp_constr
-        (copy_loc copy_Longident_t x0, List.map copy_core_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, List.map copy_core_type x1)
   | Ast_500.Parsetree.Ptyp_object (x0, x1) ->
       Ast_999.Parsetree.Ptyp_object
         (List.map copy_object_field x0, copy_closed_flag x1)
   | Ast_500.Parsetree.Ptyp_class (x0, x1) ->
       Ast_999.Parsetree.Ptyp_class
-        (copy_loc copy_Longident_t x0, List.map copy_core_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, List.map copy_core_type x1)
   | Ast_500.Parsetree.Ptyp_alias (x0, x1, x2) ->
       Ast_999.Parsetree.Ptyp_alias
         (copy_core_type x0, x1, Option.map copy_jkind_annotation x2)
@@ -702,7 +750,7 @@ and copy_core_type_desc :
       Ast_999.Parsetree.Ptyp_poly
         (List.map copy_bound_var x0, copy_core_type x1)
   | Ast_500.Parsetree.Ptyp_package x0 ->
-      Ast_999.Parsetree.Ptyp_package (copy_package_type x0)
+      Ast_999.Parsetree.Ptyp_package (copy_package_type x0 ~loc)
   | Ast_500.Parsetree.Ptyp_quote x0 ->
       Ast_999.Parsetree.Ptyp_quote (copy_core_type x0)
   | Ast_500.Parsetree.Ptyp_splice x0 ->
@@ -717,15 +765,19 @@ and copy_core_type_desc :
       Ast_999.Parsetree.Ptyp_extension (copy_extension x0)
 
 and copy_package_type :
-    Ast_500.Parsetree.package_type -> Ast_999.Parsetree.package_type =
- fun x ->
+  loc:Location.t -> Ast_500.Parsetree.package_type -> Ast_999.Parsetree.package_type =
+  fun ~loc x ->
   let x0, x1 = x in
-  ( copy_loc copy_Longident_t x0,
-    List.map
-      (fun x ->
-        let x0, x1 = x in
-        (copy_loc copy_Longident_t x0, copy_core_type x1))
-      x1 )
+  { Ast_999.Parsetree.ppt_path = copy_loc (copy_Longident_t ~loc:x0.loc) x0;
+    Ast_999.Parsetree.ppt_cstrs =
+      List.map
+        (fun x ->
+          let x0, x1 = x in
+          (copy_loc (copy_Longident_t ~loc:x0.Location.loc) x0, copy_core_type x1))
+        x1;
+    Ast_999.Parsetree.ppt_loc = loc;
+    Ast_999.Parsetree.ppt_attrs = [];
+  }
 
 and copy_row_field : Ast_500.Parsetree.row_field -> Ast_999.Parsetree.row_field
     =
@@ -794,12 +846,13 @@ and copy_structure : Ast_500.Parsetree.structure -> Ast_999.Parsetree.structure
 and copy_structure_item :
     Ast_500.Parsetree.structure_item -> Ast_999.Parsetree.structure_item =
  fun { Ast_500.Parsetree.pstr_desc; Ast_500.Parsetree.pstr_loc } ->
+   let loc = copy_location pstr_loc in
    {
-     Ast_999.Parsetree.pstr_desc = copy_structure_item_desc pstr_desc;
-     Ast_999.Parsetree.pstr_loc = copy_location pstr_loc;
+     Ast_999.Parsetree.pstr_desc = copy_structure_item_desc_with_loc ~loc pstr_desc;
+     Ast_999.Parsetree.pstr_loc = loc;
    }
 
-and copy_structure_item_desc :
+and copy_structure_item_desc_with_loc ~loc :
     Ast_500.Parsetree.structure_item_desc ->
     Ast_999.Parsetree.structure_item_desc = function
   | Ast_500.Parsetree.Pstr_eval (x0, x1) ->
@@ -865,7 +918,7 @@ and copy_class_expr_desc :
   function
   | Ast_500.Parsetree.Pcl_constr (x0, x1) ->
       Ast_999.Parsetree.Pcl_constr
-        (copy_loc copy_Longident_t x0, List.map copy_core_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, List.map copy_core_type x1)
   | Ast_500.Parsetree.Pcl_structure x0 ->
       Ast_999.Parsetree.Pcl_structure (copy_class_structure x0)
   | Ast_500.Parsetree.Pcl_fun (x0, x1, x2, x3) ->
@@ -994,34 +1047,16 @@ and copy_module_expr_desc :
     Ast_500.Parsetree.module_expr_desc -> Ast_999.Parsetree.module_expr_desc =
   function
   | Ast_500.Parsetree.Pmod_ident x0 ->
-      Ast_999.Parsetree.Pmod_ident (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pmod_ident (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
   | Ast_500.Parsetree.Pmod_structure x0 ->
       Ast_999.Parsetree.Pmod_structure (copy_structure x0)
   | Ast_500.Parsetree.Pmod_functor (x0, x1) ->
       Ast_999.Parsetree.Pmod_functor
         (copy_functor_parameter x0, copy_module_expr x1)
   | Ast_500.Parsetree.Pmod_apply (x0, x1) ->
-      let x1, is_unit =
-        match x1.pmod_desc with
-        | Pmod_structure [] ->
-            let rec extract_attr acc : Ast_500.Parsetree.attributes -> _ =
-              function
-              | [] -> (List.rev acc, true)
-              | {
-                  attr_name = { txt = "ppxlib.migration.keep_structure"; _ };
-                  _;
-                }
-                :: q ->
-                  (List.rev_append acc q, false)
-              | hd :: tl -> extract_attr (hd :: acc) tl
-            in
-            let pmod_attributes, b = extract_attr [] x1.pmod_attributes in
-            ({ x1 with pmod_attributes }, b)
-        | _ -> (x1, false)
-      in
-      if is_unit then Ast_999.Parsetree.Pmod_apply_unit (copy_module_expr x0)
-      else
-        Ast_999.Parsetree.Pmod_apply (copy_module_expr x0, copy_module_expr x1)
+      Ast_999.Parsetree.Pmod_apply (copy_module_expr x0, copy_module_expr x1)
+  | Ast_500.Parsetree.Pmod_apply_unit x0 ->
+      Ast_999.Parsetree.Pmod_apply_unit (copy_module_expr x0)
   | Ast_500.Parsetree.Pmod_constraint (x0, x1, x2) ->
       Ast_999.Parsetree.Pmod_constraint
         (copy_module_expr x0, Option.map copy_module_type x1, copy_modes x2)
@@ -1047,17 +1082,18 @@ and copy_module_type :
        Ast_500.Parsetree.pmty_loc;
        Ast_500.Parsetree.pmty_attributes;
      } ->
+  let loc = copy_location pmty_loc in
   {
-    Ast_999.Parsetree.pmty_desc = copy_module_type_desc pmty_desc;
-    Ast_999.Parsetree.pmty_loc = copy_location pmty_loc;
+    Ast_999.Parsetree.pmty_desc = copy_module_type_desc_with_loc ~loc pmty_desc;
+    Ast_999.Parsetree.pmty_loc = loc;
     Ast_999.Parsetree.pmty_attributes = copy_attributes pmty_attributes;
   }
 
-and copy_module_type_desc :
+and copy_module_type_desc_with_loc ~loc :
     Ast_500.Parsetree.module_type_desc -> Ast_999.Parsetree.module_type_desc =
   function
   | Ast_500.Parsetree.Pmty_ident x0 ->
-      Ast_999.Parsetree.Pmty_ident (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pmty_ident (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
   | Ast_500.Parsetree.Pmty_signature x0 ->
       Ast_999.Parsetree.Pmty_signature (copy_signature x0)
   | Ast_500.Parsetree.Pmty_functor (x0, x1, x2) ->
@@ -1071,38 +1107,39 @@ and copy_module_type_desc :
   | Ast_500.Parsetree.Pmty_extension x0 ->
       Ast_999.Parsetree.Pmty_extension (copy_extension x0)
   | Ast_500.Parsetree.Pmty_alias x0 ->
-      Ast_999.Parsetree.Pmty_alias (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pmty_alias (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
   | Ast_500.Parsetree.Pmty_strengthen (x0, x1) ->
       Ast_999.Parsetree.Pmty_strengthen
-        (copy_module_type x0, copy_loc copy_Longident_t x1)
+        (copy_module_type x0, copy_loc (copy_Longident_t ~loc:x1.loc) x1)
 
 and copy_with_constraint :
     Ast_500.Parsetree.with_constraint -> Ast_999.Parsetree.with_constraint =
   function
   | Ast_500.Parsetree.Pwith_type (x0, x1) ->
       Ast_999.Parsetree.Pwith_type
-        (copy_loc copy_Longident_t x0, copy_type_declaration x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_type_declaration x1)
   | Ast_500.Parsetree.Pwith_module (x0, x1) ->
       Ast_999.Parsetree.Pwith_module
-        (copy_loc copy_Longident_t x0, copy_loc copy_Longident_t x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_loc (copy_Longident_t ~loc:x1.loc) x1)
   | Ast_500.Parsetree.Pwith_modtype (x0, x1) ->
       Ast_999.Parsetree.Pwith_modtype
-        (copy_loc copy_Longident_t x0, copy_module_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_module_type x1)
   | Ast_500.Parsetree.Pwith_jkind (x0, x1) ->
       Ast_999.Parsetree.Pwith_jkind
-        (copy_loc copy_Longident_t x0, copy_jkind_declaration x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_jkind_declaration x1)
   | Ast_500.Parsetree.Pwith_modtypesubst (x0, x1) ->
       Ast_999.Parsetree.Pwith_modtypesubst
-        (copy_loc copy_Longident_t x0, copy_module_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_module_type x1)
   | Ast_500.Parsetree.Pwith_typesubst (x0, x1) ->
       Ast_999.Parsetree.Pwith_typesubst
-        (copy_loc copy_Longident_t x0, copy_type_declaration x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_type_declaration x1)
   | Ast_500.Parsetree.Pwith_modsubst (x0, x1) ->
       Ast_999.Parsetree.Pwith_modsubst
-        (copy_loc copy_Longident_t x0, copy_loc copy_Longident_t x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0,
+         copy_loc (copy_Longident_t ~loc:x1.loc) x1)
   | Ast_500.Parsetree.Pwith_jkindsubst (x0, x1) ->
       Ast_999.Parsetree.Pwith_jkindsubst
-        (copy_loc copy_Longident_t x0, copy_jkind_declaration x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, copy_jkind_declaration x1)
 
 and copy_signature : Ast_500.Parsetree.signature -> Ast_999.Parsetree.signature
     =
@@ -1120,12 +1157,13 @@ and copy_signature_items :
 and copy_signature_item :
     Ast_500.Parsetree.signature_item -> Ast_999.Parsetree.signature_item =
  fun { Ast_500.Parsetree.psig_desc; Ast_500.Parsetree.psig_loc } ->
+   let loc = copy_location psig_loc in
    {
-    Ast_999.Parsetree.psig_desc = copy_signature_item_desc psig_desc;
-    Ast_999.Parsetree.psig_loc = copy_location psig_loc;
+    Ast_999.Parsetree.psig_desc = copy_signature_item_desc_with_loc ~loc psig_desc;
+    Ast_999.Parsetree.psig_loc = loc;
   }
 
-and copy_signature_item_desc :
+and copy_signature_item_desc_with_loc ~loc :
     Ast_500.Parsetree.signature_item_desc ->
     Ast_999.Parsetree.signature_item_desc = function
   | Ast_500.Parsetree.Psig_value x0 ->
@@ -1192,7 +1230,7 @@ and copy_class_type_desc :
   function
   | Ast_500.Parsetree.Pcty_constr (x0, x1) ->
       Ast_999.Parsetree.Pcty_constr
-        (copy_loc copy_Longident_t x0, List.map copy_core_type x1)
+        (copy_loc (copy_Longident_t ~loc:x0.loc) x0, List.map copy_core_type x1)
   | Ast_500.Parsetree.Pcty_signature x0 ->
       Ast_999.Parsetree.Pcty_signature (copy_class_signature x0)
   | Ast_500.Parsetree.Pcty_arrow (x0, x1, x2) ->
@@ -1319,7 +1357,7 @@ and copy_include_infos :
 
 and copy_open_description :
     Ast_500.Parsetree.open_description -> Ast_999.Parsetree.open_description =
- fun x -> copy_open_infos (fun x -> copy_loc copy_Longident_t x) x
+ fun x -> copy_open_infos (fun x -> copy_loc (copy_Longident_t ~loc:x.Location.loc) x) x
 
 and copy_open_infos :
       'f0 'g0.
@@ -1372,7 +1410,8 @@ and copy_module_substitution :
      } ->
   {
     Ast_999.Parsetree.pms_name = copy_loc (fun x -> x) pms_name;
-    Ast_999.Parsetree.pms_manifest = copy_loc copy_Longident_t pms_manifest;
+    Ast_999.Parsetree.pms_manifest =
+      copy_loc (copy_Longident_t ~loc:pms_manifest.loc) pms_manifest;
     Ast_999.Parsetree.pms_attributes = copy_attributes pms_attributes;
     Ast_999.Parsetree.pms_loc = copy_location pms_loc;
   }
@@ -1422,7 +1461,8 @@ and copy_type_extension :
        Ast_500.Parsetree.ptyext_attributes;
      } ->
   {
-    Ast_999.Parsetree.ptyext_path = copy_loc copy_Longident_t ptyext_path;
+    Ast_999.Parsetree.ptyext_path =
+      copy_loc (copy_Longident_t ~loc:ptyext_path.loc) ptyext_path;
     Ast_999.Parsetree.ptyext_params =
       List.map
         (fun x ->
@@ -1463,7 +1503,7 @@ and copy_extension_constructor_kind :
           copy_constructor_arguments x1,
           Option.map copy_core_type x2 )
   | Ast_500.Parsetree.Pext_rebind x0 ->
-      Ast_999.Parsetree.Pext_rebind (copy_loc copy_Longident_t x0)
+      Ast_999.Parsetree.Pext_rebind (copy_loc (copy_Longident_t ~loc:x0.loc) x0)
 
 and copy_type_declaration :
     Ast_500.Parsetree.type_declaration -> Ast_999.Parsetree.type_declaration =
@@ -1673,7 +1713,13 @@ and copy_include_kind :
   | Structure -> Structure
   | Functor -> Functor
 
-and copy_constant : Ast_500.Parsetree.constant -> Ast_999.Parsetree.constant =
+and copy_constant : loc:Location.t -> Ast_500.Parsetree.constant -> Ast_999.Parsetree.constant =
+  fun ~loc x ->
+  { Ast_999.Parsetree.pconst_desc = copy_constant_desc x;
+    Ast_999.Parsetree.pconst_loc = loc;
+  }
+
+and copy_constant_desc : Ast_500.Parsetree.constant -> Ast_999.Parsetree.constant_desc =
   function
   | Ast_500.Parsetree.Pconst_integer (x0, x1) ->
       Ast_999.Parsetree.Pconst_integer (x0, Option.map (fun x -> x) x1)
@@ -1690,11 +1736,17 @@ and copy_constant : Ast_500.Parsetree.constant -> Ast_999.Parsetree.constant =
   | Ast_500.Parsetree.Pconst_unboxed_integer (x0, x1) ->
       Ast_999.Parsetree.Pconst_unboxed_integer (x0, x1)
 
-and copy_Longident_t : Longident.t -> Longident.t = function
-  | Longident.Lident x0 -> Longident.Lident x0
-  | Longident.Ldot (x0, x1) -> Longident.Ldot (copy_Longident_t x0, x1)
+and copy_Longident_t : loc:Location.t -> Longident.t -> Ast_999.Longident.t =
+ fun ~loc -> function
+  | Longident.Lident x0 -> Ast_999.Longident.Lident x0
+  | Longident.Ldot (x0, x1) ->
+      let x0 = Location.{ txt = copy_Longident_t ~loc x0; loc } in
+      let x1 = Location.{ txt = x1; loc } in
+      Ast_999.Longident.Ldot (x0, x1)
   | Longident.Lapply (x0, x1) ->
-      Longident.Lapply (copy_Longident_t x0, copy_Longident_t x1)
+      let x0 = Location.{ txt = copy_Longident_t ~loc x0; loc } in
+      let x1 = Location.{ txt = copy_Longident_t ~loc x1; loc } in
+      Ast_999.Longident.Lapply (x0, x1)
 
 and copy_loc :
       'f0 'g0.

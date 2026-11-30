@@ -1,6 +1,4 @@
 (module
-   (import "fail" "caml_failwith"
-      (func $caml_failwith (param (ref eq))))
    (import "marshal" "caml_serialize_int_4"
       (func $caml_serialize_int_4 (param (ref eq)) (param i32)))
    (import "marshal" "caml_deserialize_int_4"
@@ -22,18 +20,26 @@
       (func $caml_ldexp_float (param f64) (param i32) (result f64)))
    (import "bigarray" "caml_ba_uint8_get32"
       (func $caml_ba_uint8_get32 (param (ref eq)) (param i32) (result i32)))
+   (import "bigarray" "caml_ba_uint8_get32u"
+      (func $caml_ba_uint8_get32u (param (ref eq)) (param i32) (result i32)))
    (import "bigarray" "caml_ba_uint8_set32"
       (func $caml_ba_uint8_set32 (param (ref eq)) (param i32) (param i32) (result (ref eq))))
+   (import "bigarray" "caml_ba_uint8_set32u"
+      (func $caml_ba_uint8_set32u (param (ref eq)) (param i32) (param i32) (result (ref eq))))
    (import "string" "caml_string_get32"
       (func $caml_string_get32 (param (ref eq)) (param i32) (result i32)))
+   (import "string" "caml_string_get32u"
+      (func $caml_string_get32u (param (ref eq)) (param i32) (result i32)))
    (import "string" "caml_bytes_get32"
       (func $caml_bytes_get32 (param (ref eq)) (param i32) (result i32)))
+   (import "string" "caml_bytes_get32u"
+      (func $caml_bytes_get32u (param (ref eq)) (param i32) (result i32)))
    (import "string" "caml_bytes_set32"
       (func $caml_bytes_set32 (param (ref eq)) (param i32) (param i32) (result (ref eq))))
-   (import "array" "caml_make_vect"
-      (func $caml_make_vect (param (ref eq)) (param (ref eq)) (result (ref eq))))
+   (import "string" "caml_bytes_set32u"
+      (func $caml_bytes_set32u (param (ref eq)) (param i32) (param i32) (result (ref eq))))
 
-   (type $float (struct (field f64)))
+   (type $float (struct (field $f f64)))
 
    (func $box_float (param $f f64) (result (ref eq))
       (struct.new $float (local.get $f)))
@@ -62,7 +68,7 @@
          (field $serialize (ref null $serialize))
          (field $deserialize (ref null $deserialize))
          (field $dup (ref null $dup))))
-   (type $custom (sub (struct (field (ref $custom_operations)))))
+   (type $custom (sub (struct (field $ops (ref $custom_operations)))))
 
    (global $float32_ops (export "float32_ops") (ref $custom_operations)
       (struct.new $custom_operations
@@ -76,10 +82,10 @@
          (ref.func $float32_dup)))
 
    (type $float32
-      (sub final $custom (struct (field (ref $custom_operations)) (field f32))))
+      (sub final $custom (struct (field (ref $custom_operations)) (field $f32 f32))))
 
-   (func $box_float32 (param $f f32) (result (ref eq))
-      (struct.new $float32 (global.get $float32_ops) (local.get $f)))
+   (func $box_float32 (param $f32 f32) (result (ref eq))
+      (struct.new $float32 (global.get $float32_ops) (local.get $f32)))
 
    (func $unbox_float32 (param $f (ref eq)) (result f32)
       (struct.get $float32 1 (ref.cast (ref $float32) (local.get $f))))
@@ -96,19 +102,30 @@
                   (f32.eq (local.get $y) (local.get $y)))))
 
    (func $float32_hash (param $v (ref eq)) (result i32)
-      (i32.reinterpret_f32 (call $unbox_float32 (local.get $v))))
+      (local $i i32)
+      (local.set $i (i32.reinterpret_f32 (call $unbox_float32 (local.get $v))))
+      ;; Normalize NaNs and negative zero so that equal float32 values hash
+      ;; identically, like caml_hash_mix_float.
+      (if (i32.eq (i32.and (local.get $i) (i32.const 0x7F800000))
+                  (i32.const 0x7F800000))
+         (then
+            (if (i32.ne (i32.and (local.get $i) (i32.const 0x7FFFFF))
+                        (i32.const 0))
+               (then (local.set $i (i32.const 0x7F800001))))))
+      (if (i32.eq (local.get $i) (i32.const 0x80000000))
+         (then (local.set $i (i32.const 0))))
+      (local.get $i))
 
    (func $float32_serialize
        (param $s (ref eq)) (param $v (ref eq)) (result i32) (result i32)
        (call $caml_serialize_int_4 (local.get $s)
            (i32.reinterpret_f32 (call $unbox_float32 (local.get $v))))
-       (tuple.make 2 (i32.const 4) (i32.const 4)))
+       (i32.const 4) (i32.const 4))
 
    (func $float32_deserialize (param $s (ref eq)) (result (ref eq) i32)
-      (tuple.make 2
-         (call $box_float32
-            (f32.reinterpret_i32 (call $caml_deserialize_int_4 (local.get $s))))
-         (i32.const 4)))
+      (call $box_float32
+         (f32.reinterpret_i32 (call $caml_deserialize_int_4 (local.get $s))))
+      (i32.const 4))
 
    (func $float32_dup
       (param $v (ref eq)) (result (ref eq))
@@ -162,9 +179,9 @@
          (i32.sub (f32.eq (local.get $x) (local.get $x))
                   (f32.eq (local.get $y) (local.get $y)))))
 
-   (func (export "caml_modf_float32") (param (ref eq)) (result (ref eq))
+   (func (export "caml_modf_float32") (param $vx (ref eq)) (result (ref eq))
       (local $x f32) (local $a f32) (local $i f32) (local $f f32)
-      (local.set $x (call $unbox_float32 (local.get 0)))
+      (local.set $x (call $unbox_float32 (local.get $vx)))
       (local.set $a (f32.abs (local.get $x)))
       (if (f32.ge (local.get $a) (f32.const 0))
          (then
@@ -189,10 +206,10 @@
       (if (f32.ne (local.get $x) (local.get $x)) (then (return (local.get $x))))
       (if (f32.ne (local.get $y) (local.get $y)) (then (return (local.get $y))))
       (if (f32.eq (local.get $x) (local.get $y))
-         (then (return (local.get 1))))
+         (then (return (local.get $y))))
       (if (result f32) (f32.eq (local.get $x) (f32.const 0))
          (then
-            (if (f32.ge (local.get $y) (f32.const 0))
+            (if (result f32) (f32.ge (local.get $y) (f32.const 0))
                (then (return (f32.const 0x1p-149)))
                (else (return (f32.const -0x1p-149)))))
          (else
@@ -227,10 +244,10 @@
             (f64.promote_f32 (local.get $x)) (local.get $n))))
 
    (func (export "caml_frexp_float32")
-      (param (ref eq)) (result (ref eq))
+      (param $v (ref eq)) (result (ref eq))
       (local $frexp (ref $block))
       (local.set $frexp (ref.cast (ref $block)
-         (call $caml_frexp_float (call $caml_float_of_float32 (local.get 0)))))
+         (call $caml_frexp_float (call $caml_float_of_float32 (local.get $v)))))
       (array.new_fixed $block 3 (ref.i31 (i32.const 0))
          (call $caml_float32_of_float
             (array.get $block (local.get $frexp) (i32.const 1)))
@@ -251,17 +268,24 @@
             (call $caml_float_of_float32 (local.get $y))
             (call $caml_float_of_float32 (local.get $z)))))
 
-   (global $zero (ref eq)
-      (struct.new $float32 (global.get $float32_ops) (f32.const 0)))
-
    (func (export "caml_ba_uint8_getf32")
       (param $a (ref eq)) (param $i i32) (result f32)
       (f32.reinterpret_i32
          (call $caml_ba_uint8_get32 (local.get $a) (local.get $i))))
 
+   (func (export "caml_ba_uint8_getf32u")
+      (param $a (ref eq)) (param $i i32) (result f32)
+      (f32.reinterpret_i32
+         (call $caml_ba_uint8_get32u (local.get $a) (local.get $i))))
+
    (func (export "caml_ba_uint8_setf32")
       (param $a (ref eq)) (param $i i32) (param $v f32) (result (ref eq))
       (call $caml_ba_uint8_set32 (local.get $a) (local.get $i)
+         (i32.reinterpret_f32 (local.get $v))))
+
+   (func (export "caml_ba_uint8_setf32u")
+      (param $a (ref eq)) (param $i i32) (param $v f32) (result (ref eq))
+      (call $caml_ba_uint8_set32u (local.get $a) (local.get $i)
          (i32.reinterpret_f32 (local.get $v))))
 
    (func (export "caml_string_getf32")
@@ -269,10 +293,20 @@
       (f32.reinterpret_i32
          (call $caml_string_get32 (local.get $a) (local.get $i))))
 
+   (func (export "caml_string_getf32u")
+      (param $a (ref eq)) (param $i i32) (result f32)
+      (f32.reinterpret_i32
+         (call $caml_string_get32u (local.get $a) (local.get $i))))
+
    (func (export "caml_bytes_getf32")
       (param $a (ref eq)) (param $i i32) (result f32)
       (f32.reinterpret_i32
          (call $caml_bytes_get32 (local.get $a) (local.get $i))))
+
+   (func (export "caml_bytes_getf32u")
+      (param $a (ref eq)) (param $i i32) (result f32)
+      (f32.reinterpret_i32
+         (call $caml_bytes_get32u (local.get $a) (local.get $i))))
 
    (func (export "caml_bytes_setf32")
       (param $a (ref eq)) (param $i i32) (param $v f32) (result (ref eq))
@@ -293,4 +327,9 @@
       (if (result f32) (f32.gt (local.get $x) (local.get $y))
          (then (local.get $x))
          (else (local.get $y))))
+
+   (func (export "caml_bytes_setf32u")
+      (param $a (ref eq)) (param $i i32) (param $v f32) (result (ref eq))
+      (call $caml_bytes_set32u (local.get $a) (local.get $i)
+         (i32.reinterpret_f32 (local.get $v))))
 )

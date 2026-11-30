@@ -18,6 +18,7 @@ depends: [
   "base_bigstring"
   "bignum"
   "concurrent"
+  "concurrent_kernel"
   "core"
   "expect_test_helpers_core"
   "handled_effect"

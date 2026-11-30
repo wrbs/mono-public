@@ -7,7 +7,7 @@ type 'state t
 val component
   :  ?show_loading_after:Time_ns.Span.t Bonsai.t
   -> 'state Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'state t Bonsai.t
 
 (** The current optimistically updated state. *)
@@ -24,5 +24,5 @@ val action : 'state t -> update:('state -> 'state) -> 'a Effect.t -> 'a Effect.t
     state from a server after a dispatched rpc returns. *)
 val poll_is_up_to_date
   :  ('query, 'response) Rpc_effect.Poll_result.Legacy_record.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> unit Effect.t Bonsai.t

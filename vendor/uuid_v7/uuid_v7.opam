@@ -1,0 +1,29 @@
+opam-version: "2.0"
+maintainer: "Jane Street developers"
+authors: ["Jane Street Group, LLC"]
+homepage: "https://github.com/janestreet/uuid_v7"
+bug-reports: "https://github.com/janestreet/uuid_v7/issues"
+dev-repo: "git+https://github.com/janestreet/uuid_v7.git"
+doc: "https://ocaml.janestreet.com/ocaml-core/latest/doc/uuid_v7/index.html"
+license: "MIT"
+x-maintenance-intent: ["(latest)"]
+build: [
+  ["dune" "build" "-p" name "-j" jobs]
+]
+depends: [
+  "ocaml" {>= "5.2.0"}
+  "async_kernel"
+  "core"
+  "core_kernel"
+  "ppx_jane"
+  "dune"         {>= "3.17.0"}
+  "zarith"       {>= "1.11"}
+]
+available: arch != "x86_32"
+conflicts: [
+  "oxcaml-compiler" {< "5.2.0minus39"}
+]
+synopsis: "UUIDv7 generation, parsing, and encoding."
+description: "
+UUIDv7 generation, parsing, and encoding.
+"

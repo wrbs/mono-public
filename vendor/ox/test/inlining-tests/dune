@@ -1,0 +1,6 @@
+(library
+ (name ox_inlining_test)
+ (public_name ox.inlining_test)
+ (libraries base expect_test_helpers_base ocaml_parser ox ppxlib stdio)
+ (preprocess
+  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality)))

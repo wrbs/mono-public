@@ -1,27 +1,7 @@
-open! Stdune
+open Stdune
 module First_line = Versioned_file_first_line
 
-module type S = sig
-  type data
-
-  module Lang : sig
-    val register : Syntax.t -> data -> unit
-
-    module Instance : sig
-      type t =
-        { syntax : Syntax.t
-        ; data : data
-        ; version : Syntax.Version.t
-        }
-    end
-
-    val get_exn : string -> Instance.t
-  end
-
-  val load_exn : Path.t -> f:(Lang.Instance.t -> 'a Decoder.t) -> 'a
-  val load : Path.t -> f:(Lang.Instance.t -> 'a Decoder.t) -> 'a Or_exn.t
-  val parse_contents : Lexing.lexbuf -> f:(Lang.Instance.t -> 'a Decoder.t) -> 'a
-end
+module type S = Versioned_file_intf.S
 
 module Make (Data : sig
     type t
@@ -43,7 +23,7 @@ struct
 
     (* This mutable table is safe under the assumption that we call [register]
        only at the top level, which is currently true. *)
-    let langs = Table.create (module String) 32
+    let langs = Table.create (module Syntax.Name) 32
 
     let register syntax data =
       let name = Syntax.name syntax in
@@ -51,24 +31,39 @@ struct
       then
         Code_error.raise
           "Versioned_file.Lang.register: already registered"
-          [ "name", Dyn.string name ];
+          [ "name", Syntax.Name.to_dyn name ];
       Table.add_exn langs name { syntax; data }
     ;;
 
     let parse first_line : Instance.t =
       let { First_line.lang = name_loc, name; version = ver_loc, ver } = first_line in
+      let name = Syntax.Name.parse name in
+      let ver_atom =
+        match Atom.parse ver with
+        | Some atom -> atom
+        | None ->
+          let has_non_ascii = String.exists ver ~f:(fun c -> Char.code c >= 128) in
+          if has_non_ascii
+          then User_error.raise ~loc:ver_loc [ Pp.text Atom.non_ascii_error_message ]
+          else
+            User_error.raise
+              ~loc:ver_loc
+              [ Pp.text "Invalid version. Version must be two numbers separated by a dot."
+              ]
+      in
       let dune_lang_ver =
-        Decoder.parse
-          Syntax.Version.decode
-          Univ_map.empty
-          (Atom (ver_loc, Atom.of_string ver))
+        Decoder.parse Syntax.Version.decode Univ_map.empty (Atom (ver_loc, ver_atom))
       in
       match Table.find langs name with
       | None ->
+        let name = Syntax.Name.to_string name in
         User_error.raise
           ~loc:name_loc
           [ Pp.textf "Unknown language %S." name ]
-          ~hints:(User_message.did_you_mean name ~candidates:(Table.keys langs))
+          ~hints:
+            (User_message.did_you_mean
+               name
+               ~candidates:(Table.keys langs |> List.map ~f:Syntax.Name.to_string))
       | Some t ->
         Syntax.check_supported ~dune_lang_ver t.syntax (ver_loc, dune_lang_ver);
         { syntax = t.syntax; data = t.data; version = dune_lang_ver }

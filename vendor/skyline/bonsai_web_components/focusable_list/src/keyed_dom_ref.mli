@@ -27,4 +27,4 @@ val get : 'key t -> key:'key -> Dom_html.element Js.t option Effect.t
 val focus : 'key t -> key:'key -> unit Effect.t
 
 (** [create comparator graph] constructs a new tracker. *)
-val create : ('key, 'cmp) Comparator.Module.t -> local_ Bonsai.graph -> 'key t Bonsai.t
+val create : ('key, 'cmp) Comparator.Module.t -> Bonsai.graph @ local -> 'key t Bonsai.t

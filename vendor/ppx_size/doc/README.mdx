@@ -1,0 +1,81 @@
+# ppx_size
+
+# Overview
+
+`ppx_size` generates size witnesses for types. These witnesses are of type `Ox.Sized.t`.
+This type is also an alias for `Ppx_size_lib.Sized.t` and `Ox.sized`.
+
+### Basic usage
+
+```ocaml
+# type t = #(int * int) [@@deriving size]
+type t = #(int * int)
+val sized : unit -> t Ppx_size_lib.Sized.t = <fun>
+```
+
+For records, you can add the `~unboxed` flag to also generate for the implicit
+unboxed version:
+
+```ocaml
+# type t = { x : int; y : int } [@@deriving size ~unboxed]
+type t = { x : int; y : int; }
+val sized : unit -> t Ppx_size_lib.Sized.t = <fun>
+val sized_u : unit -> t# Ppx_size_lib.Sized.t = <fun>
+```
+
+The generated witnesses can be queried to get the size:
+
+```ocaml
+# Ox.Sized.array_element_size_in_bytes (sized ())
+- : int = 8
+# Ox.Sized.array_element_size_in_bytes (sized_u ())
+- : int = 16
+# Ox.Sized.array_element_size_in_words_exn (sized_u ())
+- : int = 2
+```
+
+For types with names other than `t`, the generated value is prefixed with `sized_`:
+
+```ocaml
+# type foo = { x : int; y : int } [@@deriving size ~unboxed]
+type foo = { x : int; y : int; }
+val sized_foo : unit -> foo Ox.sized = <fun>
+val sized_foo_u : unit -> foo# Ox.sized = <fun>
+```
+
+If the size of a type is not a whole number of words,
+`array_element_size_in_words` raises:
+```ocaml
+# type t = float32_u [@@deriving size]
+type t = float32_u
+val sized : unit -> t Ox.sized = <fun>
+```
+```ocaml
+Ox.Sized.array_element_size_in_words_exn (sized ())
+```
+```mdx-error
+Exception:
+(Failure
+ "Sized.array_element_size_in_words_exn: size is not a whole number of words").
+```
+
+### Unsupported types
+
+Since `ppx_size` uses `array_element_size_in_bytes` to calculate size, it inherits its
+limitations. In particular, it doesn't work with unboxed products that are partially
+scanned by the GC.
+
+```ocaml
+type t = #(string * int64_u) [@@deriving size]
+```
+```mdx-error
+Line 1, characters 1-47:
+Error: An unboxed product array element must be formed from all
+       external types (which are ignored by the gc) or all gc-scannable types.
+       But this array operation is peformed for an array whose
+       element type is #(string * int64_u), which is an unboxed product
+       that is not external and contains a type with the non-scannable
+       layout bits64.
+       Hint: if the array contents should not be scanned, annotating
+       contained abstract types as [mod external] may resolve this error.
+```

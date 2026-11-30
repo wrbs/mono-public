@@ -10,16 +10,19 @@ module Ui = Bonsai_web_panel.Ui
 
 val style_config : Ui.Style_config.t
 
+(** [?collapse_control] controls whether the whole header or only its chevron toggles
+    collapse. *)
 val component
-  :  logic:'a Logic.t Bonsai.t
+  :  ?collapse_control:Ui.Collapse_control.t
+  -> logic:'a Logic.t Bonsai.t
   -> content:'a Ui.Content.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t
 
 (** [columns] renders [views] as evenly-sized, resizable, side-by-side columns.
 
     If you need control over sizing, titles, or other features, use [component] instead. *)
-val columns : Vdom.Node.t list Bonsai.t -> local_ Bonsai.graph -> Vdom.Node.t Bonsai.t
+val columns : Vdom.Node.t list Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t
 
 (** [rows] is like [columns], but renders [views] as stacked rows. *)
-val rows : Vdom.Node.t list Bonsai.t -> local_ Bonsai.graph -> Vdom.Node.t Bonsai.t
+val rows : Vdom.Node.t list Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t

@@ -1,3 +1,4 @@
+module Fiber = Ocaml_lsp_fiber
 open Async
 open Test.Import
 
@@ -21,6 +22,7 @@ let print_completions
   ?(path = "foo.ml")
   ?(limit = 10)
   ?(pre_print = fun x -> x)
+  ?filter_by_prefix
   source
   position
   =
@@ -32,6 +34,16 @@ let print_completions
         | `CompletionList comp -> comp.items
         | `List comp -> comp
       in
+      let items =
+        match filter_by_prefix with
+        | Some prefix ->
+          List.filter items ~f:(fun (item : CompletionItem.t) ->
+            String.for_all (String.lowercase prefix) ~f:(fun c ->
+              String.contains (String.lowercase item.label) c))
+          |> List.sort ~compare:(fun (a : CompletionItem.t) (b : CompletionItem.t) ->
+            Int.compare (String.length a.label) (String.length b.label))
+        | None -> items
+      in
       items
       |> pre_print
       |> (function
@@ -39,9 +51,8 @@ let print_completions
        | items ->
          print_endline "Completions:";
          let originalLength = List.length items in
-         items
-         |> List.take (min limit originalLength)
-         |> List.iter ~f:(fun item ->
+         Core.List.take items (min limit originalLength)
+         |> Core.List.iter ~f:(fun item ->
            item
            |> CompletionItem.yojson_of_t
            |> Yojson.Safe.pretty_to_string ~std:false
@@ -54,7 +65,164 @@ let%expect_test "can start completion at arbitrary position (before the dot)" =
   let position = Position.create ~line:0 ~character:5 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "String",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "String",
+        "range": {
+          "start": { "line": 0, "character": 0 },
+          "end": { "line": 0, "character": 5 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "StringLabels",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "StringLabels",
+        "range": {
+          "start": { "line": 0, "character": 0 },
+          "end": { "line": 0, "character": 5 }
+        }
+      }
+    }
+    |}]
+;;
+
+let%expect_test "Fuzzy completion enabled (VSCode behavior)" =
+  let source = {ocaml|List.mp|ocaml} in
+  let position = Position.create ~line:0 ~character:7 in
+  let%bind () = print_completions source position in
+  [%expect {| No completions |}];
+  let prep_vscode_fuzzy_completion client =
+    let settings = `Assoc [ "fuzzyCompletion", `Assoc [ "enable", `Bool true ] ] in
+    Client.notification client (ChangeConfiguration { settings })
+  in
+  let%bind () =
+    print_completions
+      ~prep:prep_vscode_fuzzy_completion
+      source
+      position
+      ~limit:2
+      ~filter_by_prefix:"mp"
+  in
+  [%expect
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0044",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 5 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0045",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 5 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    .............
+    |}];
+  let%bind () =
+    print_completions
+      ~prep:prep_vscode_fuzzy_completion
+      {ocaml|Lst|ocaml}
+      position
+      ~limit:2
+      ~filter_by_prefix:"Lst"
+  in
+  [%expect
+    {|
+    Completions:
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "List",
+      "sortText": "0259",
+      "textEdit": {
+        "newText": "List",
+        "range": {
+          "start": { "line": 0, "character": 4 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    {
+      "detail": "type ('a : value_or_null) list = [] | (::) of 'a * 'a list",
+      "kind": 25,
+      "label": "list",
+      "sortText": "0351",
+      "textEdit": {
+        "newText": "list",
+        "range": {
+          "start": { "line": 0, "character": 4 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    .............
+    |}];
+  let%bind () =
+    print_completions
+      ~prep:prep_vscode_fuzzy_completion
+      {ocaml|lst|ocaml}
+      position
+      ~limit:2
+      ~filter_by_prefix:"lst"
+  in
+  [%expect
+    {|
+    Completions:
+    {
+      "detail": "type ('a : value_or_null) list = [] | (::) of 'a * 'a list",
+      "kind": 25,
+      "label": "list",
+      "sortText": "0278",
+      "textEdit": {
+        "newText": "list",
+        "range": {
+          "start": { "line": 0, "character": 4 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "List",
+      "sortText": "0330",
+      "textEdit": {
+        "newText": "List",
+        "range": {
+          "start": { "line": 0, "character": 4 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    .............
+    |}];
+  Deferred.unit
 ;;
 
 let%expect_test "can start completion at arbitrary position" =
@@ -62,7 +230,35 @@ let%expect_test "can start completion at arbitrary position" =
   let position = Position.create ~line:0 ~character:6 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "String",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "String",
+        "range": {
+          "start": { "line": 0, "character": 0 },
+          "end": { "line": 0, "character": 6 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "StringLabels",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "StringLabels",
+        "range": {
+          "start": { "line": 0, "character": 0 },
+          "end": { "line": 0, "character": 6 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion at arbitrary position 2" =
@@ -70,7 +266,22 @@ let%expect_test "can start completion at arbitrary position 2" =
   let position = Position.create ~line:0 ~character:7 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "StringLabels",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "StringLabels",
+        "range": {
+          "start": { "line": 0, "character": 0 },
+          "end": { "line": 0, "character": 7 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion after operator without space" =
@@ -78,7 +289,48 @@ let%expect_test "can start completion after operator without space" =
   let position = Position.create ~line:0 ~character:14 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 12 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 0, "character": 12 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 12 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion after operator with space" =
@@ -86,7 +338,48 @@ let%expect_test "can start completion after operator with space" =
   let position = Position.create ~line:0 ~character:16 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 14 },
+          "end": { "line": 0, "character": 16 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 0, "character": 14 },
+          "end": { "line": 0, "character": 16 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 14 },
+          "end": { "line": 0, "character": 16 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion in dot chain with tab" =
@@ -94,7 +387,48 @@ let%expect_test "can start completion in dot chain with tab" =
   let position = Position.create ~line:0 ~character:17 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion in dot chain with newline" =
@@ -105,7 +439,48 @@ ma|ocaml}
   let position = Position.create ~line:1 ~character:2 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 1, "character": 0 },
+          "end": { "line": 1, "character": 2 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 1, "character": 0 },
+          "end": { "line": 1, "character": 2 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 1, "character": 0 },
+          "end": { "line": 1, "character": 2 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion in dot chain with space" =
@@ -113,7 +488,48 @@ let%expect_test "can start completion in dot chain with space" =
   let position = Position.create ~line:0 ~character:17 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 15 },
+          "end": { "line": 0, "character": 17 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can start completion after dereference" =
@@ -127,15 +543,15 @@ let%expect_test "can start completion after dereference" =
     {|
     Completions:
     {
-      "detail": "'a",
+      "detail": "int ref",
       "kind": 12,
       "label": "apple",
       "sortText": "0000",
       "textEdit": {
         "newText": "apple",
         "range": {
-          "end": { "character": 3, "line": 1 },
-          "start": { "character": 1, "line": 1 }
+          "start": { "line": 1, "character": 1 },
+          "end": { "line": 1, "character": 3 }
         }
       }
     }
@@ -150,7 +566,35 @@ g ~f:ig|ocaml}
   let position = Position.create ~line:1 ~character:7 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "'a -> unit",
+      "kind": 12,
+      "label": "ignore",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "ignore",
+        "range": {
+          "start": { "line": 1, "character": 5 },
+          "end": { "line": 1, "character": 7 }
+        }
+      }
+    }
+    {
+      "detail": "'a @ local once contended -> unit",
+      "kind": 12,
+      "label": "ignore_contended",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "ignore_contended",
+        "range": {
+          "start": { "line": 1, "character": 5 },
+          "end": { "line": 1, "character": 7 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can complete symbol passed as a named argument - 2" =
@@ -172,8 +616,8 @@ g ~f:M.ig|ocaml}
       "textEdit": {
         "newText": "igfoo",
         "range": {
-          "end": { "character": 9, "line": 2 },
-          "start": { "character": 7, "line": 2 }
+          "start": { "line": 2, "character": 7 },
+          "end": { "line": 2, "character": 9 }
         }
       }
     }
@@ -190,7 +634,35 @@ g ?f:ig
   let position = Position.create ~line:2 ~character:7 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "'a -> unit",
+      "kind": 12,
+      "label": "ignore",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "ignore",
+        "range": {
+          "start": { "line": 2, "character": 5 },
+          "end": { "line": 2, "character": 7 }
+        }
+      }
+    }
+    {
+      "detail": "'a @ local once contended -> unit",
+      "kind": 12,
+      "label": "ignore_contended",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "ignore_contended",
+        "range": {
+          "start": { "line": 2, "character": 5 },
+          "end": { "line": 2, "character": 7 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "can complete symbol passed as an optional argument - 2" =
@@ -212,8 +684,8 @@ g ?f:M.ig|ocaml}
       "textEdit": {
         "newText": "igfoo",
         "range": {
-          "end": { "character": 9, "line": 2 },
-          "start": { "character": 7, "line": 2 }
+          "start": { "line": 2, "character": 7 },
+          "end": { "line": 2, "character": 9 }
         }
       }
     }
@@ -244,8 +716,8 @@ let x = Test.
       "textEdit": {
         "newText": "somenum",
         "range": {
-          "end": { "character": 13, "line": 6 },
-          "start": { "character": 13, "line": 6 }
+          "start": { "line": 6, "character": 13 },
+          "end": { "line": 6, "character": 13 }
         }
       }
     }
@@ -257,8 +729,8 @@ let x = Test.
       "textEdit": {
         "newText": "somestring",
         "range": {
-          "end": { "character": 13, "line": 6 },
-          "start": { "character": 13, "line": 6 }
+          "start": { "line": 6, "character": 13 },
+          "end": { "line": 6, "character": 13 }
         }
       }
     }
@@ -278,15 +750,41 @@ let y = 1 >
     {|
     Completions:
     {
-      "detail": "'a",
+      "detail": "int -> int -> int",
       "kind": 12,
       "label": ">>|",
       "sortText": "0000",
       "textEdit": {
         "newText": ">>|",
         "range": {
-          "end": { "character": 11, "line": 2 },
-          "start": { "character": 10, "line": 2 }
+          "start": { "line": 2, "character": 10 },
+          "end": { "line": 2, "character": 11 }
+        }
+      }
+    }
+    {
+      "detail": "'a -> 'a -> bool",
+      "kind": 12,
+      "label": ">",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": ">",
+        "range": {
+          "start": { "line": 2, "character": 10 },
+          "end": { "line": 2, "character": 11 }
+        }
+      }
+    }
+    {
+      "detail": "'a -> 'a -> bool",
+      "kind": 12,
+      "label": ">=",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": ">=",
+        "range": {
+          "start": { "line": 2, "character": 10 },
+          "end": { "line": 2, "character": 11 }
         }
       }
     }
@@ -306,7 +804,35 @@ let plus_42 (x:int) (y:int) =
   let position = Position.create ~line:5 ~character:12 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "int -> int -> int",
+      "kind": 12,
+      "label": "+",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "+",
+        "range": {
+          "start": { "line": 5, "character": 11 },
+          "end": { "line": 5, "character": 12 }
+        }
+      }
+    }
+    {
+      "detail": "float -> float -> float",
+      "kind": 12,
+      "label": "+.",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "+.",
+        "range": {
+          "start": { "line": 5, "character": 11 },
+          "end": { "line": 5, "character": 12 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "completes labels" =
@@ -317,15 +843,67 @@ let%expect_test "completes labels" =
     {|
     Completions:
     {
-      "detail": "'_weak1",
-      "kind": 5,
-      "label": "~",
+      "detail": "int -> int",
+      "kind": 12,
+      "label": "~+",
       "sortText": "0000",
       "textEdit": {
-        "newText": "~",
+        "newText": "~+",
         "range": {
-          "end": { "character": 24, "line": 0 },
-          "start": { "character": 23, "line": 0 }
+          "start": { "line": 0, "character": 23 },
+          "end": { "line": 0, "character": 24 }
+        }
+      }
+    }
+    {
+      "detail": "float -> float",
+      "kind": 12,
+      "label": "~+.",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "~+.",
+        "range": {
+          "start": { "line": 0, "character": 23 },
+          "end": { "line": 0, "character": 24 }
+        }
+      }
+    }
+    {
+      "detail": "int -> int",
+      "kind": 12,
+      "label": "~-",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "~-",
+        "range": {
+          "start": { "line": 0, "character": 23 },
+          "end": { "line": 0, "character": 24 }
+        }
+      }
+    }
+    {
+      "detail": "float -> float",
+      "kind": 12,
+      "label": "~-.",
+      "sortText": "0003",
+      "textEdit": {
+        "newText": "~-.",
+        "range": {
+          "start": { "line": 0, "character": 23 },
+          "end": { "line": 0, "character": 24 }
+        }
+      }
+    }
+    {
+      "detail": "'a -> 'b",
+      "kind": 5,
+      "label": "~f",
+      "sortText": "0004",
+      "textEdit": {
+        "newText": "~f",
+        "range": {
+          "start": { "line": 0, "character": 23 },
+          "end": { "line": 0, "character": 24 }
         }
       }
     }
@@ -353,8 +931,8 @@ let u = f `Str
       "textEdit": {
         "newText": "`String",
         "range": {
-          "end": { "character": 14, "line": 3 },
-          "start": { "character": 10, "line": 3 }
+          "start": { "line": 3, "character": 10 },
+          "end": { "line": 3, "character": 14 }
         }
       }
     }
@@ -382,8 +960,8 @@ let u = f `In
       "textEdit": {
         "newText": "`Int",
         "range": {
-          "end": { "character": 13, "line": 3 },
-          "start": { "character": 10, "line": 3 }
+          "start": { "line": 3, "character": 10 },
+          "end": { "line": 3, "character": 13 }
         }
       }
     }
@@ -411,8 +989,8 @@ let x : t = `I
       "textEdit": {
         "newText": "`Int",
         "range": {
-          "end": { "character": 15, "line": 3 },
-          "start": { "character": 13, "line": 3 }
+          "start": { "line": 3, "character": 13 },
+          "end": { "line": 3, "character": 15 }
         }
       }
     }
@@ -424,7 +1002,7 @@ let%expect_test "completion for holes" =
   let position = Position.create ~line:0 ~character:15 in
   let filter =
     List.filter ~f:(fun (item : CompletionItem.t) ->
-      not (String.starts_with ~prefix:"__" item.label))
+      not (String.is_prefix item.label ~prefix:"__"))
   in
   let%map () = print_completions ~pre_print:filter source position in
   [%expect
@@ -438,8 +1016,8 @@ let%expect_test "completion for holes" =
       "textEdit": {
         "newText": "0",
         "range": {
-          "end": { "character": 15, "line": 0 },
-          "start": { "character": 14, "line": 0 }
+          "start": { "line": 0, "character": 14 },
+          "end": { "line": 0, "character": 15 }
         }
       }
     }
@@ -469,8 +1047,8 @@ let () =
       "textEdit": {
         "newText": "somenum",
         "range": {
-          "end": { "character": 6, "line": 5 },
-          "start": { "character": 2, "line": 5 }
+          "start": { "line": 5, "character": 2 },
+          "end": { "line": 5, "character": 6 }
         }
       }
     }
@@ -482,8 +1060,8 @@ let () =
       "textEdit": {
         "newText": "somestring",
         "range": {
-          "end": { "character": 6, "line": 5 },
-          "start": { "character": 2, "line": 5 }
+          "start": { "line": 5, "character": 2 },
+          "end": { "line": 5, "character": 6 }
         }
       }
     }
@@ -495,33 +1073,190 @@ let%expect_test "completes from a module" =
   let position = Position.create ~line:0 ~character:14 in
   let%map () = print_completions source position in
   [%expect
-    {| No completions |}]
+    {|
+    Completions:
+    {
+      "detail": "('a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "map",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "map",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'b -> 'c) -> 'a list -> 'b list -> 'c list",
+      "kind": 12,
+      "label": "map2",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "map2",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "('a -> 'a -> int) -> 'a list -> 'a list -> 'a list",
+      "kind": 12,
+      "label": "merge",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "merge",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "(int -> 'a -> 'b) -> 'a list -> 'b list",
+      "kind": 12,
+      "label": "mapi",
+      "sortText": "0003",
+      "textEdit": {
+        "newText": "mapi",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "'a @ local -> 'a list @ local -> bool",
+      "kind": 12,
+      "label": "mem",
+      "sortText": "0004",
+      "textEdit": {
+        "newText": "mem",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "'a -> ('a * 'b) list -> bool",
+      "kind": 12,
+      "label": "mem_assoc",
+      "sortText": "0005",
+      "textEdit": {
+        "newText": "mem_assoc",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "'a -> ('a * 'b) list -> bool",
+      "kind": 12,
+      "label": "mem_assq",
+      "sortText": "0006",
+      "textEdit": {
+        "newText": "mem_assq",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    {
+      "detail": "'a @ local -> 'a list @ local -> bool",
+      "kind": 12,
+      "label": "memq",
+      "sortText": "0007",
+      "textEdit": {
+        "newText": "memq",
+        "range": {
+          "start": { "line": 0, "character": 13 },
+          "end": { "line": 0, "character": 14 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "completes a module name" =
   let source = {ocaml|let f = L|ocaml} in
   let position = Position.create ~line:0 ~character:9 in
-  let%map () = print_completions ~pre_print:(List.take 5) source position in
-  [%expect.unreachable]
-[@@expect.uncaught_exn {|
-  (* CR expect_test_collector: This test expectation appears to contain a backtrace.
-     This is strongly discouraged as backtraces are fragile.
-     Please change this test to not include a backtrace. *)
-  (monitor.ml.Error (Failure "list shorter than n")
-    ("Raised at Stdlib.failwith in file \"stdlib.ml\", line 29, characters 17-33"
-      "Called from Ocaml_lsp_e2e__Test.Import.List.take in file \"lsp/ocaml-lsp-server/test/e2e-new/test.ml\", line 28, characters 17-30"
-      "Called from Ocaml_lsp_e2e__Completion.print_completions.(fun) in file \"lsp/ocaml-lsp-server/test/e2e-new/completion.ml\", lines 35-36, characters 6-18"
-      "Called from Fiber__Core.O.(>>|).(fun) in file \"fiber/src/core.ml\", line 250, characters 36-41"
-      "Called from Fiber__Scheduler.exec in file \"fiber/src/scheduler.ml\", line 73, characters 8-11"
-      "Re-raised at Stdune__Exn.raise_with_backtrace in file \"otherlibs/stdune/src/exn.ml\" (inlined), line 38, characters 27-56"
-      "Called from Stdune__Exn_with_backtrace.reraise in file \"otherlibs/stdune/src/exn_with_backtrace.ml\", line 20, characters 33-71"
-      "Called from Fiber__Scheduler.advance in file \"fiber/src/scheduler.ml\", line 195, characters 2-58"
-      "Called from Fiber_async.deferred_of_fiber.loop.(fun) in file \"lsp/fiber-async/src/fiber_async.ml\", line 49, characters 19-61"
-      "Caught by monitor block_on_async"))
-  Raised at Base__Result.ok_exn in file "src/result.ml" (inlined), line 279, characters 17-26
-  Called from Async_unix__Thread_safe.block_on_async_exn in file "src/thread_safe.ml", line 163, characters 29-63
-  Called from Ppx_expect_runtime__Test_block.Configured.dump_backtrace in file "runtime/test_block.ml", line 142, characters 10-28
-  |}]
+  let%map () =
+    print_completions ~pre_print:(fun l -> Core.List.take l 5) source position
+  in
+  [%expect
+    {|
+    Completions:
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "LargeFile",
+      "sortText": "0000",
+      "textEdit": {
+        "newText": "LargeFile",
+        "range": {
+          "start": { "line": 0, "character": 8 },
+          "end": { "line": 0, "character": 9 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "Lazy",
+      "sortText": "0001",
+      "textEdit": {
+        "newText": "Lazy",
+        "range": {
+          "start": { "line": 0, "character": 8 },
+          "end": { "line": 0, "character": 9 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "Lexing",
+      "sortText": "0002",
+      "textEdit": {
+        "newText": "Lexing",
+        "range": {
+          "start": { "line": 0, "character": 8 },
+          "end": { "line": 0, "character": 9 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "List",
+      "sortText": "0003",
+      "textEdit": {
+        "newText": "List",
+        "range": {
+          "start": { "line": 0, "character": 8 },
+          "end": { "line": 0, "character": 9 }
+        }
+      }
+    }
+    {
+      "detail": "",
+      "kind": 9,
+      "label": "ListLabels",
+      "sortText": "0004",
+      "textEdit": {
+        "newText": "ListLabels",
+        "range": {
+          "start": { "line": 0, "character": 8 },
+          "end": { "line": 0, "character": 9 }
+        }
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "completion doesn't autocomplete record fields" =
@@ -544,164 +1279,6 @@ let%expect_test "completion doesn't autocomplete record fields" =
       source
       position
   in
-  (* We expect 0 completions*)
+  (* We expect 0 completions *)
   [%expect {| No completions |}]
-;;
-
-let%expect_test "completion for `in` keyword - no prefix" =
-  let source =
-    {ocaml|
-let foo param1 =
-  let bar = param1 |ocaml}
-  in
-  let position = Position.create ~line:2 ~character:19 in
-  let%map () = print_completions ~limit:3 source position in
-  [%expect
-    {|
-    Completions:
-    {
-      "kind": 14,
-      "label": "in",
-      "textEdit": {
-        "newText": "in",
-        "range": {
-          "end": { "character": 19, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "'a -> 'b",
-      "kind": 12,
-      "label": "param1",
-      "sortText": "0000",
-      "textEdit": {
-        "newText": "param1",
-        "range": {
-          "end": { "character": 19, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "unit",
-      "kind": 4,
-      "label": "()",
-      "sortText": "0001",
-      "textEdit": {
-        "newText": "()",
-        "range": {
-          "end": { "character": 19, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    .............
-    |}]
-;;
-
-let%expect_test "completion for `in` keyword - prefix i" =
-  let source =
-    {ocaml|
-let foo param1 =
-  let bar = param1 i
-|ocaml}
-  in
-  let position = Position.create ~line:2 ~character:20 in
-  let%map () = print_completions ~limit:3 source position in
-  [%expect
-    {|
-    Completions:
-    {
-      "kind": 14,
-      "label": "in",
-      "textEdit": {
-        "newText": "in",
-        "range": {
-          "end": { "character": 20, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "type (+!'a : any separable) iarray : immutable_data with 'a",
-      "kind": 25,
-      "label": "iarray",
-      "sortText": "0000",
-      "textEdit": {
-        "newText": "iarray",
-        "range": {
-          "end": { "character": 20, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "type (!'a : value_or_null, +!'b : any) idx_imm : bits64 mod everything",
-      "kind": 25,
-      "label": "idx_imm",
-      "sortText": "0001",
-      "textEdit": {
-        "newText": "idx_imm",
-        "range": {
-          "end": { "character": 20, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    .............
-    |}]
-;;
-
-let%expect_test "completion for `in` keyword - prefix in" =
-  let source =
-    {ocaml|
-let foo param1 =
-  let bar = param1 in
-|ocaml}
-  in
-  let position = Position.create ~line:2 ~character:21 in
-  let%map () = print_completions ~limit:3 source position in
-  [%expect
-    {|
-    Completions:
-    {
-      "kind": 14,
-      "label": "in",
-      "textEdit": {
-        "newText": "in",
-        "range": {
-          "end": { "character": 21, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "type int : immediate",
-      "kind": 25,
-      "label": "int",
-      "sortText": "0000",
-      "textEdit": {
-        "newText": "int",
-        "range": {
-          "end": { "character": 21, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    {
-      "detail": "type int16 : immediate",
-      "kind": 25,
-      "label": "int16",
-      "sortText": "0001",
-      "textEdit": {
-        "newText": "int16",
-        "range": {
-          "end": { "character": 21, "line": 2 },
-          "start": { "character": 19, "line": 2 }
-        }
-      }
-    }
-    .............
-    |}]
 ;;

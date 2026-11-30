@@ -3,7 +3,7 @@
  (name bitset)
  (libraries core ocaml_intrinsics_kernel unboxed)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))
 
 (rule
  (targets ocamlopt-flags)

@@ -15,11 +15,16 @@ module Style = struct
 
           &.for-testing--force-focus-visible,
           &:focus {
-            background-color: %{Colors.Background.input_active#Css_gen.Color};
+            background-color: %{Colors.Css_values.Background.input_active};
           }
 
           &::placeholder {
-            color: %{Css_gen.Color.to_string_css Colors.Text.input_placeholder};
+            color: %{Colors.Css_values.Text.input_placeholder};
+            opacity: 1;
+          }
+
+          &:disabled::placeholder {
+            color: %{Colors.Css_values.Text.disabled};
           }
         |}
       ]
@@ -53,10 +58,10 @@ module Style = struct
   let focus_color (intent : Skyline_field_v2.Intent.t) =
     let border, shadow =
       match intent with
-      | `Primary -> Colors.Border.primary, Colors.Shadow.primary
-      | `Danger -> Colors.Border.danger, Colors.Shadow.danger
-      | `Success -> Colors.Border.success, Colors.Shadow.success
-      | `Warning -> Colors.Border.warning, Colors.Shadow.warning
+      | `Primary -> Colors.Css_values.Border.primary, Colors.Css_values.Shadow.primary
+      | `Danger -> Colors.Css_values.Border.danger, Colors.Css_values.Shadow.danger
+      | `Success -> Colors.Css_values.Border.success, Colors.Css_values.Shadow.success
+      | `Warning -> Colors.Css_values.Border.warning, Colors.Css_values.Shadow.warning
     in
     Attr.many
       [ {%css|
@@ -65,14 +70,14 @@ module Style = struct
           }
           &.for-testing--force-focus-visible,
           &:focus {
-            border-color: %{border#Css_gen.Color};
-            box-shadow: 0 0 0 3px %{shadow#Css_gen.Color};
+            border-color: %{border};
+            box-shadow: 0 0 0 3px %{shadow};
           }
         |}
       ]
   ;;
 
-  let disabled = Attr.many Classes.[ bg_input_disabled; text_input_placeholder ]
+  let disabled = Attr.many Classes.[ bg_input_disabled; text_disabled ]
 end
 
 let content
@@ -110,7 +115,7 @@ let content
         *{input_attrs}
         %{placeholder}
         %{maybe_disabled_attr}
-        on_input=%{fun _ new_value -> set_value new_value}
+        on_input_js_of_ocaml=%{fun _ new_value -> set_value new_value}
       ></textarea>
     |})
 ;;

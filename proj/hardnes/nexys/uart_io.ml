@@ -5,7 +5,6 @@ open! Signal
 open struct
   open Hardcaml_hobby_boards
   module Board = Board
-  module Utils = Utils
   module Nexys = Nexys_a7_100t
   module Uart = Uart
   module Uart_types = Uart_types

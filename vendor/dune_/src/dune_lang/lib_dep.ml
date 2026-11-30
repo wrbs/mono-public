@@ -5,7 +5,7 @@ module Select = struct
     type t =
       { required : Lib_name.Set.t
       ; forbidden : Lib_name.Set.t
-      ; file : string
+      ; file : Path.Local.t
       }
 
     let decode ~result_fn =
@@ -22,28 +22,33 @@ module Select = struct
                 match String.drop_prefix s ~prefix:"!" with
                 | Some s -> Right (Lib_name.parse_string_exn (loc, s))
                 | None -> Left (Lib_name.parse_string_exn (loc, s)))
-             ~after:(located filename)
+             ~after:(located relative_file)
          in
          match file with
          | None ->
            User_error.raise ~loc [ Pp.textf "(<[!]libraries>... -> <file>) expected" ]
          | Some (loc_file, file) ->
+           let file_str = file in
+           let file = Path.Local.parse_string_exn ~loc:loc_file file in
            let () =
              if dune_version >= (2, 0)
              then (
-               let prefix, suffix =
-                 let name, ext = Filename.split_extension result_fn in
-                 let prefix = name ^ "." in
-                 prefix, ext
+               let result_prefix, result_suffix =
+                 let prefix, ext = Path.Local.split_extension result_fn in
+                 Path.Local.to_string prefix, Filename.Extension.Or_empty.to_string ext
                in
-               if not (String.is_prefix file ~prefix && String.is_suffix file ~suffix)
-               then
+               match
+                 ( String.starts_with ~prefix:result_prefix (Path.Local.to_string file)
+                 , String.ends_with ~suffix:result_suffix file_str )
+               with
+               | true, true -> ()
+               | _result_is_prefix, _result_is_suffix ->
                  User_error.raise
                    ~loc:loc_file
                    [ Pp.textf
-                       "The format for files in this select branch must be %s{name}%s"
-                       prefix
-                       suffix
+                       "The format for files in this select branch must be %s.{name}%s"
+                       result_prefix
+                       result_suffix
                    ])
            in
            let rec loop required forbidden = function
@@ -68,25 +73,27 @@ module Select = struct
       record
         [ "required", Lib_name.Set.to_dyn required
         ; "forbidden", Lib_name.Set.to_dyn forbidden
-        ; "file", string file
+        ; "file", Path.Local.to_dyn file
         ]
     ;;
   end
 
   type t =
-    { result_fn : string
+    { result_fn : Path.Local.t
     ; choices : Choice.t list
     ; loc : Loc.t
     }
 
   let to_dyn { result_fn; choices; loc = _ } =
     let open Dyn in
-    record [ "result_fn", string result_fn; "choices", list Choice.to_dyn choices ]
+    record
+      [ "result_fn", Path.Local.to_dyn result_fn; "choices", list Choice.to_dyn choices ]
   ;;
 
   let decode =
     let open Decoder in
-    let* result_fn = filename in
+    let* result_fn = relative_file in
+    let result_fn = Path.of_string_allow_outside_workspace result_fn |> Path.local_part in
     let+ loc = loc
     and+ () = keyword "from"
     and+ choices = repeat (Choice.decode ~result_fn) in
@@ -98,6 +105,12 @@ type t =
   | Direct of (Loc.t * Lib_name.t)
   | Re_export of (Loc.t * Lib_name.t)
   | Select of Select.t
+  | Instantiate of
+      { loc : Loc.t
+      ; lib : Lib_name.t
+      ; arguments : (Loc.t * Lib_name.t) list
+      ; new_name : Module_name.t option
+      }
 
 let equal = Poly.equal
 
@@ -107,6 +120,13 @@ let to_dyn =
   | Direct (_, name) -> Lib_name.to_dyn name
   | Re_export (_, name) -> variant "re_export" [ Lib_name.to_dyn name ]
   | Select s -> variant "select" [ Select.to_dyn s ]
+  | Instantiate { lib; arguments; new_name; loc = _ } ->
+    variant
+      "instantiate"
+      [ Lib_name.to_dyn lib
+      ; list (fun (_, arg) -> Lib_name.to_dyn arg) arguments
+      ; option Module_name.to_dyn new_name
+      ]
 ;;
 
 let direct x = Direct x
@@ -125,6 +145,16 @@ let decode ~allow_re_export =
          ; ( "select"
            , let+ select = Select.decode in
              Select select )
+         ; ( "instantiate"
+           , let+ () = Syntax.since Oxcaml.syntax (0, 1)
+             and+ loc, lib = located Lib_name.decode
+             and+ arguments, new_name =
+               until_keyword
+                 ":as"
+                 ~before:(located Lib_name.decode)
+                 ~after:Module_name.decode
+             in
+             Instantiate { loc; lib; arguments; new_name } )
          ]
        <|> let+ loc, name = located Lib_name.decode in
            Direct (loc, name))
@@ -144,11 +174,22 @@ let encode =
     Code_error.raise
       "Lib_dep.encode: cannot encode select"
       [ "select", Select.to_dyn select ]
+  | Instantiate { lib; arguments; new_name; loc = _ } ->
+    let as_name =
+      match new_name with
+      | None -> []
+      | Some new_name -> [ string ":as"; Module_name.encode new_name ]
+    in
+    List
+      (string "instantiate"
+       :: Lib_name.encode lib
+       :: (List.map arguments ~f:(fun (_, arg) -> Lib_name.encode arg) @ as_name))
 ;;
 
 module L = struct
   type kind =
     | Required
+    | Required_multiple
     | Optional
     | Forbidden
 
@@ -186,12 +227,21 @@ module L = struct
              [ Pp.textf
                  "library %S is present both as a forbidden and required dependency"
                  (Lib_name.to_string name)
+             ]
+         | Required_multiple, Required_multiple -> acc
+         | Required_multiple, _ | _, Required_multiple ->
+           User_error.raise
+             ~loc
+             [ Pp.textf
+                 "parameterised library %S is present in multiple forms"
+                 (Lib_name.to_string name)
              ])
     in
     ignore
       (List.fold_left t ~init:Lib_name.Map.empty ~f:(fun acc x ->
          match x with
          | Re_export (_, s) | Direct (_, s) -> add Required s acc
+         | Instantiate { lib = s; _ } -> add Required_multiple s acc
          | Select { choices; _ } ->
            List.fold_left choices ~init:acc ~f:(fun acc (c : Select.Choice.t) ->
              let acc = Lib_name.Set.fold c.required ~init:acc ~f:(add Optional) in

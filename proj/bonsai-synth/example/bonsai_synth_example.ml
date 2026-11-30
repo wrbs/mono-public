@@ -23,13 +23,12 @@ let mono_time value ~length ~stop_output graph =
 ;;
 
 let play_sequence graph =
-  (* TODO: this proves the concept but isn't actually accurate as any errors
-  between block lengths and sleep times will accumulate making everything a bit
-  slower than expected.
+  (* TODO: this proves the concept but isn't actually accurate as any errors between block
+     lengths and sleep times will accumulate making everything a bit slower than expected.
 
-  Probably fix by doing something with [Uptime.until] relative to when the
-  sequence gets fired so it's self correcting if timestamps drift, or make some
-  custom thing that fires every tick dispatching events based on elapsed samples. *)
+     Probably fix by doing something with [Uptime.until] relative to when the sequence
+     gets fired so it's self correcting if timestamps drift, or make some custom thing
+     that fires every tick dispatching events based on elapsed samples. *)
   let%arr sleep = Bonsai.Clock.sleep graph in
   fun sequence ~bpm ~handle_event ->
     let beat_secs = 60. /. bpm in
@@ -74,7 +73,7 @@ let sin_sequence sequence graph =
       | Mono_sequence_event.Note note ->
         Effect.Many [ set_note note; send_envelope_event Start ]
       | Stop -> send_envelope_event Stop
-      | Effect effect -> effect)
+      | Effect e -> e)
   in
   Driver.Session.create [ output ] ~on_startup:start_sequence
 ;;

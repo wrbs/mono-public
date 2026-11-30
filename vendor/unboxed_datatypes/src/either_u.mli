@@ -1,3 +1,5 @@
+@@ portable
+
 open Base
 
 (* This template should support all non-product kinds; product kinds can be added ad-hoc

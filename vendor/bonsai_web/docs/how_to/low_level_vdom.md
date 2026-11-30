@@ -334,11 +334,12 @@ declarations of what the view should look like.
 
 Hooks and widgets let you tap into the lifecycle of *DOM nodes*, which
 are very mutable. Keep in mind that this lifecycle is separate from the
-[lifecycles](./lifecycles.md) and
-[on_change](./edge_triggered_effects.md) offered by Bonsai.
-
-This is particularly important if your hook / widget contains some state
-that you want to interact with (e.g. read, synchronize) from Bonsai.
+[lifecycles](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events)
+and
+[on_change](/docs/guide/bonsais_lifecycle.md#how-do-i-run-code-when-a-bonsait-changes)
+offered by Bonsai. This is particularly important if your hook / widget
+contains some state that you want to interact with (e.g. read,
+synchronize) from Bonsai.
 
 A few things to keep in mind:
 
@@ -364,5 +365,3 @@ The `Bonsai_web_low_level_vdom` library wraps the `virtual_dom` hook and
 widget APIs with a Bonsai layer, which gives you the ability to access
 the inputs and states of hooks / widgets through an `Effect.t` API.
 
-```{=html}
-```

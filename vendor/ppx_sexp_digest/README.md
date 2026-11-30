@@ -1,5 +1,4 @@
-ppx\_sexp\_digest
-=================
+# ppx\_sexp\_digest
 
 # Overview
 

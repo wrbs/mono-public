@@ -18,7 +18,8 @@ module Definitions = struct
     [@synchro.explicit
       name @ __ = (unsync_uncontended, sync_shared)
       , _impl @ maybe_shared = (unsync_uncontended, sync_shared)]
-    [@mode.explicit maybe_contended = (uncontended, contended)] S = sig
+    [@mode.explicit maybe_contended = (uncontended, contended)]
+    S = sig
     type ('a : value_or_null) t
 
     (*_ Use [name] to determine templating *)
@@ -224,62 +225,59 @@ module type Subatomic = sig @@ portable
     (** @inline *)
   end
 
+  (** A [Subatomic.Loc.t] is the subatomic analog of [Atomic.Loc.t], i.e. a subatomic
+      reference to a field of a record. *)
   module Loc : sig
     type (!'a : value_or_null) t : mutable_data with 'a = 'a Basement.Subatomic.Loc.t
 
     [%%rederive: type nonrec (!'a : value mod contended) t = 'a t [@@deriving sexp_of]]
 
+    (** Convert an [Atomic.Loc.t] to a [Subatomic.Loc.t]. Currently, there is no compiler
+        support for subatomic fields, but we can mimic it using atomic fields.
+
+        Correct usage of this function is to have a record with an atomic field, and to
+        only ever access that field like
+        {[
+          type t = { mutable field : int [@atomic] }
+
+          let get_field t = Subatomic.Loc.unsafe_of_atomic_loc [%atomic.loc t.field]
+        ]}
+
+        Accessing or mutating the field in any other way is unsound. *)
     external unsafe_of_atomic_loc
       : ('a : value_or_null).
       ('a Stdlib.Atomic.Loc.t[@local_opt]) -> ('a t[@local_opt])
       = "%identity"
-    [@@ocaml.doc
-      {| Convert an [Atomic.Loc.t] to a [Subatomic.Loc.t]. Currently, there is no
-          compiler support for subatomic fields, but we can mimic it using atomic fields.
 
-          Correct usage of this function is to have a record with an atomic field, and to
-          only ever access that field like
-          {[
-            type t = { mutable field : int [@atomic] }
-
-            let get_field t = Subatomic.Loc.unsafe_of_atomic_loc [%atomic.loc t.field]
-          ]}
-
-          Accessing or mutating the field in any other way is unsound. |}]
-
-    [%%template:
-      include
+    (*_ Untemplated nonatomic uncontended operations, e.g. [Subatomic.Loc.get] *)
+      include%template
         S
         [@synchro.explicit unsync unsync] [@mode.explicit uncontended]
         with type ('a : value_or_null) t := 'a t
-      [@@ocaml.doc {| @inline |}]]
+      (** @inline *)
 
-    [%%template:
-      include
+    (*_ Templated atomic shared operations, e.g. [Subatomic.Loc.get [@synchro atomic]] *)
+      include%template
         S
         [@synchro.explicit sync sync] [@mode.explicit contended]
         with type ('a : value_or_null) t := 'a t
-      [@@ocaml.doc {| @inline |}]]
+      (** @inline *)
 
-    [%%template:
-      module Shared : sig
-        external unsafe_of_atomic_loc
-          : ('a : value_or_null).
-          ('a Stdlib.Atomic.Loc.t[@local_opt]) @ shared -> ('a t[@local_opt]) @ shared
-          = "%identity"
-        [@@ocaml.doc
-          {| Like {!Subatomic.Loc.unsafe_of_atomic_loc}, but for [shared] values. |}]
+    module%template Shared : sig
+      (** Like {!Subatomic.Loc.unsafe_of_atomic_loc}, but for [shared] values. *)
+      external unsafe_of_atomic_loc
+        : ('a : value_or_null).
+        ('a Stdlib.Atomic.Loc.t[@local_opt]) @ shared -> ('a t[@local_opt]) @ shared
+        = "%identity"
 
-        include
-          S
-          [@synchro.explicit unsync sync] [@mode.explicit contended]
-          with type ('a : value_or_null) t := 'a t
-        [@@ocaml.doc {| @inline |}]
-      end]
+      (*_ Untemplated atomic shared operations, e.g. [Subatomic.Loc.Shared.get] *)
+      include
+        S
+        [@synchro.explicit unsync sync] [@mode.explicit contended]
+        with type ('a : value_or_null) t := 'a t
+      (** @inline *)
+    end
   end
-  [@@ocaml.doc
-    {| A [Subatomic.Loc.t] is the subatomic analog of [Atomic.Loc.t], i.e. a subatomic
-        reference to a field of a record. |}]
 
   (**/**)
 

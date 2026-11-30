@@ -161,6 +161,8 @@ let peek t =
   | `Ok v -> Ok (Some v)
 ;;
 
+let peek' t = Expert.lift_read t ~f:Pipe.peek'
+
 let read_now t =
   match Pipe.read_now t.reader with
   | `Nothing_available -> Ok `Nothing_available
@@ -200,7 +202,10 @@ let values_available t =
 ;;
 
 let fold t ~init ~f = Expert.lift_consume t ~f:(Pipe.fold ~init ~f)
-let fold' t ~init ~f = Expert.lift_consume t ~f:(Pipe.fold' ~init ~f)
+
+let fold' ?max_queue_length t ~init ~f =
+  Expert.lift_consume t ~f:(Pipe.fold' ?max_queue_length ~init ~f)
+;;
 
 let fold_without_pushback t ~init ~f =
   Expert.lift_consume t ~f:(Pipe.fold_without_pushback ~init ~f)
@@ -226,7 +231,10 @@ let transfer' ?max_queue_length t writer ~f =
   Expert.lift_consume t ~f:(Fn.flip (Pipe.transfer' ?max_queue_length) writer ~f)
 ;;
 
-let transfer_id = transfer ~f:Fn.id
+let transfer_id ?max_queue_length t writer =
+  Expert.lift_consume t ~f:(Fn.flip (Pipe.transfer_id ?max_queue_length) writer)
+;;
+
 let map ?max_batch_size t ~f = Expert.lift_map t ~f:(Pipe.map ?max_batch_size ~f)
 let map' ?max_queue_length t ~f = Expert.lift_map t ~f:(Pipe.map' ?max_queue_length ~f)
 

@@ -1,6 +1,6 @@
 (** parameters passed around that affect code generation *)
 
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 type t =

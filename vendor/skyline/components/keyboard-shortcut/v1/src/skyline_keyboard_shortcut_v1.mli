@@ -94,8 +94,8 @@ type t = Modifier.t * Key.t [@@deriving sexp_of, compare, equal]
     listeners are installed on the same DOM node, all matching shortcuts will be
     triggered. *)
 val install_listener_for_computation
-  :  (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
-  -> local_ Bonsai.graph
+  :  (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
+  -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t
 
 (** Register a keyboard shortcut for a single key only with the current listener installed
@@ -104,7 +104,7 @@ val register'
   :  ?ignore_modifier:bool Bonsai.t
   -> effect:unit Effect.t Bonsai.t
   -> Key.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Modifier_status.t Bonsai.t
 
 (** Register a keyboard shortcut with the current listener installed with
@@ -119,5 +119,5 @@ val register'
 val register
   :  effect:unit Effect.t Bonsai.t
   -> t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Modifier_status.t Bonsai.t

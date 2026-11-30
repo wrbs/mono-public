@@ -3,7 +3,7 @@
 (name pcre)
 (version 8.0.5)
 
-(generate_opam_files true)
+; (generate_opam_files true)
 
 (source
  (github mmottl/pcre-ocaml))

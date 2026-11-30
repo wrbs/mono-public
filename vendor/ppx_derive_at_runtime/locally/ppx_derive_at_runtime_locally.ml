@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 let register_via_command_line here module_name =
   Ppx_derive_at_runtime.register_fully_qualified_runtime_module here module_name

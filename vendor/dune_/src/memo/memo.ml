@@ -1,8 +1,9 @@
-open! Stdune
+module Metrics0 = Metrics
+open Stdune
+module Metrics = Metrics0
 open Fiber.O
 module Graph = Dune_graph.Graph
 module Console = Dune_console
-module Counter = Metrics.Counter
 
 module Debug = struct
   let track_locations_of_lazy_values = ref false
@@ -72,9 +73,36 @@ module Id = Id.Make ()
 (* We can get rid of this once we use the memoization system more pervasively
    and all the dependencies are properly specified *)
 module Caches = struct
+  (* Tables are held weakly: tables created inside memoized functions (e.g.
+     per library database) are recreated on every reload, and would otherwise
+     be kept alive here forever along with everything they reference. *)
+  type cleaner =
+    { alive : unit -> bool
+    ; clear : unit -> unit
+    }
+
   let cleaners = ref []
-  let register ~clear = cleaners := clear :: !cleaners
-  let clear () = List.iter !cleaners ~f:(fun f -> f ())
+  let count = ref 0
+  let prune_at = ref 1024
+
+  let register (type a) (cache : a) ~(clear : a -> unit) =
+    let weak = Weak.create 1 in
+    Weak.set weak 0 (Some cache);
+    let cleaner =
+      { alive = (fun () -> Weak.check weak 0)
+      ; clear = (fun () -> Option.iter (Weak.get weak 0) ~f:clear)
+      }
+    in
+    cleaners := cleaner :: !cleaners;
+    incr count;
+    if !count >= !prune_at
+    then (
+      cleaners := List.filter !cleaners ~f:(fun c -> c.alive ());
+      count := List.length !cleaners;
+      prune_at := max 1024 (2 * !count))
+  ;;
+
+  let clear () = List.iter !cleaners ~f:(fun c -> c.clear ())
 end
 
 (* The user can wrap exceptions into the [Non_reproducible] constructor to tell
@@ -602,7 +630,7 @@ module Call_stack = struct
   type t = Stack_frame_with_state.t list
 
   (* The variable holding the call stack for the current context. *)
-  let call_stack_var : t Fiber.Var.t = Fiber.Var.create ()
+  let call_stack_var : t option Fiber.Var.t = Fiber.Var.create None
   let get_call_stack () = Fiber.Var.get call_stack_var >>| Option.value ~default:[]
 
   let get_call_stack_without_state () =
@@ -612,7 +640,7 @@ module Call_stack = struct
   let push_frame (frame : Stack_frame_with_state.t) f =
     let* stack = get_call_stack () in
     let stack = frame :: stack in
-    Fiber.Var.set call_stack_var stack (fun () -> Implicit_output.forbid f)
+    Fiber.Var.set call_stack_var (Some stack) (fun () -> Implicit_output.forbid f)
   ;;
 
   (* Add all edges leading from the root of the call stack to [dag_node] to the cycle
@@ -741,8 +769,12 @@ module Computation = struct
          to let the latter get the discovered dependencies [deps_rev]. *)
       Call_stack.push_frame frame (fun () -> fiber frame)
     in
-    let+ () = Fiber.Ivar.fill ivar result in
-    result
+    Fiber.Ivar.peek ivar
+    >>= function
+    | Some _ -> Fiber.return result
+    | None ->
+      let+ () = Fiber.Ivar.fill ivar result in
+      result
   ;;
 
   let read_but_first_check_for_cycles { ivar; dag_node } ~phase ~dep_node =
@@ -750,14 +782,35 @@ module Computation = struct
     >>= function
     | Some res -> Fiber.return (Ok res)
     | None ->
-      (match (phase : Stack_frame_with_state.phase) with
-       | Restore_from_cache -> Counter.incr Metrics.Restore.blocked
-       | Compute -> Counter.incr Metrics.Compute.blocked);
-      let dag_node = Lazy_dag_node.force dag_node ~dep_node:(Dep_node.T dep_node) in
-      Call_stack.add_path_to ~dag_node
-      >>= (function
-       | Ok () -> Fiber.Ivar.read ivar >>| Result.ok
-       | Error _ as cycle_error -> Fiber.return cycle_error)
+      let dep_node = Dep_node.T dep_node in
+      let* immediate_self_cycle =
+        let+ stack = Call_stack.get_call_stack () in
+        let rec collect_callers_to_dep_node = function
+          | [] -> None
+          | frame :: rest ->
+            let stack_dep_node = Stack_frame_with_state.dep_node frame in
+            if Dep_node.Packed.equal stack_dep_node dep_node
+            then Some []
+            else (
+              match collect_callers_to_dep_node rest with
+              | None -> None
+              | Some callers -> Some (stack_dep_node :: callers))
+        in
+        match collect_callers_to_dep_node stack with
+        | None -> None
+        | Some callers -> Some (dep_node :: callers)
+      in
+      (match immediate_self_cycle with
+       | Some cycle -> Fiber.return (Error cycle)
+       | None ->
+         (match (phase : Stack_frame_with_state.phase) with
+          | Restore_from_cache -> Counter.incr Metrics.Restore.blocked
+          | Compute -> Counter.incr Metrics.Compute.blocked);
+         let dag_node = Lazy_dag_node.force dag_node ~dep_node in
+         Call_stack.add_path_to ~dag_node
+         >>= (function
+          | Ok () -> Fiber.Ivar.read ivar >>| Result.ok
+          | Error _ as cycle_error -> Fiber.return cycle_error))
   ;;
 end
 
@@ -772,7 +825,7 @@ module Error_handler : sig
 end = struct
   type t = Exn_with_backtrace.t -> unit Fiber.t
 
-  let var : t Fiber.Var.t = Fiber.Var.create ()
+  let var : t option Fiber.Var.t = Fiber.Var.create None
   let is_set = Fiber.map (Fiber.Var.get var) ~f:Option.is_some
   let get_exn = Fiber.Var.get_exn var
 
@@ -815,7 +868,7 @@ end = struct
          errors*)
       let t = deduplicate_errors t in
       Fiber.bind (Fiber.Var.get var) ~f:(function
-        | None -> Fiber.Var.set var t f
+        | None -> Fiber.Var.set var (Some t) f
         | Some _handler ->
           Code_error.raise
             "Memo.run_with_error_handler: an error handler is already installed"
@@ -1003,7 +1056,7 @@ let create_with_cache
   : (i, o) Table.t
   =
   let spec = Spec.create ~name:(Some name) ~input ~cutoff ~human_readable_description f in
-  Caches.register ~clear:(fun () ->
+  Caches.register cache ~clear:(fun cache ->
     Store.clear cache;
     invalidate_store cache);
   { cache; spec }
@@ -1026,12 +1079,17 @@ let create
       (type i)
       name
       ~input:(module Input : Input with type t = i)
+      ?anchor
       ?cutoff
       ?human_readable_description
       f
   =
   (* This mutable table is safe: the implementation tracks all dependencies. *)
-  let cache = Store.of_table (Stdune.Table.create (module Input) 2) in
+  let cache =
+    match anchor with
+    | None -> Store.of_table (Stdune.Table.create (module Input) 2)
+    | Some anchor -> Store.anchored (module Input) ~anchor
+  in
   let input = (module Input : Store_intf.Input with type t = i) in
   create_with_cache name ~cache ~input ~cutoff ~human_readable_description f
 ;;
@@ -1093,7 +1151,7 @@ end = struct
       let+ deps_changed =
         (* Make sure [f] gets inlined to avoid unnecessary closure allocations
            and improve stack traces in profiling. *)
-        Deps.changed_or_not cached_value.deps ~f:(fun [@inline] (Dep_node.T dep) ->
+        Deps.changed_or_not cached_value.deps ~f:(fun[@inline] (Dep_node.T dep) ->
           consider_and_restore_from_cache_without_adding_dep dep
           >>= function
           | Ok cached_value_of_dep ->
@@ -1170,6 +1228,30 @@ end = struct
         match Cached_value.value_changed dep_node old_cv.value value with
         | true -> Cached_value.create value ~deps_rev
         | false -> Cached_value.confirm_old_value ~deps_rev old_cv)
+
+  and cancel_due_to_dependency_cycle
+    :  'i 'o.
+       dep_node:('i, 'o) Dep_node.t
+    -> dependency_cycle:Cycle_error.t
+    -> unit Fiber.t
+    =
+    fun ~dep_node ~dependency_cycle ->
+    match dep_node.state with
+    | Cached_value { value = Cancelled _; _ } -> Fiber.return ()
+    | Cached_value _ | Out_of_date _ ->
+      dep_node.state <- Cached_value (Cached_value.create_cancelled ~dependency_cycle);
+      Fiber.return ()
+    | Restoring _ ->
+      dep_node.state <- Cached_value (Cached_value.create_cancelled ~dependency_cycle);
+      Fiber.return ()
+    | Computing { compute; _ } ->
+      Fiber.Ivar.peek compute.ivar
+      >>= (function
+       | Some _ -> Fiber.return ()
+       | None ->
+         let cancelled = Cached_value.create_cancelled ~dependency_cycle in
+         dep_node.state <- Cached_value cancelled;
+         Fiber.Ivar.fill compute.ivar cancelled)
 
   and start_restoring
     :  'i 'o.
@@ -1256,11 +1338,11 @@ end = struct
     | Out_of_date { old_value } -> start_computing ~dep_node ~old_value >>| Result.ok
     | Computing { compute; _ } ->
       Computation.read_but_first_check_for_cycles ~phase:Compute compute ~dep_node
-      >>| (function
-       | Ok _ as result -> result
+      >>= (function
+       | Ok _ as result -> Fiber.return result
        | Error dependency_cycle as result ->
-         dep_node.state <- Cached_value (Cached_value.create_cancelled ~dependency_cycle);
-         result)
+         let* () = cancel_due_to_dependency_cycle ~dep_node ~dependency_cycle in
+         Fiber.return result)
   ;;
 
   let exec_dep_node : 'i 'o. ('i, 'o) Dep_node.t -> 'o Fiber.t =
@@ -1300,13 +1382,13 @@ let dump_cached_graph ?(on_not_cached = `Raise) ?(time_nodes = false) cell =
       let* attributes =
         if time_nodes
         then (
-          let start = Unix.gettimeofday () in
+          let start = Time.now () in
           (* CR-someday cmoseley: We could record errors here and include them
              as part of the graph. *)
           let+ (_ : (_, Collect_errors_monoid.t) result) =
             report_and_collect_errors (fun () -> dep_node.spec.f dep_node.input)
           in
-          let runtime = Unix.gettimeofday () -. start in
+          let runtime = Time.Span.to_secs (Time.diff (Time.now ()) start) in
           String.Map.of_list_exn [ "runtime", Graph.Attribute.Float runtime ])
         else Fiber.return String.Map.empty
       in
@@ -1627,8 +1709,6 @@ let reset invalidation =
   Invalidation.execute (Invalidation.combine invalidation invalidate_current_run);
   Run.restart ()
 ;;
-
-module Metrics = Metrics
 
 module For_tests = struct
   let get_deps (type i o) (t : (i, o) Table.t) inp =

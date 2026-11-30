@@ -1,8 +1,5 @@
 Test fetching from git
 
-  $ . ../git-helpers.sh
-  $ . ./helpers.sh
-
   $ mkdir somerepo
   $ cd somerepo
   $ git init --quiet
@@ -15,7 +12,7 @@ Test fetching from git
 
   $ mkdir foo && cd foo
   $ make_lockdir
-  $ cat >dune.lock/test.pkg <<EOF
+  $ make_lockpkg test <<EOF
   > (version 0.0.1)
   > (source (fetch (url "git+file://$MYGITREPO")))
   > (build (run cat foo))

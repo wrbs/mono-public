@@ -2,6 +2,7 @@ open! Core
 open! Async
 module Rpc = Async_rpc.Rpc
 module Menu = Async_rpc_kernel.Menu
+module Rpc_kind = Async_rpc_kernel.Rpc_kind
 
 let print_menu ~custom_menu =
   let%bind server =
@@ -25,10 +26,15 @@ let print_menu ~custom_menu =
   match Rpc.Connection.peer_menu client with
   | None -> raise_s [%message "No menu received"]
   | Some menu ->
-    let descriptions =
-      Menu.supported_rpcs menu |> List.sort ~compare:[%compare: Rpc.Description.t]
+    let entries =
+      Menu.With_kinds.of_menu menu
+      |> Or_null.value_exn
+      |> Menu.With_kinds.supported_rpcs_and_kinds
     in
-    print_s [%message (descriptions : Rpc.Description.t list)];
+    print_s
+      [%message
+        (entries : (Rpc.Description.t * Rpc_kind.t) list)
+          ~includes_kinds:(Menu.includes_kinds menu : bool)];
     let%bind () = Rpc.Connection.close client in
     Tcp.Server.close server
 ;;
@@ -36,17 +42,20 @@ let print_menu ~custom_menu =
 let%expect_test "custom_menu overrides auto-generated menu" =
   let custom_menu =
     (* Fake rpcs which don't actually exist. *)
-    Menu.of_supported_rpcs
-      [ { Rpc.Description.name = "custom-rpc"; version = 1 }
-      ; { Rpc.Description.name = "custom-rpc"; version = 2 }
+    Menu.With_kinds.of_supported_rpcs_and_kinds
+      [ { Rpc.Description.name = "custom-rpc"; version = 1 }, Rpc_kind.Rpc
+      ; { Rpc.Description.name = "custom-one-way"; version = 1 }, Rpc_kind.One_way
+      ; { Rpc.Description.name = "custom-pipe"; version = 1 }, Rpc_kind.Streaming_rpc
       ]
-      ~rpc_shapes:`Unknown
   in
   let%bind () = print_menu ~custom_menu:(fun () -> custom_menu) in
   [%expect
     {|
-    (descriptions
-     (((name custom-rpc) (version 1)) ((name custom-rpc) (version 2))))
+    ((entries
+      ((((name custom-one-way) (version 1)) One_way)
+       (((name custom-pipe) (version 1)) Streaming_rpc)
+       (((name custom-rpc) (version 1)) Rpc)))
+     (includes_kinds true))
     |}];
   return ()
 ;;
@@ -56,12 +65,14 @@ let%expect_test "custom_menu reflects dynamic state across connections" =
     let menu_version = ref 0 in
     fun () ->
       incr menu_version;
-      Menu.of_supported_rpcs
-        [ { Rpc.Description.name = "dynamic-rpc"; version = !menu_version } ]
-        ~rpc_shapes:`Unknown
+      Menu.With_kinds.of_supported_rpcs_and_kinds
+        [ { Rpc.Description.name = "dynamic-rpc"; version = !menu_version }, Rpc_kind.Rpc
+        ]
   in
   let%bind () = print_menu ~custom_menu:dynamic_menu in
-  [%expect {| (descriptions (((name dynamic-rpc) (version 1)))) |}];
+  [%expect
+    {| ((entries ((((name dynamic-rpc) (version 1)) Rpc))) (includes_kinds true)) |}];
   let%map () = print_menu ~custom_menu:dynamic_menu in
-  [%expect {| (descriptions (((name dynamic-rpc) (version 2)))) |}]
+  [%expect
+    {| ((entries ((((name dynamic-rpc) (version 2)) Rpc))) (includes_kinds true)) |}]
 ;;

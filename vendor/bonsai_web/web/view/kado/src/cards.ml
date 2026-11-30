@@ -82,7 +82,7 @@ let make
     f
       ~attrs:
         [ Vdom.Attr.many container_attrs
-        ; Vdom.Attr.on_click (fun _ -> on_click)
+        ; Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click)
         ; vars
         ; Style.container
         ; extra_container_attr

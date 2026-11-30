@@ -1,24 +1,31 @@
 open! Core
 
 let time_span_hum span =
-  Time_ns.Span.to_int_sec span
-  |> Time_ns.Span.of_int_sec
+  Time_ns.Span.(round_towards_zero span ~to_multiple_of:second)
   |> Time_ns.Span.(max second)
   |> Time_ns.Span.to_short_string
 ;;
 
+let local_zone_or_utc () =
+  try force Timezone.local, "" with
+  | _ -> Timezone.utc, " UTC"
+;;
+
 let date_hum time =
-  let zone =
-    try Some (force Timezone.local) with
-    | _ -> None
-  in
-  let date, utc_suffix =
-    match zone with
-    | Some zone -> Time_ns.to_date time ~zone, ""
-    | None -> Time_ns.to_date time ~zone:Timezone.utc, " UTC"
-  in
+  let zone, utc_suffix = local_zone_or_utc () in
+  let date = Time_ns.to_date time ~zone in
   [%string
     "%{Date.day date#Int} %{Date.month date#Month} %{Date.year date#Int}%{utc_suffix}"]
+;;
+
+let date_time_hum time =
+  let zone, utc_suffix = local_zone_or_utc () in
+  let date, ofday = Time_ns.to_date_ofday time ~zone in
+  let { Time_ns.Span.Parts.hr; min; _ } = Time_ns.Ofday.to_parts ofday in
+  let ofday = sprintf "%02d:%02d" hr min in
+  [%string
+    "%{Date.day date#Int} %{Date.month date#Month} %{Date.year date#Int} \
+     %{ofday}%{utc_suffix}"]
 ;;
 
 let time_hum ~now time =

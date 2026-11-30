@@ -19,6 +19,17 @@ let any ts =
 let captured ~(here : [%call_pos]) () = Captured { here = [ here ] }
 let ignored = Ignored
 
+let positions = function
+  | Captured { here } -> Some here
+  | Ignored -> None
+;;
+
+let add_context ~(here : [%call_pos]) = function
+  | Captured { here = positions } ->
+    Captured { here = Nonempty_list.append positions [ here ] }
+  | Ignored -> Ignored
+;;
+
 let capture ~(here : [%call_pos]) effect =
   let%bind.Effect () = effect in
   Effect.return (captured ~here ())

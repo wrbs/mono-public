@@ -2,8 +2,7 @@ open! Core
 open! Import
 module Bonsai := Bonsai.Cont
 
-(** Docs: {:bonsai/docs/how_to/theming.mdx} Examples:
-    {:bonsai/examples/bonsai_view/main.ml} *)
+(** Docs: {:bonsai/archive/theming} Examples: {:bonsai/examples/bonsai_view/main.ml} *)
 
 module Theme : sig
   type t
@@ -12,39 +11,39 @@ module Theme : sig
   val name : t -> string
 
   (** Fetches the theme currently installed into Bonsai's scope. *)
-  val current : local_ Bonsai.graph -> t Bonsai.t
+  val current : Bonsai.graph @ local -> t Bonsai.t
 
   (** Sets the given theme as 'current' for the provided computation, and registers the
       returned Vdom node as the "application-node" giving it the power to do things like
       set the window's background color and font-family. *)
   val set_for_app
     :  t Bonsai.t
-    -> (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
+    -> Bonsai.graph @ local
     -> Vdom.Node.t Bonsai.t
 
   (** Same as [set_for_app] but permits the app to return an arbitrary value in addition
       to the top-level app component *)
   val set_for_app'
     :  t Bonsai.t
-    -> (local_ Bonsai.graph -> ('a * Vdom.Node.t) Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> ('a * Vdom.Node.t) Bonsai.t)
+    -> Bonsai.graph @ local
     -> ('a * Vdom.Node.t) Bonsai.t
 
   (** This function allows the caller to build a new theme based on the current theme's
       constants, installing that new theme for all users inside the given computation. *)
   val override_constants_for_computation
     :  f:(Constants.t -> Constants.t)
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 
   (** [set_temporarily] will install a new theme for all theme-users inside the given
       computation. *)
   val set_for_computation
     :  t Bonsai.t
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end
 
@@ -250,6 +249,7 @@ val button'
 module Tooltip_position : sig
   type t = Tooltip.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -595,12 +595,6 @@ module For_components : sig
     val styling : Theme.t -> Bonsai_web_partial_render_table_styling.t
   end
 
-  module Changelog : sig
-    module Entry_type = For_changelog.Entry_type
-
-    val styling : Theme.t -> For_changelog.t
-  end
-
   module Toplayer : sig
     val tooltip_arrow : Theme.t -> intent:Intent.t option -> Vdom.Node.t
     val popover_arrow : Theme.t -> Vdom.Node.t
@@ -627,8 +621,8 @@ module Expert : sig
       installing this theme for the given computation. *)
   val override_theme_for_computation
     :  f:((module S) -> (module S))
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 
   (* An attr that sets the

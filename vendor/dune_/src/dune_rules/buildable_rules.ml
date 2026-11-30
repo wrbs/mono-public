@@ -21,19 +21,20 @@ let ocaml_flags t ~dir (spec : Dune_lang.Ocaml_flags.Spec.t) =
     Ocaml_flags.with_vendored_flags ~ocaml_version flags
 ;;
 
-let gen_select_rules sctx ~dir compile_info =
-  Lib.Compile.resolved_selects compile_info
+let gen_select_rules sctx ~dir compile_info ~for_ =
+  Lib.Compile.resolved_selects compile_info ~for_
   |> Resolve.Memo.read_memo
-  >>= Memo.parallel_iter ~f:(fun { Lib.Compile.Resolved_select.dst_fn; src_fn } ->
-    let dst = Path.Build.relative dir dst_fn in
+  >>= Memo.parallel_iter ~f:(fun { Lib.Compile.Resolved_select.dst_fn; src_fn; loc } ->
+    let dst = Path.Build.append_local dir dst_fn in
     Super_context.add_rule
       sctx
+      ~loc
       ~dir
       (Action_builder.with_file_targets
          ~file_targets:[ dst ]
          (let open Action_builder.O in
           let* src_fn = Resolve.read src_fn in
-          let src = Path.build (Path.Build.relative dir src_fn) in
+          let src = Path.build (Path.Build.append_local dir src_fn) in
           let+ () = Action_builder.path src in
           let context = Super_context.context sctx in
           Action.Full.make (Copy_line_directive.action context ~src ~dst))))
@@ -55,6 +56,7 @@ let with_lib_deps (t : Context.t) merlin_ident ~dir ~f =
 type kind =
   | Executables of Buildable.t * (Loc.t * string) list
   | Library of Buildable.t * Lib_name.Local.t
+  | Parameter of Buildable.t * Lib_name.Local.t
   | Melange of
       { preprocess : Preprocess.With_instrumentation.t Preprocess.Per_module.t
       ; preprocessor_deps : Dep_conf.t list
@@ -130,7 +132,11 @@ let modules_rules
     | Some mains ->
       if Dune_project.executables_implicit_empty_intf (Scope.project scope)
       then (
-        let executable_names = List.map mains ~f:Module_name.of_string_allow_invalid in
+        let executable_names =
+          List.map mains ~f:(fun main ->
+            Module_name.of_string_allow_invalid main
+            |> Module_name.Unchecked.allow_invalid)
+        in
         fun name -> default || List.mem executable_names name ~equal:Module_name.equal)
       else fun _ -> default
   in
@@ -145,9 +151,21 @@ let modules_rules
 ;;
 
 let modules_rules sctx kind expander ~dir scope modules =
+  let* () =
+    match kind with
+    | Executables _ | Library _ | Melange _ -> Memo.return ()
+    | Parameter _ ->
+      let* ocaml = Super_context.context sctx |> Context.ocaml in
+      if Ocaml_config.parameterised_modules ocaml.ocaml_config
+      then Memo.return ()
+      else
+        User_error.raise
+          [ Pp.text "The compiler you are using is not compatible with library parameter"
+          ]
+  in
   let preprocess, preprocessor_deps, lint, empty_module_interface_if_absent =
     match kind with
-    | Executables (buildable, _) | Library (buildable, _) ->
+    | Executables (buildable, _) | Library (buildable, _) | Parameter (buildable, _) ->
       ( buildable.preprocess
       , buildable.preprocessor_deps
       , buildable.lint
@@ -158,12 +176,12 @@ let modules_rules sctx kind expander ~dir scope modules =
   let lib_name =
     match kind with
     | Executables _ | Melange _ -> None
-    | Library (_, name) -> Some name
+    | Library (_, name) | Parameter (_, name) -> Some name
   in
   let empty_intf_modules =
     match kind with
     | Executables (_, modules) -> Some modules
-    | Library _ | Melange _ -> None
+    | Library _ | Melange _ | Parameter _ -> None
   in
   modules_rules
     ~preprocess

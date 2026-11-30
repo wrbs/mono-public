@@ -27,7 +27,6 @@ class iter : object
   method int : int -> unit
   method bool : bool -> unit
   method closing_tag : Closing_tag.t -> unit
-  method string_relative_location : String_relative_location.t -> unit
   method tag : Tag.t -> unit
   method with_loc : ('a -> unit) -> 'a Ppxlib.Loc.t -> unit
 end

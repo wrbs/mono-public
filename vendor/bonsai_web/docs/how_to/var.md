@@ -1,3 +1,5 @@
+# Var
+
 A `Bonsai.Expert.Var.t` is a mutable variable that can be an input to
 incremental computations.
 
@@ -7,16 +9,18 @@ graph: note that `Var.create` does not take a `graph` parameter. As a
 result:
 
 -   `Var`s inside of
-    [Bonsai.assoc](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md#mapping-and-control-flow)s
+    [Bonsai.assoc](/docs/quick_start.md#create-a-dynamic-number-of-bonsai-nodes-with-bonsaiassoc)s
     will not have separate state for each key in the input map.
--   [Model resetters](./resetting_state.md) will not work on `Var`s
--   [scope_model](./state_per_key.md)s will not work with `Var`s
+-   [Model resetters](/docs/how_to/resetting_state.md) will not work on
+    `Var`s
+-   [scope_model](/docs/how_to/state_per_key.md)s will not work with
+    `Var`s
 
 ## Test Input Driver
 
 The most common use of `Bonsai.Expert.Var` is to create a mutable handle
 around a `Bonsai.t`, which can be used as an input to some Bonsai code
-in [expect tests](./testing.md#testing-dynamic-inputs).
+in [expect tests](/docs/how_to/testing.md#testing-dynamic-inputs).
 
 ## External Global Data
 
@@ -25,15 +29,15 @@ they are convenient for storing data coming from external sources. There
 aren't many cases where this is necessary. Some that we've implemented
 for you are:
 
--   [Url_var](./url_var.md)
--   [Persistent_var](https://github.com/janestreet/bonsai/blob/master/web/persistent_var.mli),
-    for storing data in [local
+-   [Url_var](/docs/how_to/url_var.md)
+-   [Persistent_var](/web/persistent_var.mli), for storing data in
+    [local
     storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage)
     or [session
     storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage).
 
 You should always instantiate these at the toplevel.
 
-Note that [one-shot RPC responses](./rpcs.md#one-shot-rpcs) can be
-stored in a regular
-[Bonsai.state](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md#state).
+Note that [one-shot RPC responses](/docs/how_to/rpcs.md#one-shot-rpcs)
+can be stored in a regular [Bonsai.state](/docs/quick_start.md#state).
+

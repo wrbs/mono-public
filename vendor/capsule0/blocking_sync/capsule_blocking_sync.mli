@@ -48,7 +48,7 @@ module Mutex : sig
   val with_lock
     : ('a : value_or_null) 'k.
     'k t
-    -> f:('k Capsule.Password.t @ local -> 'a @ once unique) @ local once
+    -> f:('k Capsule.Password.t @ local -> 'a @ once unique) @ local once unyielding
     -> 'a @ once unique
 
   (** [with_key m ~f] tries to acquire the mutex [m]. If [m] is already locked, blocks the
@@ -63,7 +63,7 @@ module Mutex : sig
     : ('a : value_or_null) 'k.
     'k t
     -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
-       @ local once
+       @ local once unyielding
     -> 'a @ once unique
 
   (** [destroy m] acquires the mutex [m] and returns the key representing ownership of

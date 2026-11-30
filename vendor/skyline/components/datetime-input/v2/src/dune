@@ -1,0 +1,10 @@
+(library
+ (name skyline_datetime_input_v2)
+ (public_name skyline.datetime_input_v2)
+ (preprocess
+  (pps ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai ppx_css ppx_html))
+ (libraries bonsai bonsai.extra bonsai_web bonsai_web_components.icon
+   browser.expert core virtual_dom.css_gen js_of_ocaml
+   bonsai_web_components.lucide private_skyline_dom private_skyline_prelude
+   private_skyline_segmented_input private_skyline_utility_classes
+   skyline_chip_v2 skyline_field_v2 skyline_size skyline_tokens_v2))

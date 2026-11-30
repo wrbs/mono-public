@@ -42,6 +42,11 @@ module Flag : sig
 
   val effects : unit -> bool
 
+  (** Whether to take advantage of the per-call-site "unyielding call"
+      information recorded in bytecode debug events by the OxCaml compiler.
+      Only used with the double-translation effects backend. *)
+  val oxcaml_use_unyielding_debuginfo_for_effect_cps : unit -> bool
+
   val genprim : unit -> bool
 
   val strictmode : unit -> bool
@@ -82,9 +87,15 @@ module Flag : sig
 
   val toplevel : unit -> bool
 
+  val wasi : unit -> bool
+
+  val split_toplevel : unit -> bool
+
   val enable : string -> unit
 
   val disable : string -> unit
+
+  val portable_int : unit -> bool
 end
 
 (** This module contains parameters that may be modified through command-line flags. *)
@@ -102,6 +113,8 @@ module Param : sig
   val constant_max_depth : unit -> int
 
   val merge_node_max : unit -> int
+
+  val toplevel_split_size : unit -> int
 
   type tc =
     | TcNone

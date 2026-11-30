@@ -1,5 +1,4 @@
-ppx_builtin
-===========
+# ppx_builtin
 
 `ppx_builtin` processes `[@@builtin]` attributes on external declarations based
 on the current architecture.

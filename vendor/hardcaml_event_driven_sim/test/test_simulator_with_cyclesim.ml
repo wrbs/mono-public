@@ -11,6 +11,7 @@ module Make_test (Input : Interface.S) (Output : Interface.S) : sig
          (Bits.t Hardcaml_event_driven_sim.Port.t Input.t
           -> create_clock:
                (?initial_delay:int
+                -> ?initial_level:Bits.t
                 -> time:int
                 -> Bits.t Event_driven_sim.Simulator.Signal.t
                 -> Event_driven_sim.Simulator.Process.t)
@@ -40,7 +41,7 @@ end = struct
     for _ = 1 to 20 do
       Event_driven_sim.Simulator.step simulator
     done;
-    Hardcaml_waveterm.Waveform.expect waves ~wave_width:(-1) ~display_width:40
+    Hardcaml_waveterm.Waveform.expect waves ~wave_scale:0 ~display_width:40
   ;;
 end
 
@@ -84,21 +85,21 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (2):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
-      reg_2:          Reg[id:3 bits:1 names:__2 deps:1,2]
-      reg_2:          Wire[id:6 bits:1 names:__5 deps:3] -> 3 (output)
+      (11):           Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      reg_1:          Reg[id:3 bits:1 names:__2 deps:1,2]
+      reg_1:          Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
+      zero:           Const[id:1 bits:1 names:__0 deps:] = 0
 
       (Clocked ((clock (__1)) (edge Rising)))
-      (5):            Wire[id:8 bits:1 names:__1 deps:] -> () (input)
-      reg_1:          Reg[id:9 bits:1 names:__2 deps:7,8]
-      reg_1:          Wire[id:10 bits:1 names:__3 deps:9] -> 9 (output)
-      zero:           Const[id:7 bits:1 names:__0 deps:] = 0
+      (12):           Wire[id:6 bits:1 names:__1 deps:] -> () (input)
+      reg_2:          Reg[id:7 bits:1 names:__2 deps:5,6]
+      reg_2:          Wire[id:10 bits:1 names:__5 deps:7] -> 7 (output)
 
       Floating
-      (2):            Wire[id:21 bits:1 names:__10 deps:12] -> 12 (output)
-      (5):            Wire[id:20 bits:1 names:__9 deps:14] -> 14 (output)
-      clock_1:        Wire[id:13 bits:1 names:__2 deps:] -> () (input)
-      clock_2:        Wire[id:11 bits:1 names:__0 deps:] -> () (input)
+      (11):           Wire[id:21 bits:1 names:__10 deps:12] -> 12 (output)
+      (12):           Wire[id:20 bits:1 names:__9 deps:14] -> 14 (output)
+      clock_1:        Wire[id:11 bits:1 names:__0 deps:] -> () (input)
+      clock_2:        Wire[id:13 bits:1 names:__2 deps:] -> () (input)
       out:            Wire[id:15 bits:1 names:__4 deps:18] -> 18
       out:            Wire[id:19 bits:1 names:__8 deps:15] -> 15 (output)
       reg_1:          Wire[id:16 bits:1 names:__5 deps:] -> () (input)
@@ -128,7 +129,7 @@ module%test _ = struct
         │zero    ││                            │
         │        ││────────────────────────────│
         └────────┘└────────────────────────────┘
-        8f1681814149f5df1b7174e5f522e134
+        9514ef2de6372328a059a516585bd7aa
         |}])
   ;;
 end
@@ -174,7 +175,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__3)) (edge Rising)))
-      (3):            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
+      (52):           Wire[id:4 bits:1 names:__3 deps:] -> () (input)
       mem-in:         Wire[id:1 bits:2 names:__0 deps:9] -> 9
       mem:            Multiport_mem[id:6 bits:2 names:__5 deps:4,3,1,5]
       out:            Wire[id:10 bits:2 names:__9 deps:2] -> 2 (output)
@@ -184,7 +185,7 @@ module%test _ = struct
       zero:           Const[id:3 bits:1 names:__2 deps:] = 0
 
       Floating
-      (3):            Wire[id:13 bits:1 names:__2 deps:12] -> 12 (output)
+      (52):           Wire[id:13 bits:1 names:__2 deps:12] -> 12 (output)
       clock:          Wire[id:11 bits:1 names:__0 deps:] -> () (input)
       |}];
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
@@ -212,7 +213,7 @@ module%test _ = struct
         │zero    ││                            │
         │        ││────────────────────────────│
         └────────┘└────────────────────────────┘
-        7c246261ad42925f38b9d875d2474269
+        b5315ea778f384c5cebcb350906f6bf4
         |}])
   ;;
 end
@@ -253,22 +254,22 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__3)) (edge Rising)))
-      (12):           Wire[id:14 bits:1 names:__13 deps:12] -> 12 (output)
-      (5):            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
-      out1:           Wire[id:13 bits:2 names:__12 deps:3] -> 3 (output)
-      out1:           Wire[id:3 bits:2 names:__2 deps:8] -> 8
-      r-regular:      Reg[id:8 bits:2 names:__7 deps:2,4]
-      r-signal:       Reg[id:5 bits:2 names:__4 deps:1,4]
+      (85):           Wire[id:4 bits:1 names:__3 deps:] -> () (input)
+      (91):           Wire[id:13 bits:1 names:__12 deps:12] -> 12 (output)
+      out1:           Wire[id:14 bits:2 names:__13 deps:2] -> 2 (output)
+      out1:           Wire[id:2 bits:2 names:__1 deps:5] -> 5
+      r-regular:      Reg[id:5 bits:2 names:__4 deps:1,4]
+      r-signal:       Reg[id:8 bits:2 names:__7 deps:3,4]
 
       (Clocked ((clock (__2)) (edge Rising) (reset ((signal (__3)) (level High)))))
-      (12):           Wire[id:18 bits:1 names:__3 deps:] -> () (input)
-      (5):            Wire[id:17 bits:1 names:__2 deps:] -> () (input)
+      (85):           Wire[id:17 bits:1 names:__2 deps:] -> () (input)
+      (91):           Wire[id:18 bits:1 names:__3 deps:] -> () (input)
       out2:           Wire[id:16 bits:2 names:__1 deps:20] -> 20
       out2:           Wire[id:23 bits:2 names:__8 deps:16] -> 16 (output)
       r-reset:        Reg[id:20 bits:2 names:__5 deps:15,17,18,19]
 
       Floating
-      (5):            Wire[id:26 bits:1 names:__2 deps:25] -> 25 (output)
+      (85):           Wire[id:26 bits:1 names:__2 deps:25] -> 25 (output)
       clock:          Wire[id:24 bits:1 names:__0 deps:] -> () (input)
       |}];
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
@@ -290,7 +291,7 @@ module%test _ = struct
         │out2    ││ 0 │1    │0    │1    │2    ││
         │        ││───┴─────┴─────┴─────┴─────┴│
         └────────┘└────────────────────────────┘
-        fd1e25e3fa3efb1b673a5e8d07415440
+        fae5b53fbcc866083e2b28eaa7eda331
         |}])
   ;;
 end
@@ -319,14 +320,14 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__2)) (edge Rising) (reset ((signal (__3)) (level High)))))
-      (2):            Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      (158):          Wire[id:3 bits:1 names:__2 deps:] -> () (input)
       counter:        Reg[id:6 bits:2 names:__5 deps:1,3,4,5]
       gnd:            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
       out:            Wire[id:2 bits:2 names:__1 deps:6] -> 6
       out:            Wire[id:9 bits:2 names:__8 deps:2] -> 2 (output)
 
       Floating
-      (2):            Wire[id:14 bits:1 names:__4 deps:11] -> 11 (output)
+      (158):          Wire[id:14 bits:1 names:__4 deps:11] -> 11 (output)
       clock:          Wire[id:10 bits:1 names:__0 deps:] -> () (input)
       gnd:            Const[id:12 bits:1 names:__2 deps:] = 0
       gnd:            Wire[id:13 bits:1 names:__3 deps:12] -> 12 (output)
@@ -348,7 +349,7 @@ module%test _ = struct
         │gnd     ││                            │
         │        ││────────────────────────────│
         └────────┘└────────────────────────────┘
-        2fdda2caa51e792f68cbdbdb78bfb623
+        8e08c320f2ab2877fba21a701a7ca0f7
         |}])
   ;;
 end
@@ -452,21 +453,21 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (3):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      (200):          Wire[id:2 bits:1 names:__1 deps:] -> () (input)
       clear:          Reg[id:8 bits:1 names:__7 deps:7,2]
       clear:          Wire[id:9 bits:1 names:__8 deps:8] -> 8 (output)
       counter:        Reg[id:3 bits:2 names:__2 deps:1,2]
 
       (Clocked ((clock (__2)) (edge Rising)))
-      (7):            Wire[id:12 bits:1 names:__2 deps:] -> () (input)
+      (211):          Wire[id:12 bits:1 names:__2 deps:] -> () (input)
       clear:          Wire[id:13 bits:1 names:__3 deps:] -> () (input)
       out:            Wire[id:11 bits:3 names:__1 deps:15] -> 15
       out:            Wire[id:18 bits:3 names:__8 deps:11] -> 11 (output)
 
       Floating
-      (3):            Wire[id:26 bits:1 names:__7 deps:20] -> 20 (output)
-      (7):            Wire[id:25 bits:1 names:__6 deps:24] -> 24 (output)
-      clock:          Wire[id:19 bits:1 names:__0 deps:] -> () (input)
+      (200):          Wire[id:25 bits:1 names:__6 deps:24] -> 24 (output)
+      (211):          Wire[id:26 bits:1 names:__7 deps:22] -> 22 (output)
+      clock:          Wire[id:23 bits:1 names:__4 deps:] -> () (input)
       |}];
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
       Test.test ~sim_mode circuit ~handle_input:(fun { clock } ~create_clock ->
@@ -485,7 +486,7 @@ module%test _ = struct
         │counter ││ 0 │1    │2    │3    │0    ││
         │        ││───┴─────┴─────┴─────┴─────┴│
         └────────┘└────────────────────────────┘
-        a95a10a564d0f967ee581bc14b761b50
+        99a10d8aa2295e49dd4f72475edcef61
         |}])
   ;;
 end
@@ -522,12 +523,12 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__2)) (edge Rising)))
-      (3):            Wire[id:3 bits:1 names:__2 deps:] -> () (input)
-      clear:          Op[id:11 bits:1 names:__10 deps:4,10] = eq
-      clear:          Wire[id:13 bits:1 names:__12 deps:11] -> 11 (output)
-      counter:        Reg[id:4 bits:2 names:__3 deps:1,3]
-      div-clock:      Reg[id:7 bits:1 names:__6 deps:2,3]
-      div-clock:      Wire[id:12 bits:1 names:__11 deps:7] -> 7 (output)
+      (273):          Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      clear:          Op[id:11 bits:1 names:__10 deps:7,10] = eq
+      clear:          Wire[id:12 bits:1 names:__11 deps:11] -> 11 (output)
+      counter:        Reg[id:7 bits:2 names:__6 deps:2,3]
+      div-clock:      Reg[id:4 bits:1 names:__3 deps:1,3]
+      div-clock:      Wire[id:13 bits:1 names:__12 deps:4] -> 4 (output)
 
       (Clocked ((clock (__2)) (edge Rising)))
       clear:          Wire[id:17 bits:1 names:__3 deps:] -> () (input)
@@ -536,7 +537,7 @@ module%test _ = struct
       out:            Wire[id:22 bits:3 names:__8 deps:15] -> 15 (output)
 
       Floating
-      (3):            Wire[id:25 bits:1 names:__2 deps:24] -> 24 (output)
+      (273):          Wire[id:25 bits:1 names:__2 deps:24] -> 24 (output)
       clock:          Wire[id:23 bits:1 names:__0 deps:] -> () (input)
       |}];
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
@@ -558,7 +559,7 @@ module%test _ = struct
       │div-cloc││   ┌─────┐     ┌─────┐     ┌│
       │        ││───┘     └─────┘     └─────┘│
       └────────┘└────────────────────────────┘
-      3b2344392b28430e1def0a48e14dbfe5
+      6ebb012f054d6b699478a154edd56b4b
       ┌Signals─┐┌Waves───────────────────────┐
       │clock   ││   ┌──┐  ┌──┐  ┌──┐  ┌──┐  ┌│
       │        ││───┘  └──┘  └──┘  └──┘  └──┘│
@@ -573,7 +574,7 @@ module%test _ = struct
       │div-cloc││   ┌─────┐     ┌─────┐     ┌│
       │        ││───┘     └─────┘     └─────┘│
       └────────┘└────────────────────────────┘
-      d501556e228bd93e1f2477ea7e973bc1
+      2750561b20f1d873bddb9bfc8019f5df
       ┌Signals─┐┌Waves───────────────────────┐
       │clock   ││   ┌──┐  ┌──┐  ┌──┐  ┌──┐  ┌│
       │        ││───┘  └──┘  └──┘  └──┘  └──┘│
@@ -588,7 +589,7 @@ module%test _ = struct
       │div-cloc││   ┌─────┐     ┌─────┐     ┌│
       │        ││───┘     └─────┘     └─────┘│
       └────────┘└────────────────────────────┘
-      d501556e228bd93e1f2477ea7e973bc1
+      2750561b20f1d873bddb9bfc8019f5df
       |}]
   ;;
 end
@@ -678,41 +679,41 @@ module%test _ = struct
       Test.show_domains (hierarchical scope);
       [%expect
         {|
-        (Clocked ((clock (__4)) (edge Rising)))
-        (15):           Wire[id:4 bits:2 names:__3 deps:] -> () (input)
-        inner-add:      Op[id:8 bits:2 names:__7 deps:6,7] = add
-        inner-add:      Wire[id:9 bits:2 names:__8 deps:8] -> 8 (output)
-        out:            Wire[id:10 bits:2 names:__9 deps:3] -> 3 (output)
-        out:            Wire[id:3 bits:2 names:__2 deps:2] -> 2
-        outer$inner$i$clock:Wire[id:5 bits:1 names:__4 deps:] -> () (input)
-        outer$inner$o$out:Wire[id:1 bits:2 names:__0 deps:6] -> 6
-        outer$o$out:    Wire[id:2 bits:2 names:__1 deps:1] -> 1
-        r-inner:        Reg[id:6 bits:2 names:__5 deps:4,5]
-
         (Clocked ((clock (__6)) (edge Rising)))
-        outer$i$clock:  Wire[id:17 bits:1 names:__6 deps:] -> () (input)
-        outer$inner$i$sel:Wire[id:16 bits:1 names:__5 deps:15] -> 15
-        outer$inner$i$sel:Wire[id:22 bits:1 names:__11 deps:16] -> 16 (output)
-        outer$pass$i$sel:Wire[id:12 bits:1 names:__1 deps:21] -> 21
-        outer$pass$o$sel:Wire[id:13 bits:1 names:__2 deps:12] -> 12
-        outer$pass_1$i$sel:Wire[id:14 bits:1 names:__3 deps:13] -> 13
-        outer$pass_1$o$sel:Wire[id:15 bits:1 names:__4 deps:14] -> 14
-        r-outer:        Reg[id:18 bits:2 names:__7 deps:11,17]
+        outer$i$clock:  Wire[id:7 bits:1 names:__6 deps:] -> () (input)
+        outer$inner$i$sel:Wire[id:12 bits:1 names:__11 deps:6] -> 6 (output)
+        outer$inner$i$sel:Wire[id:6 bits:1 names:__5 deps:5] -> 5
+        outer$pass$i$sel:Wire[id:2 bits:1 names:__1 deps:11] -> 11
+        outer$pass$o$sel:Wire[id:3 bits:1 names:__2 deps:2] -> 2
+        outer$pass_1$i$sel:Wire[id:4 bits:1 names:__3 deps:3] -> 3
+        outer$pass_1$o$sel:Wire[id:5 bits:1 names:__4 deps:4] -> 4
+        r-outer:        Reg[id:8 bits:2 names:__7 deps:1,7]
+
+        (Clocked ((clock (__4)) (edge Rising)))
+        (359):          Wire[id:16 bits:2 names:__3 deps:] -> () (input)
+        inner-add:      Op[id:20 bits:2 names:__7 deps:18,19] = add
+        inner-add:      Wire[id:22 bits:2 names:__9 deps:20] -> 20 (output)
+        out:            Wire[id:15 bits:2 names:__2 deps:14] -> 14
+        out:            Wire[id:21 bits:2 names:__8 deps:15] -> 15 (output)
+        outer$inner$i$clock:Wire[id:17 bits:1 names:__4 deps:] -> () (input)
+        outer$inner$o$out:Wire[id:13 bits:2 names:__0 deps:18] -> 18
+        outer$o$out:    Wire[id:14 bits:2 names:__1 deps:13] -> 13
+        r-inner:        Reg[id:18 bits:2 names:__5 deps:16,17]
 
         Floating
-        (15):           Wire[id:37 bits:2 names:__14 deps:23] -> 23 (output)
-        clock:          Wire[id:24 bits:1 names:__1 deps:] -> () (input)
+        (359):          Wire[id:37 bits:2 names:__14 deps:28] -> 28 (output)
+        clock:          Wire[id:29 bits:1 names:__6 deps:] -> () (input)
         inner-add:      Wire[id:33 bits:2 names:__10 deps:] -> () (input)
         inner-mux:      Op[id:35 bits:2 names:__12 deps:32,33,34] = mux
-        outer$i$clock:  Wire[id:26 bits:1 names:__3 deps:25] -> 25
-        outer$i$clock:  Wire[id:38 bits:1 names:__15 deps:26] -> 26 (output)
-        outer$inner$i$clock:Wire[id:31 bits:1 names:__8 deps:30] -> 30
-        outer$inner$i$clock:Wire[id:36 bits:1 names:__13 deps:31] -> 31 (output)
+        outer$i$clock:  Wire[id:31 bits:1 names:__8 deps:30] -> 30
+        outer$i$clock:  Wire[id:36 bits:1 names:__13 deps:31] -> 31 (output)
+        outer$inner$i$clock:Wire[id:27 bits:1 names:__4 deps:26] -> 26
+        outer$inner$i$clock:Wire[id:38 bits:1 names:__15 deps:27] -> 27 (output)
         outer$inner$i$sel:Wire[id:32 bits:1 names:__9 deps:] -> () (input)
-        outer$pass$i$clock:Wire[id:27 bits:1 names:__4 deps:26] -> 26
-        outer$pass$o$clock:Wire[id:28 bits:1 names:__5 deps:27] -> 27
-        outer$pass_1$i$clock:Wire[id:29 bits:1 names:__6 deps:28] -> 28
-        outer$pass_1$o$clock:Wire[id:30 bits:1 names:__7 deps:29] -> 29
+        outer$pass$i$clock:Wire[id:23 bits:1 names:__0 deps:31] -> 31
+        outer$pass$o$clock:Wire[id:24 bits:1 names:__1 deps:23] -> 23
+        outer$pass_1$i$clock:Wire[id:25 bits:1 names:__2 deps:24] -> 24
+        outer$pass_1$o$clock:Wire[id:26 bits:1 names:__3 deps:25] -> 25
         |}]
     in
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
@@ -773,7 +774,7 @@ module%test _ = struct
         │r-outer ││ 0 │1    │2    │3    │0    ││
         │        ││───┴─────┴─────┴─────┴─────┴│
         └────────┘└────────────────────────────┘
-        91adc58504ff0e9070bd16508869d81d
+        514ea11d70059a555ff54b6637914d67
         |}])
   ;;
 end
@@ -804,7 +805,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__3)) (edge Rising)))
-      (2):            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
+      (447):          Wire[id:4 bits:1 names:__3 deps:] -> () (input)
       out:            Wire[id:10 bits:1 names:__9 deps:2] -> 2 (output)
       out:            Wire[id:2 bits:1 names:__1 deps:9] -> 9
       r:              Reg[id:5 bits:1 names:__4 deps:3,4]
@@ -813,7 +814,7 @@ module%test _ = struct
       some_flips:     Op[id:8 bits:1 names:__7 deps:7] = not
 
       Floating
-      (2):            Wire[id:13 bits:1 names:__2 deps:12] -> 12 (output)
+      (447):          Wire[id:13 bits:1 names:__2 deps:12] -> 12 (output)
       clock:          Wire[id:11 bits:1 names:__0 deps:] -> () (input)
       |}];
     List.iter sim_modes_to_test ~f:(fun sim_mode ->
@@ -835,7 +836,7 @@ module%test _ = struct
       │some_fli││───┐     ┌─────┐     ┌─────┐│
       │        ││   └─────┘     └─────┘     └│
       └────────┘└────────────────────────────┘
-      0def09e83bc80fa02c294627b2e8185c
+      e22dbd0eb2ff3770fe70e2d1b3a929e4
       ┌Signals─┐┌Waves───────────────────────┐
       │clock   ││   ┌──┐  ┌──┐  ┌──┐  ┌──┐  ┌│
       │        ││───┘  └──┘  └──┘  └──┘  └──┘│
@@ -850,7 +851,7 @@ module%test _ = struct
       │some_fli││───┐     ┌─────┐     ┌─────┐│
       │        ││   └─────┘     └─────┘     └│
       └────────┘└────────────────────────────┘
-      c2b5573c912dd8ccb215579a8300d445
+      bc51878eb8578ed4c45e60acf5381562
       ┌Signals─┐┌Waves───────────────────────┐
       │clock   ││   ┌──┐  ┌──┐  ┌──┐  ┌──┐  ┌│
       │        ││───┘  └──┘  └──┘  └──┘  └──┘│
@@ -865,7 +866,7 @@ module%test _ = struct
       │some_fli││───┐     ┌─────┐     ┌─────┐│
       │        ││   └─────┘     └─────┘     └│
       └────────┘└────────────────────────────┘
-      c2b5573c912dd8ccb215579a8300d445
+      bc51878eb8578ed4c45e60acf5381562
       |}]
   ;;
 end
@@ -980,7 +981,7 @@ module%test _ = struct
         │vdd     ││────────────────────────────│
         │        ││                            │
         └────────┘└────────────────────────────┘
-        759c441d71bebbbab166209384e133b2
+        c86ef56e86bba402f201ceabbb288f69
         |}])
   ;;
 end
@@ -1078,7 +1079,7 @@ module%test _ = struct
         │reset-si││         ┌─────┐            │
         │        ││─────────┘     └────────────│
         └────────┘└────────────────────────────┘
-        50bd728e27411bbe4617dc9a21178e57
+        e6ba10648058784e5c4274e54300ec1e
         |}])
   ;;
 end

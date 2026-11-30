@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 (** This is where, by convention, we look for the [Roundtrippable_arg_type] value for a
     given type. *)

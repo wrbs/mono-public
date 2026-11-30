@@ -111,7 +111,7 @@ end
       value will reset the accordion's internal state.
     - [?on_toggle] - provide an effect invoked when the accordion state has changed.
     - [?group] - rendering multiple accordions with the same [group_id] will ensure that
-    - [?size] Controls the accordion's typography sizing (defaults to [`Md]) *)
+    - [?size] Controls the accordion's typography sizing (defaults to [`Sm]) *)
 val view
   :  ?test_selector:Test_selector.t
   -> ?attrs:Vdom.Attr.t list

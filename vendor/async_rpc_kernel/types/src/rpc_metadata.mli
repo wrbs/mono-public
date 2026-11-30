@@ -4,12 +4,18 @@
     opaque to the Async RPC protocol, and may not be present on all queries. Metadata
     should generally be small, middleware-provided data that does not affect the callee's
     behavior by default (e.g. tracing ids). It may be subject to truncation if values
-    provided are too large. See [Connection.create] for more info. *)
+    provided are too large. See [Connection.create] for more info.
+
+    Query and connection metadata share the same type but are put into separate modules to
+    try and give guidance on what options are available. If the key exists outside of the
+    modules then that's an indication that the functionality is supported for both query
+    and connection metadata. *)
 
 open! Core
 
 module V1 : sig
-  type t : immutable_data [@@deriving bin_io ~localize, globalize, sexp_of, equal]
+  type t : immutable_data
+  [@@deriving bin_io ~localize, globalize, sexp_of, equal ~localize]
 
   val of_string : string -> t
   val to_string : t -> string
@@ -27,16 +33,23 @@ module V2 : sig
 
     val of_int : int -> t
 
-    (** Key used to support the legacy query metadata interface. *)
-    val default_for_legacy : t
-    [@@alert
-      legacy_query_metadata
-        "[2025-05] This key is only used to support the legacy query metadata interface \
-         and should not be used."]
+    (** Allowed keys used for query metadata. *)
+    module Query : sig
+      (** Key used to support the legacy query metadata interface. *)
+      val default_for_legacy : t
+      [@@alert
+        legacy_query_metadata
+          "[2025-05] This key is only used to support the legacy query metadata \
+           interface and should not be used."]
+    end
+
+    (** Allowed keys used for connection metadata. *)
+    module Connection : sig end
   end
 
   module Payload : sig
-    type t : immutable_data [@@deriving bin_io ~localize, globalize, sexp, equal]
+    type t : immutable_data
+    [@@deriving bin_io ~localize, globalize, sexp, equal ~localize]
 
     val to_string : t -> string
 
@@ -47,7 +60,8 @@ module V2 : sig
     val of_string_maybe_truncate : string -> t
   end
 
-  type t : immutable_data [@@deriving bin_io ~localize, globalize, sexp_of, equal]
+  type t : immutable_data
+  [@@deriving bin_io ~localize, globalize, sexp_of, equal ~localize]
 
   val empty : t
 

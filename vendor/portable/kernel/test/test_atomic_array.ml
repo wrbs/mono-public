@@ -449,3 +449,26 @@ let%expect_test "equal different lengths" =
   in
   ()
 ;;
+
+let%expect_test "crosses yielding" =
+  (* The [@ local] below should not be removed. *)
+  let t @ local = Atomic_array.create ~len:42 101 in
+  let must_be_unyielding (f @ contended local once portable unyielding) =
+    f () [@nontail]
+  in
+  let x = must_be_unyielding (fun () -> Atomic_array.get t 13) in
+  require_equal (module Int) 101 x;
+  ()
+;;
+
+let%expect_test "crosses contended and portable if 'a does" =
+  let open struct
+    type ('a : value mod portable) require_mod_portable
+    type ('a : value mod contended) require_mod_contended
+    type _t = int Atomic_array.t require_mod_portable
+    type _u = int Atomic_array.t require_mod_contended
+    type _v = int ref Atomic_array.t require_mod_portable
+    type _w = (int -> int) Atomic_array.t require_mod_contended
+  end in
+  ()
+;;

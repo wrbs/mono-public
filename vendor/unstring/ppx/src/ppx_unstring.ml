@@ -1,171 +1,17 @@
-(* ppx_unstring.ml *)
-
 open Base
 open! Ppxlib
 open Ast_builder.Default
 
-module Unstring_impl : Structure.S with type product_result = expression = struct
-  type product_result = expression
-
-  let product ~loc (product_args : Structure.Product_args.t) ~format =
-    match product_args with
-    | Constructor_no_arg { constructor } ->
-      let base = Format_string.build_unstring format ~loc ~fields:None in
-      [%expr
-        Unstring.map [%e base] ~f:(fun () ->
-          [%e pexp_construct ~loc { loc; txt = Lident constructor } None])]
-    | Tuple { constructor; args = parsers } ->
-      let combine args =
-        let inner = Ppxlib_jane.Ast_builder.Default.pexp_tuple ~loc args in
-        match constructor with
-        | None -> inner
-        | Some c -> pexp_construct ~loc { loc; txt = Lident c } (Some inner)
-      in
-      Format_string.build_unstring format ~loc ~fields:(Many { parsers; combine })
-    | Record { constructor; args } ->
-      let parsers = List.map args ~f:(fun (label, expr) -> Some label, expr) in
-      let combine args =
-        let fields =
-          List.map args ~f:(fun (label, expr) ->
-            let label =
-              Option.value_exn
-                label
-                ~message:"ppx_unstring bug: record member doesn't have a label"
-            in
-            { loc = expr.pexp_loc; txt = Lident label }, expr)
-        in
-        let record = pexp_record ~loc fields None in
-        match constructor with
-        | None -> record
-        | Some c -> pexp_construct ~loc { loc; txt = Lident c } (Some record)
-      in
-      Format_string.build_unstring format ~loc ~fields:(Many { parsers; combine })
-  ;;
-
-  let sum ~loc = function
-    | [ parser ] -> parser
-    | parsers -> [%expr Unstring.choice [%e elist ~loc parsers]]
-  ;;
-
-  let variant_row ~loc : Structure.Variant_kind.t -> _ = function
-    | No_arg { tag; format } ->
-      let base = Format_string.build_unstring format ~loc ~fields:None in
-      [%expr Unstring.map [%e base] ~f:(fun () -> [%e pexp_variant ~loc tag None])]
-    | Arg { tag; expr } ->
-      [%expr
-        Unstring.map [%e expr] ~f:(fun x -> [%e pexp_variant ~loc tag (Some [%expr x])])]
-    | Inherit { expr; _ } -> [%expr Unstring.map [%e expr] ~f:(fun x -> (x :> _))]
-  ;;
-
-  let expr_of_format ~loc format ~args =
-    match args with
-    | `Zero -> Format_string.build_unstring format ~loc ~fields:None
-    | `One ->
-      let parser = [%expr __inner] in
-      let f = Format_string.build_unstring format ~loc ~fields:(Singleton { parser }) in
-      [%expr fun __inner -> [%e f]]
-  ;;
-
-  let reads_chars_attr = true
-  let prefix = "unstring"
-  let expected_type ~loc param = [%type: [%t param] Unstring.t]
-  let custom_attribute = Unstring_attrs.custom_unstring_core_type
-end
-
-module Restring_impl : Structure.S with type product_result = pattern * expression =
-struct
-  type product_result = pattern * expression
-
-  let product ~loc (product_args : Structure.Product_args.t) ~format =
-    match product_args with
-    | Constructor_no_arg { constructor } ->
-      let pattern = ppat_construct ~loc { loc; txt = Lident constructor } None in
-      pattern, Format_string.build_string format ~loc ~hole_string_exprs:[]
-    | Tuple { constructor; args = restrings } ->
-      let patterns, exprs =
-        List.mapi restrings ~f:(fun i (label, restring) ->
-          let var_name = "__field_" ^ Int.to_string i in
-          ( (label, pvar ~loc var_name)
-          , (label, [%expr [%e restring] [%e evar ~loc var_name]]) ))
-        |> List.unzip
-      in
-      let tuple_pat = Ppxlib_jane.Ast_builder.Default.ppat_tuple ~loc patterns Closed in
-      let pattern =
-        match constructor with
-        | None -> tuple_pat
-        | Some c -> ppat_construct ~loc { loc; txt = Lident c } (Some tuple_pat)
-      in
-      pattern, Format_string.build_string format ~loc ~hole_string_exprs:exprs
-    | Record { constructor; args } ->
-      let patterns, exprs =
-        List.mapi args ~f:(fun i (label, restring) ->
-          let var_name = "__field_" ^ Int.to_string i in
-          ( ({ loc; txt = Lident label }, pvar ~loc var_name)
-          , (Some label, [%expr [%e restring] [%e evar ~loc var_name]]) ))
-        |> List.unzip
-      in
-      let record_pat = ppat_record ~loc patterns Closed in
-      let pattern =
-        match constructor with
-        | None -> record_pat
-        | Some c -> ppat_construct ~loc { loc; txt = Lident c } (Some record_pat)
-      in
-      pattern, Format_string.build_string format ~loc ~hole_string_exprs:exprs
-  ;;
-
-  let sum ~loc restrings =
-    List.map restrings ~f:(fun (lhs, rhs) -> case ~lhs ~guard:None ~rhs)
-    |> pexp_function ~loc
-  ;;
-
-  let variant_row ~loc : Structure.Variant_kind.t -> _ = function
-    | No_arg { tag; format } ->
-      ( ppat_variant ~loc tag None
-      , Format_string.build_string format ~loc ~hole_string_exprs:[] )
-    | Arg { tag; expr } -> ppat_variant ~loc tag (Some [%pat? __x]), [%expr [%e expr] __x]
-    | Inherit { type_; expr } ->
-      let type_longident =
-        match type_.ptyp_desc with
-        | Ptyp_constr (lid, _) -> lid
-        | _ ->
-          Location.raise_errorf
-            ~loc
-            "ppx_unstring: inherited polymorphic variant must be a named type"
-      in
-      ( ppat_alias ~loc (ppat_type ~loc type_longident) (Located.mk ~loc "__x")
-      , [%expr [%e expr] __x] )
-  ;;
-
-  let expr_of_format ~loc format ~args =
-    match args with
-    | `Zero -> Format_string.build_string format ~loc ~hole_string_exprs:[]
-    | `One ->
-      let f =
-        Format_string.build_string
-          format
-          ~loc
-          ~hole_string_exprs:[ None, [%expr __f __x] ]
-      in
-      [%expr
-        fun __f ->
-          ();
-          fun __x -> [%e f]]
-  ;;
-
-  let reads_chars_attr = false
-  let prefix = "restring"
-  let expected_type ~loc param = [%type: [%t param] -> string]
-  let custom_attribute = Unstring_attrs.custom_restring_core_type
-end
-
-module Unstring = Structure.Make (Unstring_impl)
-module Restring = Structure.Make (Restring_impl)
-
-(* Pattern that matches either a type payload or an expression payload *)
+(* Pattern that matches either a type payload or an expression payload. *)
 let unstring_payload =
   let open Ast_pattern in
   map (ptyp __) ~f:(fun f ctyp -> f (`Type ctyp))
   ||| map (pstr (pstr_eval __ nil ^:: nil)) ~f:(fun f expr -> f (`Expr expr))
+;;
+
+let ir_of_payload ~custom = function
+  | `Type type_ -> Ast_parse.of_type type_ ~custom:(Attribute.get custom)
+  | `Expr expression -> Ast_parse.of_expression expression ~custom:(Attribute.get custom)
 ;;
 
 let unstring_unified =
@@ -173,32 +19,10 @@ let unstring_unified =
     "ppx_unstring.unstring"
     Extension.Context.expression
     unstring_payload
-    (fun ~loc ~path:_ payload ->
-       match payload with
-       (* [%unstring: type] - type-directed *)
-       | `Type ctyp ->
-         Unstring.of_type ~type_params:(Map.empty (module String)) ~loc ctyp
-         |> Merlin_helpers.hide_expression
-       (* [%unstring ("format" : type)] - unified format with type constraint *)
-       | `Expr
-           { pexp_desc =
-               Pexp_constraint
-                 ( { pexp_desc = Pexp_constant (Pconst_string (text, string_loc, _)); _ }
-                 , Some type_
-                 , _ )
-           ; _
-           } ->
-         let format = { Format_string.text; loc = string_loc } in
-         Unstring.extension ~loc ~format ~type_ |> Merlin_helpers.hide_expression
-       (* [%unstring "format"] - just a literal string, treat as unit parser *)
-       | `Expr { pexp_desc = Pexp_constant (Pconst_string (text, string_loc, _)); _ } ->
-         let format = { Format_string.text; loc = string_loc } in
-         Unstring.extension ~loc ~format ~type_:[%type: unit]
-         |> Merlin_helpers.hide_expression
-       | `Expr _ ->
-         Location.raise_errorf
-           ~loc
-           "Expected [%%unstring: type] or [%%unstring (\"format\" : type)]")
+    (fun ~loc:_ ~path:_ payload ->
+       ir_of_payload payload ~custom:Unstring_attrs.custom_unstring_core_type
+       |> Codegen.Unstring.of_ir ~type_params:(Map.empty (module String))
+       |> Merlin_helpers.hide_expression)
 ;;
 
 let unstring_with_restring =
@@ -207,47 +31,75 @@ let unstring_with_restring =
     Extension.Context.expression
     unstring_payload
     (fun ~loc ~path:_ payload ->
-       let unstring_expr, restring_expr =
-         match payload with
-         (* [%unstring.with_restring: type] - type-directed *)
-         | `Type type_ ->
-           let type_params = Map.empty (module String) in
-           ( Unstring.of_type ~type_params ~loc type_
-           , Restring.of_type ~type_params ~loc type_ )
-         (* [%unstring.with_restring ("format" : type)] - format with type constraint *)
-         | `Expr
-             { pexp_desc =
-                 Pexp_constraint
-                   ( { pexp_desc = Pexp_constant (Pconst_string (text, string_loc, _)); _ }
-                   , Some type_
-                   , _ )
-             ; _
-             } ->
-           let format = { Format_string.text; loc = string_loc } in
-           Unstring.extension ~loc ~format ~type_, Restring.extension ~loc ~format ~type_
-         (* [%unstring.with_restring "format"] - literal string, unit *)
-         | `Expr { pexp_desc = Pexp_constant (Pconst_string (text, string_loc, _)); _ } ->
-           let format = { Format_string.text; loc = string_loc } in
-           ( Unstring.extension ~loc ~format ~type_:[%type: unit]
-           , Restring.extension ~loc ~format ~type_:[%type: unit] )
-         | `Expr _ ->
-           Location.raise_errorf
-             ~loc
-             "Expected [%%unstring.with_restring: type] or [%%unstring.with_restring \
-              (\"format\" : type)]"
-       in
-       [%expr [%e unstring_expr], [%e restring_expr]] |> Merlin_helpers.hide_expression)
+       [%expr
+         [%e
+           ir_of_payload payload ~custom:Unstring_attrs.custom_unstring_core_type
+           |> Codegen.Unstring.of_ir ~type_params:(Map.empty (module String))]
+         , [%e
+             ir_of_payload payload ~custom:Unstring_attrs.custom_restring_core_type
+             |> Codegen.Restring.of_ir ~type_params:(Map.empty (module String))]]
+       |> Merlin_helpers.hide_expression)
+;;
+
+(* Corrections are suggested source edits, not AST rewrites. This lint traversal inspects
+   the original AST and registers a replacement location and text with the PPX driver. The
+   driver writes the resulting source to a [.ppx-corrected] file, which the build system
+   presents as a diff that the user can choose to accept. *)
+let format_attr_corrections =
+  object
+    inherit Ast_traverse.iter as super
+
+    method! constructor_declaration declaration =
+      Unstring_attrs.Format_attr.register_shorthand_corrections
+        Unstring_attrs.format
+        declaration.pcd_attributes;
+      super#constructor_declaration declaration
+
+    method! row_field field =
+      Unstring_attrs.Format_attr.register_shorthand_corrections
+        Unstring_attrs.format_rtag
+        field.prf_attributes;
+      super#row_field field
+
+    method! core_type type_ =
+      List.iter
+        [ Unstring_attrs.format_type
+        ; Unstring_attrs.none
+        ; Unstring_attrs.pattern
+        ; Unstring_attrs.stringable
+        ; Unstring_attrs.unit
+        ]
+        ~f:(fun attribute ->
+          Unstring_attrs.Format_attr.register_shorthand_corrections
+            attribute
+            type_.ptyp_attributes);
+      super#core_type type_
+
+    method! type_declaration declaration =
+      Unstring_attrs.Format_attr.register_shorthand_corrections
+        Unstring_attrs.format_type_decl
+        declaration.ptype_attributes;
+      super#type_declaration declaration
+  end
+;;
+
+let lint_impl structure =
+  format_attr_corrections#structure structure;
+  []
+;;
+
+let lint_intf signature =
+  format_attr_corrections#signature signature;
+  []
 ;;
 
 let () =
   Ppxlib.Driver.register_transformation
     "ppx_unstring"
     ~extensions:[ unstring_unified; unstring_with_restring ]
+    ~lint_impl
+    ~lint_intf
 ;;
-
-(* ============================================================ *)
-(* Deriving: [@@deriving unstring] for records and variants *)
-(* ============================================================ *)
 
 module Deriver = struct
   let of_string_name_of_type_name type_name =
@@ -287,14 +139,14 @@ module Deriver = struct
           pexp_extension ~loc ({ txt = "sexp_of"; loc }, PTyp result_type)
         in
         [%expr `Raise [%e sexp_of_expr]]
-      | Raise_opaque -> [%expr `Raise (fun _ -> Sexp.Atom "<opaque>")]
+      | Raise_opaque -> [%expr `Raise (fun _ -> Unstring.For_ppx.Sexp.Atom "<opaque>")]
       | Pick_first -> [%expr `Pick_first]
     in
     let of_string_expr =
       [%expr
-        Staged.unstage
+        Unstring.For_ppx.Staged.unstage
           (Unstring.make_of_string
-             [%e evar ~loc (Unstring.binding_name type_name)]
+             [%e evar ~loc (Codegen.Unstring.binding_name type_name)]
              ~compile_when:`Lazily
              ~on_ambiguity:[%e on_ambiguity_expr])]
     in
@@ -305,7 +157,28 @@ module Deriver = struct
   ;;
 
   let generate_unstring ~loc ~type_decl ~of_string ~on_ambiguity ~restring =
-    let unstring_items = [ Unstring.deriver ~type_decl ~loc ] in
+    let deriver ~binding_name ~custom ~of_ir =
+      let ir, ~type_vars = Ast_parse.of_decl type_decl ~custom:(Attribute.get custom) in
+      let type_params =
+        List.map type_vars ~f:(fun type_var -> type_var, "__param_" ^ type_var)
+        |> Map.of_alist_exn (module String)
+      in
+      let param_names = List.map type_vars ~f:(Map.find_exn type_params) in
+      let unwrapped_expr = of_ir ~type_params ir in
+      let expr =
+        List.fold_right param_names ~init:unwrapped_expr ~f:(fun param_name body ->
+          [%expr fun [%p pvar ~loc param_name] -> [%e body]])
+      in
+      let name = binding_name type_decl.ptype_name.txt in
+      [%stri let [%p pvar ~loc name] = [%e expr]]
+    in
+    let unstring_items =
+      [ deriver
+          ~binding_name:Codegen.Unstring.binding_name
+          ~custom:Unstring_attrs.custom_unstring_core_type
+          ~of_ir:Codegen.Unstring.of_ir
+      ]
+    in
     let of_string_items =
       match of_string, on_ambiguity with
       | false, None -> []
@@ -318,7 +191,12 @@ module Deriver = struct
     let restring_items =
       match restring with
       | false -> []
-      | true -> [ Restring.deriver ~type_decl ~loc ]
+      | true ->
+        [ deriver
+            ~binding_name:Codegen.Restring.binding_name
+            ~custom:Unstring_attrs.custom_restring_core_type
+            ~of_ir:Codegen.Restring.of_ir
+        ]
     in
     unstring_items @ of_string_items @ restring_items
   ;;
@@ -340,9 +218,7 @@ module Signature = struct
   let result_type_of_type_decl ~loc type_decl =
     let type_name = type_decl.ptype_name.txt in
     let params = List.map type_decl.ptype_params ~f:(fun (core_type, _) -> core_type) in
-    match params with
-    | [] -> ptyp_constr ~loc { txt = Lident type_name; loc } []
-    | _ -> ptyp_constr ~loc { txt = Lident type_name; loc } params
+    ptyp_constr ~loc { txt = Lident type_name; loc } params
   ;;
 
   let generate_of_string_sig_item ~loc ~type_decl =
@@ -359,16 +235,41 @@ module Signature = struct
   ;;
 
   let generate_sig ~loc ~type_decl ~of_string ~restring =
-    let unstring_item = Unstring.sig_item ~loc ~type_decl in
+    let sig_item ~binding_name ~expected_type =
+      let type_name = type_decl.ptype_name.txt in
+      let params = List.map type_decl.ptype_params ~f:(fun (core_type, _) -> core_type) in
+      let result_type = ptyp_constr ~loc { txt = Lident type_name; loc } params in
+      let full_type =
+        List.fold_right params ~init:(expected_type ~loc result_type) ~f:(fun param acc ->
+          match param.ptyp_desc with
+          | Ptyp_var (name, _) ->
+            [%type: [%t expected_type ~loc (ptyp_var ~loc name)] -> [%t acc]]
+          | _ -> acc)
+      in
+      psig_value
+        ~loc
+        (value_description
+           ~loc
+           ~name:{ txt = binding_name type_name; loc }
+           ~type_:full_type
+           ~prim:[])
+    in
+    let unstring_item =
+      sig_item
+        ~binding_name:Codegen.Unstring.binding_name
+        ~expected_type:(fun ~loc param -> [%type: [%t param] Unstring.t])
+    in
     let of_string_items =
-      match of_string with
-      | false -> []
-      | true -> [ generate_of_string_sig_item ~loc ~type_decl ]
+      if of_string then [ generate_of_string_sig_item ~loc ~type_decl ] else []
     in
     let restring_items =
-      match restring with
-      | false -> []
-      | true -> [ Restring.sig_item ~loc ~type_decl ]
+      if restring
+      then
+        [ sig_item
+            ~binding_name:Codegen.Restring.binding_name
+            ~expected_type:(fun ~loc param -> [%type: [%t param] -> string])
+        ]
+      else []
     in
     [ unstring_item ] @ of_string_items @ restring_items
   ;;

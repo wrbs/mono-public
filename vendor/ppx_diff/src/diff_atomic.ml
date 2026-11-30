@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 
 let error_on_custom_how_to_diff how_to_diff ~atomic ~builder =

@@ -31,12 +31,61 @@ let%expect_test "terminal rendering" =
   [%expect {| ⟦0-9A-Z⟧ |}]
 ;;
 
+let%expect_test "function filters equivalent to named filters" =
+  let open Unstring in
+  let as_fun (filter : Char_filter.t) : Char_filter.t =
+    Fun (Char_filter.matches filter)
+  in
+  let named_filters : Char_filter.t list =
+    [ Digit; Alpha; Whitespace; Not Digit; Not Alpha; Not Whitespace ]
+  in
+  let normalized_shapes =
+    List.map named_filters ~f:(fun filter -> char (as_fun filter) |> to_printable_shape)
+  in
+  print_s [%sexp (normalized_shapes : Printable_shape.t list)];
+  [%expect
+    {|
+    ((Terminal Digit) (Terminal Alpha) (Terminal Whitespace)
+     (Terminal (Not Digit)) (Terminal (Not Alpha)) (Terminal (Not Whitespace)))
+    |}];
+  List.iter named_filters ~f:(fun filter -> print_shape (char (as_fun filter)));
+  [%expect
+    {|
+    ⟦\d⟧
+    ⟦\a⟧
+    ⟦\s⟧
+    ⟦^\d⟧
+    ⟦^\a⟧
+    ⟦^\s⟧
+    |}]
+;;
+
 let%expect_test "empty and singleton unions" =
   let open Unstring in
   print_shape (choice []);
   [%expect {| ∅ |}];
   print_shape (choice [ lit "only" ]);
   [%expect {| only |}]
+;;
+
+let%expect_test "nested unions are flattened" =
+  let open Unstring in
+  let parser =
+    choice
+      [ choice [ lit "a"; lit "b" ]
+      ; lit "c"
+      ; choice [ lit "d"; choice [ lit "e"; lit "f" ] ]
+      ]
+  in
+  let shape = to_printable_shape parser in
+  print_s [%sexp (shape : Printable_shape.t)];
+  print_endline (Printable_shape.to_string shape);
+  [%expect
+    {|
+    (Union
+     ((Literal a) (Literal b) (Literal c) (Literal d) (Literal e) (Literal f)))
+    a ‖ b ‖ c ‖ d ‖ e ‖ f
+    |}]
 ;;
 
 let%expect_test "literal merging" =

@@ -132,10 +132,6 @@ let effect ?close_on_click_outside ?close_on_esc ?attrs content graph =
     | None -> Effect.return None
 ;;
 
-module Deprecated = struct
-  let always_open = always_open
-end
-
 module For_docs = struct
   let ml_filepath = [%here].pos_fname
 end

@@ -468,11 +468,13 @@ struct
       | EVar (S { name = Utf8 "in"; _ }) -> true
       | ESeq (e1, e2) ->
           Prec.(l <= Expression) && (traverse Expression e1 || traverse Expression e2)
-      | ECond (e1, e2, e3) ->
+      | ECond (e1, _, e3) ->
+          (* the then-branch is parsed at [+In] (it is delimited by `?` and
+             `:`), so an `in` there never needs parentheses; only the
+             condition and the else-branch propagate the [In] restriction.
+             Both are printed at most at AssignementExpression. *)
           Prec.(l <= ConditionalExpression)
-          && (traverse ShortCircuitExpression e1
-             || traverse ShortCircuitExpression e2
-             || traverse ShortCircuitExpression e3)
+          && (traverse ShortCircuitExpression e1 || traverse AssignementExpression e3)
       | EAssignTarget (ObjectTarget _) -> false
       | EAssignTarget (ArrayTarget _) -> false
       | EBin (op, e1, e2) ->
@@ -494,7 +496,19 @@ struct
       | EAccess (e, _, _)
       | EDot (e, _, _)
       | EDotPrivate (e, _, _) -> traverse CallOrMemberExpression e
-      | EArrow _
+      | EArrow ((_, _, b, _), concise, _) -> (
+          (* a concise body is printed at AssignementExpression; a
+             braced body resets the [In] restriction *)
+          Prec.(l <= AssignementExpression)
+          &&
+          match b, concise with
+          | [ (Return_statement (Some e, _), _) ], true ->
+              traverse AssignementExpression e
+          | _ -> false)
+      | EYield { expr = Some e; _ } ->
+          (* the payload is printed at AssignementExpression *)
+          Prec.(l <= AssignementExpression) && traverse AssignementExpression e
+      | EYield { expr = None; _ } -> false
       | EVar _
       | EStr _
       | ETemplate _
@@ -503,7 +517,6 @@ struct
       | ENum _
       | ERegexp _
       | ENew _
-      | EYield _
       | EPrivName _ -> false
       | CoverCallExpressionAndAsyncArrowHead e
       | CoverParenthesizedExpressionAndArrowParameterList e -> early_error e
@@ -540,15 +553,22 @@ struct
     | Try_statement _
     | Debugger_statement -> true
 
-  let best_string_quote s =
-    let simple = ref 0 and double = ref 0 in
-    for i = 0 to String.length s - 1 do
+  let best_string_quote ?(allow_backtick = false) s =
+    let single = ref 0 and double = ref 0 and backtick = ref 0 in
+    let len = String.length s in
+    for i = 0 to len - 1 do
       match s.[i] with
-      | '\'' -> incr simple
+      | '\'' -> incr single
       | '"' -> incr double
+      | '`' -> incr backtick
+      | '$' when i + 1 < len && Char.equal s.[i + 1] '{' -> incr backtick
       | _ -> ()
     done;
-    if !simple < !double then '\'' else '"'
+    if allow_backtick && !backtick < !single && !backtick < !double
+    then '`'
+    else if !single < !double
+    then '\''
+    else '"'
 
   let pp_string f ?(quote = '"') s =
     let l = String.length s in
@@ -570,6 +590,8 @@ struct
       | '\000' .. '\031' | '\127' ->
           Buffer.add_string b "\\x";
           Buffer.add_char_hex b c
+      | '$' when Char.equal quote '`' && i + 1 < l && Char.equal s.[i + 1] '{' ->
+          Buffer.add_string b "\\$"
       | _ ->
           if Char.equal c quote
           then (
@@ -580,8 +602,8 @@ struct
     Buffer.add_char b quote;
     PP.string f (Buffer.contents b)
 
-  let pp_string_lit f (Stdlib.Utf8_string.Utf8 s) =
-    let quote = best_string_quote s in
+  let pp_string_lit ?(allow_backtick = false) f (Stdlib.Utf8_string.Utf8 s) =
+    let quote = best_string_quote ~allow_backtick s in
     pp_string f ~quote s
 
   let pp_ident_or_string_lit f (Stdlib.Utf8_string.Utf8 s_lit as s) =
@@ -730,11 +752,18 @@ struct
         then (
           PP.string f ")";
           PP.end_group f)
-    | EStr x -> pp_string_lit f x
+    | EStr x -> pp_string_lit ~allow_backtick:(PP.compact f) f x
     | ETemplate l -> template f l
-    | EBool b -> PP.string f (if b then "true" else "false")
+    | EBool b ->
+        if PP.compact f
+        then
+          (* Emit [!0]/[!1] in compact mode. Recurse into the [EUn (Not, _)]
+             printer so precedence-driven parenthesisation comes for free. *)
+          let n = if b then "0" else "1" in
+          expression l f (EUn (Not, ENum (Num.of_string_unsafe n)))
+        else PP.string f (if b then "true" else "false")
     | ENum num ->
-        let s = Num.to_string num in
+        let s = Num.to_string ~minify:(PP.compact f) num in
         let need_parent =
           if Num.is_neg num
           then
@@ -1247,7 +1276,10 @@ struct
         PP.start_group f 1;
         PP.space f;
         output_debug_info f loc;
-        let p = (not in_) && contains ~in_:true Expression e in
+        (* the initializer is printed at [AssignementExpression]; matching
+           that level avoids redundant parentheses around a comma sequence,
+           which the printer already parenthesizes here *)
+        let p = (not in_) && contains ~in_:true AssignementExpression e in
         if p
         then (
           PP.start_group f 1;
@@ -1269,7 +1301,10 @@ struct
         output_debug_info f loc;
         PP.start_group f 1;
         PP.space f;
-        let p = (not in_) && contains ~in_:true Expression e in
+        (* the initializer is printed at [AssignementExpression]; matching
+           that level avoids redundant parentheses around a comma sequence,
+           which the printer already parenthesizes here *)
+        let p = (not in_) && contains ~in_:true AssignementExpression e in
         if p
         then (
           PP.start_group f 1;

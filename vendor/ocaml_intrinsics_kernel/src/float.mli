@@ -1,5 +1,7 @@
 @@ portable
 
+open Basement.Primitives
+
 (** Equivalent to [if x < y then x else y]. This operation has atypical NaN handling: if
     either [x] or [y] is a NaN, [min] returns [y].
 
@@ -34,7 +36,7 @@ val round_towards_zero : float @ local -> float
 module Unboxed : sig
   val min : float# -> float# -> float#
   val max : float# -> float# -> float#
-  val iround_current : float# -> int64#
+  val iround_current : float# -> Int64_u.t
   val round_current : float# -> float#
   val round_down : float# -> float#
   val round_up : float# -> float#

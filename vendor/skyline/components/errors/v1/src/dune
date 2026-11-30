@@ -4,3 +4,8 @@
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai))
  (libraries bonsai core))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

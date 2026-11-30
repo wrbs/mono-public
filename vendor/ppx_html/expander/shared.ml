@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ppxlib
 open Ast_builder.Default
 
@@ -25,6 +25,37 @@ let node_fn ~loc ~html_syntax_module ~primitive fn =
 
 let attr_fn ~loc ~html_syntax_module ~primitive fn =
   html_syntax_fn ~loc ~html_syntax_module ~submodule:"Attr" ~primitive fn
+;;
+
+let unescaped_html_fn ~loc ~html_syntax_module =
+  html_syntax_fn
+    ~loc
+    ~html_syntax_module
+    ~submodule:"Unescaped_html"
+    ~primitive:false
+    "create"
+;;
+
+module Text_node_kind = struct
+  type t =
+    | Default
+    | Unescaped_kernel
+
+  let create ~(runtime_kind : Runtime_kind.t) value =
+    match runtime_kind, value with
+    | Kernel, `Unescaped -> Unescaped_kernel
+    | _ -> Default
+  ;;
+
+  let default = Default
+end
+
+let text_node_fn ~loc ~html_syntax_module (behavior : Text_node_kind.t) =
+  match behavior with
+  | Unescaped_kernel ->
+    (* The unescaped html function only exists within [ppx_html_kernel] *)
+    unescaped_html_fn ~loc ~html_syntax_module
+  | Default -> node_fn ~loc ~html_syntax_module ~primitive:true "text"
 ;;
 
 let attr_fn_with_create ~loc ~html_syntax_module fn =

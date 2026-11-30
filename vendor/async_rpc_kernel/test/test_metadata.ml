@@ -55,7 +55,17 @@ let with_rpc_server_connection ?(implementations = implementations) f ~on_client
   return result
 ;;
 
+let metadata_key_1, metadata_key_2 =
+  Rpc.Rpc_metadata.V2.Key.of_int 0, Rpc.Rpc_metadata.V2.Key.of_int 1
+;;
+
 module%test [@name "single-key tests"] _ = struct
+  let default_when_sending Rpc.Description.{ name; version } ~query_id:_ =
+    This
+      (name ^ ":" ^ Int.to_string version
+       |> Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate)
+  ;;
+
   let%expect_test "no metadata hooks" =
     let%bind () =
       with_rpc_server_connection
@@ -75,7 +85,7 @@ module%test [@name "single-key tests"] _ = struct
           (match
              Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
                conn
-               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
                ~when_sending:(fun _ ~query_id:_ -> Null)
                ~on_receive:(fun _ ~query_id:_ _ ctx -> ctx)
            with
@@ -88,12 +98,6 @@ module%test [@name "single-key tests"] _ = struct
     in
     [%expect {| ((legacy_request ()) (custom_metadata ())) |}];
     Deferred.unit
-  ;;
-
-  let default_when_sending Rpc.Description.{ name; version } ~query_id:_ =
-    This
-      (name ^ ":" ^ Int.to_string version
-       |> Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate)
   ;;
 
   let default_on_receive Rpc.Description.{ name; version } ~query_id:_ metadata ctx =
@@ -116,7 +120,7 @@ module%test [@name "single-key tests"] _ = struct
           (match
              Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
                conn
-               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
                ~when_sending:default_when_sending
                ~on_receive:(fun _ ~query_id:_ _ ctx -> ctx)
            with
@@ -139,7 +143,7 @@ module%test [@name "single-key tests"] _ = struct
           (match
              Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
                conn
-               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
                ~when_sending:default_when_sending
                ~on_receive:(fun _ ~query_id:_ _ ctx -> ctx)
            with
@@ -152,7 +156,7 @@ module%test [@name "single-key tests"] _ = struct
           match
             Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
               conn
-              ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+              ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
               ~when_sending:(fun _ ~query_id:_ -> Null)
               ~on_receive:default_on_receive
           with
@@ -211,7 +215,7 @@ module%test [@name "single-key tests"] _ = struct
           (match
              Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
                conn
-               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
                ~when_sending:default_when_sending
                ~on_receive:(fun _ ~query_id:_ _ ctx -> ctx)
            with
@@ -222,7 +226,7 @@ module%test [@name "single-key tests"] _ = struct
           match
             Async_rpc_kernel.Async_rpc_kernel_private.Connection.set_metadata_hooks
               conn
-              ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+              ~key:Async_rpc_kernel.Rpc_metadata.V2.Key.Query.default_for_legacy
               ~when_sending:(fun _ ~query_id:_ -> Null)
               ~on_receive:default_on_receive
           with
@@ -249,10 +253,6 @@ module%test [@name "single-key tests"] _ = struct
 end
 
 module%test [@name "multi-key tests"] _ = struct
-  let metadata_key_1, metadata_key_2 =
-    Rpc.Rpc_metadata.V2.Key.of_int 0, Rpc.Rpc_metadata.V2.Key.of_int 1
-  ;;
-
   let context_key_1 =
     Univ_map.Key.create
       ~name:"test_metadata_context_key_1"

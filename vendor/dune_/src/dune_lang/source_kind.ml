@@ -20,6 +20,7 @@ module Host = struct
     | Gitlab of gitlab_repo
     | Sourcehut of user_repo
     | Codeberg of user_repo
+    | Tangled of user_repo
 
   let kind_string = function
     | Github _ -> "github"
@@ -27,6 +28,16 @@ module Host = struct
     | Gitlab _ -> "gitlab"
     | Sourcehut _ -> "sourcehut"
     | Codeberg _ -> "codeberg"
+    | Tangled _ -> "tangled"
+  ;;
+
+  let kind_string_noun_case = function
+    | Github _ -> "GitHub"
+    | Bitbucket _ -> "Bitbucket"
+    | Gitlab _ -> "GitLab"
+    | Sourcehut _ -> "SourceHut"
+    | Codeberg _ -> "Codeberg"
+    | Tangled _ -> "Tangled"
   ;;
 
   let dyn_of_user_repo kind { user; repo } =
@@ -46,8 +57,11 @@ module Host = struct
     let kind = Dyn.string (kind_string repo) in
     match repo with
     | Gitlab gitlab_repo -> dyn_of_gitlab_repo kind gitlab_repo
-    | Github user_repo | Bitbucket user_repo | Sourcehut user_repo | Codeberg user_repo ->
-      dyn_of_user_repo kind user_repo
+    | Github user_repo
+    | Bitbucket user_repo
+    | Sourcehut user_repo
+    | Codeberg user_repo
+    | Tangled user_repo -> dyn_of_user_repo kind user_repo
   ;;
 
   let host_of_repo = function
@@ -56,6 +70,7 @@ module Host = struct
     | Gitlab _ -> "gitlab.com"
     | Sourcehut _ -> "sr.ht"
     | Codeberg _ -> "codeberg.org"
+    | Tangled _ -> "tangled.org"
   ;;
 
   let base_uri repo =
@@ -65,6 +80,7 @@ module Host = struct
     | Sourcehut { user; repo } -> sprintf "%s/~%s/%s" host user repo
     | Github { user; repo }
     | Bitbucket { user; repo }
+    | Tangled { user; repo }
     | Gitlab (User_repo { user; repo })
     | Codeberg { user; repo } -> sprintf "%s/%s/%s" host user repo
   ;;
@@ -78,6 +94,7 @@ module Host = struct
     | Gitlab _ as repo -> homepage repo ^ "/-/issues"
     | Sourcehut _ as repo -> add_https ("todo." ^ base_uri repo)
     | Codeberg _ as repo -> homepage repo ^ "/issues"
+    | Tangled _ as repo -> homepage repo ^ "/issues"
   ;;
 
   let enum k =
@@ -88,35 +105,46 @@ module Host = struct
     ; Bitbucket stub_user_repo
     ; Sourcehut stub_user_repo
     ; Codeberg stub_user_repo
+    ; Tangled stub_user_repo
     ; Gitlab (User_repo stub_user_repo)
     ; Gitlab stub_org_repo
     ]
     |> List.map ~f:(fun kind ->
       let of_string ~loc str =
-        let name = repo_name kind in
+        let name = repo_name kind
+        and name_cased = kind_string_noun_case kind in
         match kind, String.split ~on:'/' str with
         | Github _, [ user; repo ] -> Github { user; repo }, None
         | Bitbucket _, [ user; repo ] -> Bitbucket { user; repo }, Some ((2, 8), name)
         | Sourcehut _, [ user; repo ] -> Sourcehut { user; repo }, Some ((3, 1), name)
         | Codeberg _, [ user; repo ] -> Codeberg { user; repo }, Some ((3, 17), name)
+        | Tangled _, [ user; repo ] -> Tangled { user; repo }, Some ((3, 21), name)
         | Gitlab _, [ user; repo ] ->
           Gitlab (User_repo { user; repo }), Some ((2, 8), name)
         | Gitlab _, [ org; proj; repo ] ->
-          Gitlab (Org_repo { org; proj; repo }), Some ((3, 17), "Gitlab organization repo")
+          ( Gitlab (Org_repo { org; proj; repo })
+          , Some ((3, 17), sprintf "%s organization repo" name_cased) )
         | Gitlab _, _ ->
           User_error.raise
             ~loc
-            [ Pp.textf "%s repository must be of form user/repo or org/proj/repo" name ]
+            [ Pp.textf
+                "%s repository must be of form user/repo or org/proj/repo"
+                name_cased
+            ]
         | _, [ _; _; _ ] ->
           User_error.raise
             ~loc
             ~hints:
-              [ Pp.textf "The provided form '%s' is specific to Gitlab projects" str ]
-            [ Pp.textf "%s repository must be of form user/repo" name ]
+              [ Pp.textf
+                  "The provided form '%s' is specific to %s projects"
+                  str
+                  (kind_string_noun_case (Gitlab (User_repo { user = ""; repo = "" })))
+              ]
+            [ Pp.textf "%s repository must be of form user/repo" name_cased ]
         | _, _ ->
           User_error.raise
             ~loc
-            [ Pp.textf "%s repository must be of form user/repo" name ]
+            [ Pp.textf "%s repository must be of form user/repo" name_cased ]
       in
       let decoder =
         let open Decoder in
@@ -139,6 +167,7 @@ module Host = struct
       | Bitbucket { user; repo }
       | Gitlab (User_repo { user; repo })
       | Sourcehut { user; repo }
+      | Tangled { user; repo }
       | Codeberg { user; repo } -> sprintf "%s/%s" user repo
     in
     let open Encoder in
@@ -151,6 +180,7 @@ module Host = struct
       let base = base_uri repo in
       match repo with
       | Sourcehut _ -> "git." ^ base
+      | Tangled _ -> base
       | _ -> base ^ ".git"
     in
     "git+https://" ^ base_uri

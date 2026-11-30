@@ -681,17 +681,14 @@ module Tmachine : sig
 
       This controls whether the terminal is asked to send mouse events on stdin.
       Disabling mouse reporting is important for allowing users to use terminal-native
-      text selection. Disabling mouse reporting also disables hover reporting until mouse
-      reporting is enabled again.
-  *)
+      text selection. Disabling mouse reporting also disables hover reporting *)
   val set_mouse : t -> bool -> unit
 
   (** Dynamically enable/disable hover (any-event) mouse reporting.
 
       When enabled, the terminal will report mouse motion as [`Hover] events even when no
       button is pressed, as long as ordinary mouse reporting is also enabled. Enabling
-      hover reporting can generate a large volume of input events.
-  *)
+      hover reporting can generate a large volume of input events. *)
   val set_hover : t -> bool -> unit
 
   type cursor :=

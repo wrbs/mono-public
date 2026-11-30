@@ -1471,6 +1471,520 @@ module%test [@name "implement_via_bus"] _ = struct
   ;;
 end
 
+module%test [@name "experimental_create_via_bus"] _ = struct
+  module Response = struct
+    include Int
+    include Legacy_diffable.Atomic.Make (Int)
+  end
+
+  module Result = Polling_state_rpc.Expert.Implementation.Bus_response
+
+  let expert_rpc =
+    Polling_state_rpc.Expert.create
+      ~name:"experimental-create-via-bus"
+      ~version:0
+      ~query_equal:[%equal: bool]
+      ~bin_query:[%bin_type_class: bool]
+      (module Response)
+  ;;
+
+  let rpc = Polling_state_rpc.Expert.to_simple expert_rpc
+
+  let with_connection_to_server implementation ~f =
+    let%bind server, where_to_connect =
+      let%map server =
+        Rpc.Connection.serve
+          ~implementations:
+            (Rpc.Implementations.create_exn
+               ~implementations:[ implementation ]
+               ~on_unknown_rpc:`Close_connection
+               ~on_exception:Log_on_background_exn)
+          ~initial_connection_state:(fun _addr conn -> (), conn)
+          ~where_to_listen:where_to_listen_for_unit_test
+          ()
+      in
+      ( server
+      , Tcp.Where_to_connect.of_inet_address (Tcp.Server.listening_on_address server) )
+    in
+    let%bind connection =
+      Deferred.Or_error.of_exn_result (Rpc.Connection.client where_to_connect)
+      |> Deferred.Or_error.ok_exn
+    in
+    let%bind () = f connection in
+    let%bind () = Rpc.Connection.close connection in
+    let%bind () = Rpc.Connection.close_finished connection in
+    let%bind () = Async.Tcp.Server.close server in
+    let%bind () = Async.Tcp.Server.close_finished server in
+    Async.Scheduler.yield_until_no_jobs_remain ()
+  ;;
+
+  let rec actually_yield_until_no_jobs_remain () =
+    let%bind () = Async.Scheduler.yield_until_no_jobs_remain () in
+    match Async.Scheduler.num_pending_jobs () with
+    | 0 -> return ()
+    | _ -> actually_yield_until_no_jobs_remain ()
+  ;;
+
+  let make_client () =
+    let introspect prev query diff =
+      print_s
+        [%message
+          (prev : int option)
+            (query : bool)
+            (diff : int Polling_state_rpc.Private_for_testing.Response.t)]
+    in
+    Polling_state_rpc.Private_for_testing.create_client rpc ~introspect
+  ;;
+
+  let create_bus () =
+    Bus.create_exn
+      ~on_subscription_after_first_write:Allow_and_send_last_value_if_global
+      ~on_callback_raise:(fun error -> print_s [%message (error : Error.t)])
+      ()
+  ;;
+
+  let result ~initial ~followup ~on_forget =
+    Result.{ initial; followup = Bus.read_only followup; on_forget }
+  ;;
+
+  let create_implementation f =
+    Polling_state_rpc.Expert.Implementation.experimental_create_via_bus
+      f
+      ~on_client_and_server_out_of_sync:
+        (Expect_test_helpers_core.print_s ~hide_positions:true)
+      ~response:(module Response)
+      ~query_equal:[%equal: bool]
+    |> Polling_state_rpc.Expert.Implementation.to_rpc_implementation ~rpc:expert_rpc
+  ;;
+
+  let%expect_test "single client, single query" =
+    let followup = create_bus () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized _query ->
+        return (result ~initial:0 ~followup ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let client = make_client () in
+      let query () = Polling_state_rpc.Client.dispatch client connection true in
+      let%bind response = query () in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let response = query () in
+      Bus.write followup 1;
+      let%bind response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      Bus.write followup 2;
+      Bus.write followup 3;
+      let%bind response = query () in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (1)) (query true) (diff (Update (3))))
+        (Ok 3)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "single client, multiple queries" =
+    let true_bus = create_bus () in
+    let false_bus = create_bus () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized query ->
+        if query
+        then return (result ~initial:0 ~followup:true_bus ~on_forget:ignore)
+        else return (result ~initial:10 ~followup:false_bus ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let query client query =
+        Polling_state_rpc.Client.dispatch client connection query
+      in
+      let client = make_client () in
+      let%bind response = query client true in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let response = query client true in
+      Bus.write true_bus 1;
+      let%bind response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      let%bind response = query client false in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (1)) (query false) (diff (Update (10))))
+        (Ok 10)
+        |}];
+      let response = query client false in
+      Bus.write false_bus 11;
+      let%bind response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (10)) (query false) (diff (Update (11))))
+        (Ok 11)
+        |}];
+      let%bind response = query client true in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (11)) (query true) (diff (Update (0))))
+        (Ok 0)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "multiple clients, single query" =
+    let followup = create_bus () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized _query ->
+        return (result ~initial:0 ~followup ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let query client = Polling_state_rpc.Client.dispatch client connection true in
+      let client1 = make_client () in
+      let client2 = make_client () in
+      let%bind response1 = query client1 in
+      print_s [%sexp (response1 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let response2 = query client1 in
+      let%bind response3 = query client2 in
+      print_s [%sexp (response3 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      Bus.write followup 1;
+      let%bind response2 in
+      print_s [%sexp (response2 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      let%bind response4 = query client2 in
+      print_s [%sexp (response4 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "multiple clients, multiple queries" =
+    let true_bus = create_bus () in
+    let false_bus = create_bus () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized query ->
+        if query
+        then return (result ~initial:0 ~followup:true_bus ~on_forget:ignore)
+        else return (result ~initial:10 ~followup:false_bus ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let query client query =
+        Polling_state_rpc.Client.dispatch client connection query
+      in
+      let client1 = make_client () in
+      let client2 = make_client () in
+      let%bind response1 = query client1 true in
+      print_s [%sexp (response1 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let%bind response2 = query client1 false in
+      print_s [%sexp (response2 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query false) (diff (Update (10))))
+        (Ok 10)
+        |}];
+      let%bind response3 = query client2 true in
+      print_s [%sexp (response3 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let response4 = query client1 false in
+      Bus.write false_bus 11;
+      let%bind response4 in
+      print_s [%sexp (response4 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (10)) (query false) (diff (Update (11))))
+        (Ok 11)
+        |}];
+      let response5 = query client2 true in
+      Bus.write true_bus 1;
+      let%bind response5 in
+      print_s [%sexp (response5 : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "on_forget" =
+    let followup = create_bus () in
+    let next_lifecycle = ref 0 in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized query ->
+        Int.incr next_lifecycle;
+        let lifecycle = !next_lifecycle in
+        print_s [%message "created" (lifecycle : int) (query : bool)];
+        let on_forget () = print_s [%message "forgotten" (lifecycle : int)] in
+        return (result ~initial:lifecycle ~followup ~on_forget))
+    in
+    let%bind () =
+      with_connection_to_server implementation ~f:(fun connection ->
+        let query client query =
+          Polling_state_rpc.Client.dispatch client connection query
+        in
+        let client1 = make_client () in
+        let client2 = make_client () in
+        let%bind (_ : int Or_error.t) = query client1 true in
+        let%bind (_ : int Or_error.t) = query client2 true in
+        [%expect
+          {|
+          (created (lifecycle 1) (query true))
+          ((prev ()) (query true) (diff (Fresh 1)))
+          (created (lifecycle 2) (query true))
+          ((prev ()) (query true) (diff (Fresh 2)))
+          |}];
+        let%bind (_ : int Or_error.t) = query client2 false in
+        [%expect
+          {|
+          (forgotten (lifecycle 2))
+          (created (lifecycle 3) (query false))
+          ((prev (2)) (query false) (diff (Update (3))))
+          |}];
+        let%bind (_ : unit Or_error.t) =
+          Polling_state_rpc.Client.forget_on_server client1 connection
+        in
+        [%expect {| (forgotten (lifecycle 1)) |}];
+        let%bind (_ : unit Or_error.t) =
+          Polling_state_rpc.Client.forget_on_server client2 connection
+        in
+        [%expect {| (forgotten (lifecycle 3)) |}];
+        return ())
+    in
+    return ()
+  ;;
+
+  let%expect_test "async callback" =
+    let followup = create_bus () in
+    let mvar = Mvar.create () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized _query ->
+        let%bind () = Mvar.take mvar in
+        return (result ~initial:0 ~followup ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let client = make_client () in
+      let query () = Polling_state_rpc.Client.dispatch client connection true in
+      let response = query () in
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek response : int Or_error.t option)];
+      [%expect {| () |}];
+      Mvar.set mvar ();
+      let%bind response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let response = query () in
+      Bus.write followup 1;
+      let%bind response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "client is forgotten before async callback resolves" =
+    let followup = create_bus () in
+    let callback_gate = Mvar.create () in
+    let resources_created = ref 0 in
+    let resources_forgotten = ref 0 in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized _query ->
+        Int.incr resources_created;
+        let%bind.Deferred () = Mvar.take callback_gate in
+        let on_forget () = Int.incr resources_forgotten in
+        return (result ~initial:0 ~followup ~on_forget))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let client = make_client () in
+      let response = Polling_state_rpc.Client.dispatch client connection true in
+      let%bind.Deferred () = actually_yield_until_no_jobs_remain () in
+      print_s [%message (!resources_created : int) (!resources_forgotten : int)];
+      [%expect {| ((!resources_created 1) (!resources_forgotten 0)) |}];
+      print_s [%sexp (Deferred.peek response : int Or_error.t option)];
+      [%expect {| () |}];
+      let%bind.Deferred forget_result =
+        Polling_state_rpc.Client.forget_on_server client connection
+      in
+      print_s [%sexp (forget_result : unit Or_error.t)];
+      [%expect {| (Ok ()) |}];
+      let%bind.Deferred response in
+      print_s [%sexp (response : int Or_error.t)];
+      [%expect {| (Error "Request aborted") |}];
+      Mvar.set callback_gate ();
+      let%bind.Deferred () = actually_yield_until_no_jobs_remain () in
+      print_s [%message (!resources_created : int) (!resources_forgotten : int)];
+      [%expect {| ((!resources_created 1) (!resources_forgotten 1)) |}];
+      return ())
+  ;;
+
+  let%expect_test "query changes before async callback resolves" =
+    let true_bus = create_bus () in
+    let false_bus = create_bus () in
+    let true_callback_gate = Mvar.create () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized query ->
+        match query with
+        | true ->
+          let%bind () = Mvar.take true_callback_gate in
+          let on_forget () = print_endline "forgotten true query" in
+          return (result ~initial:0 ~followup:true_bus ~on_forget)
+        | false -> return (result ~initial:10 ~followup:false_bus ~on_forget:ignore))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let client = make_client () in
+      let query query = Polling_state_rpc.Client.dispatch client connection query in
+      let stale_response = query true in
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek stale_response : int Or_error.t option)];
+      [%expect {| () |}];
+      let%bind current_response = query false in
+      print_s [%sexp (current_response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query false) (diff (Fresh 10)))
+        (Ok 10)
+        |}];
+      let%bind stale_response in
+      print_s [%sexp (stale_response : int Or_error.t)];
+      [%expect {| (Error "Request aborted") |}];
+      let current_update = query false in
+      Bus.write true_bus 1;
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek current_update : int Or_error.t option)];
+      [%expect {| () |}];
+      Mvar.set true_callback_gate ();
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek current_update : int Or_error.t option)];
+      [%expect
+        {|
+        forgotten true query
+        ()
+        |}];
+      Bus.write true_bus 2;
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek current_update : int Or_error.t option)];
+      [%expect {| () |}];
+      Bus.write false_bus 11;
+      let%bind current_update in
+      print_s [%sexp (current_update : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (10)) (query false) (diff (Update (11))))
+        (Ok 11)
+        |}];
+      return ())
+  ;;
+
+  let%expect_test "if the query reverts to a previously cached value while \
+                   [for_first_request] is [Undetermined], the undetermined query should \
+                   be forgotten and the reverted query should be current"
+    =
+    let true_bus = create_bus () in
+    let false_bus = create_bus () in
+    let false_callback_gate = Mvar.create () in
+    let implementation =
+      create_implementation (fun _connection_state `Authorized query ->
+        match query with
+        | true -> return (result ~initial:0 ~followup:true_bus ~on_forget:ignore)
+        | false ->
+          let%bind () = Mvar.take false_callback_gate in
+          let on_forget () = print_endline "forgotten false query" in
+          return (result ~initial:10 ~followup:false_bus ~on_forget))
+    in
+    with_connection_to_server implementation ~f:(fun connection ->
+      let client = make_client () in
+      let query query = Polling_state_rpc.Client.dispatch client connection query in
+      let%bind initial_response = query true in
+      print_s [%sexp (initial_response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev ()) (query true) (diff (Fresh 0)))
+        (Ok 0)
+        |}];
+      let stale_false_response = query false in
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek stale_false_response : int Or_error.t option)];
+      [%expect {| () |}];
+      let%bind reverted_true_response = query true in
+      print_s [%sexp (reverted_true_response : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update ())))
+        (Ok 0)
+        |}];
+      let%bind stale_false_response in
+      print_s [%sexp (stale_false_response : int Or_error.t)];
+      [%expect {| (Error "Request aborted") |}];
+      Mvar.set false_callback_gate ();
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      [%expect {| forgotten false query |}];
+      let true_update = query true in
+      Bus.write false_bus 11;
+      let%bind () = actually_yield_until_no_jobs_remain () in
+      print_s [%sexp (Deferred.peek true_update : int Or_error.t option)];
+      [%expect {| () |}];
+      Bus.write true_bus 1;
+      let%bind true_update in
+      print_s [%sexp (true_update : int Or_error.t)];
+      [%expect
+        {|
+        ((prev (0)) (query true) (diff (Update (1))))
+        (Ok 1)
+        |}];
+      return ())
+  ;;
+end
+
 module Mdx_prelude = struct
   include Core
   include Async

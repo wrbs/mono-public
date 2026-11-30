@@ -6,18 +6,19 @@ defined via multiple `Bonsai.state`s or `Bonsai.state_machine`s, you'll
 have to manually keep them in sync. This is bad, because:
 
 -   It's really easy to make mistakes / forget to set something
--   Setting state in [an `on_change`](./edge_triggered_effects.md) or
-    [lifecycle event](./lifecycles.md) that uses `after_display` won't
-    take effect [until the next frame](./bonsai_runtime.md), so you
-    might get flashes of old content, or even behavioral bugs. Using
-    `before_display` helps, but each `before_display` can only run once
-    per frame, so if your state is being updated by multiple other
-    `before_display`s, your mirrored state might become stale.
+-   Setting state in [an
+    `on_change`](/docs/guide/bonsais_lifecycle.md#how-do-i-run-code-when-a-bonsait-changes)
+    or [lifecycle
+    event](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events)
+    that uses `after_display` won't take effect [until the next
+    frame](/docs/how_to/bonsai_runtime.md), so you might get flashes of
+    old content, or even behavioral bugs. Using `before_display` helps,
+    but each `before_display` can only run once per frame, so if your
+    state is being updated by multiple other `before_display`s, your
+    mirrored state might become stale.
 -   Your code becomes less declarative, more imperative, and therefore
     harder to understand
 
-```{=html}
-```
 This article provides some suggestions around structuring your state to
 avoid synchronization bugs.
 
@@ -50,7 +51,7 @@ It's good practice to design components to be controllable.
 
 Some components can't just accept a value + setter for their state,
 especially if they are using a complex state machine (e.g. [PRT's
-focus](https://github.com/janestreet/bonsai_web_components/blob/c0e4224ff10a1ec59e49d34e476a647fae2dec74/partial_render_table/src/focus.ml)).
+focus](https://github.com/janestreet/bonsai_web_components/blob/oxcaml/partial_render_table/src/focus.ml)).
 Controllable components aren't a total solution, but they cover a lot of
 cases.
 
@@ -60,15 +61,14 @@ Some state lives in the browser, or within some other non-Bonsai library
 (e.g. Codemirror), in which case you can't "own" it. We deal with this
 on a case-by-case basis.
 
-Sometimes (e.g. [the URL](./url_var.md), [local
-storage](./var.md#external-global-data)), we can create a `Bonsai.t`
-that tracks the value, and maybe the setter, of an external state. If
-your components are controllable, you can power them with this external
-state.
-
-In other cases (e.g. [focus](./focus.md#getting-focus)), there's no safe
-way to track state as a `Bonsai.t`. Try to design your computation so
-that you don't need to incrementally depend on these values.
+Sometimes (e.g. [the URL](/docs/how_to/url_var.md), [local
+storage](/docs/how_to/var.md#external-global-data)), we can create a
+`Bonsai.t` that tracks the value, and maybe the setter, of an external
+state. If your components are controllable, you can power them with this
+external state. In other cases
+(e.g. [focus](/docs/how_to/focus.md#getting-focus)), there's no safe way
+to track state as a `Bonsai.t`. Try to design your computation so that
+you don't need to incrementally depend on these values.
 
 ## Don't Store Derived Values
 
@@ -133,8 +133,6 @@ let comments (local_ graph) =
 ;;
 ```
 
-```{=html}
-```
 ## Use `Rpc_effect` Helpers for Server State
 
 It might not be immediately obvious, but the server-client boundary is a
@@ -150,21 +148,22 @@ sync:
 -   Users expect some latency / loading time when fetching / refreshing
     data, or performing some operation.
 
-The [`Rpc_effect` library](./rpcs.md) implements tools for polling and
-dispatching one-shot actions to RPCs. We highly recommend using it
-rather than trying to reimplement client-server communication yourself.
+The [`Rpc_effect` library](/docs/how_to/rpcs.md) implements tools for
+polling and dispatching one-shot actions to RPCs. We highly recommend
+using it rather than trying to reimplement client-server communication
+yourself.
 
-## `Bonsai_extra.Mirror`
+## `Bonsai_kernel_mirror`
 
 Sometimes, despite our best attempts, we might just have to keep two
 independent `Bonsai.t` states in sync. This is usually because the
 `Bonsai.t`s in question are [external](#dealing-with-external-state), or
 come from [uncontrollable
 components](#lift-state-with-controllable-components) like the [Partial
-Render Table's focus](./partial_render_table.md#focus).
+Render Table's focus](/docs/how_to/partial_render_table.md#focus).
 
 If we have to synchronize state, the best way to do so is probably with
-`Bonsai_extra.Mirror.mirror`, which synchronizes the state of an
+`Bonsai_kernel_mirror.mirror`, which synchronizes the state of an
 "interactive" component (e.g. PRT focus) and a "backup store" (e.g. the
 URL, local storage).
 
@@ -174,12 +173,13 @@ value" functions for both states into `mirror` and they'll automatically
 be kept up to date. Either of these can be backed by any kind of
 structure, but there are some important differences in their symmetry.
 
-On [activation](./lifecycles.md), `store` has priority, so if the values
-are different, `store` wins, and `interactive` has its value "set". From
-that point on, if either incoming value changes, the opposite setter is
-called. In the case that both `store` and `interactive` change at the
-same time, the tie is broken in favor of `interactive`, and `store_set`
-is called.
+On
+[activation](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events),
+`store` has priority, so if the values are different, `store` wins, and
+`interactive` has its value "set". From that point on, if either
+incoming value changes, the opposite setter is called. In the case that
+both `store` and `interactive` change at the same time, the tie is
+broken in favor of `interactive`, and `store_set` is called.
 
 Here's the type signature of `mirror`:
 
@@ -203,12 +203,12 @@ sorts of side effects.
 
 Note that `mirror` is still not "perfect". State changes are scheduled
 during Bonsai's lifecycle phase, and will be applied during the next
-frame.
+frame. More importantly, `mirror` only works when the setters are
+synchronous: if a `set` does not take effect within a frame
+(e.g. setting `Bonsai.state`, or a `Bonsai.Expert.Var`), `mirror` will
+try to reflect it back, and you'll enter an infinite loop of
+ping-ponging state between your two components. For this reason, do not
+use `mirror` with async, or setters that are delayed via
+`wait_after_display` or a [time
+delay](/docs/how_to/time.md#delaying-effects).
 
-More importantly, `mirror` only works when the setters are synchronous:
-if a `set` does not take effect within a frame (e.g. setting
-`Bonsai.state`, or a `Bonsai.Expert.Var`), `mirror` will try to reflect
-it back, and you'll enter an infinite loop of ping-ponging state between
-your two components. For this reason, do not use `mirror` with async, or
-setters that are delayed via `wait_after_display` or a [time
-delay](./time.md#delaying-effects).

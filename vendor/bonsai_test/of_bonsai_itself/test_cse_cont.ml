@@ -35,7 +35,7 @@ let evaluate component =
 let%expect_test "double-use of a Value.t" =
   let component _graph =
     let dummy = dummy_value () in
-    let%map () = dummy
+    let%arr () = dummy
     and () = dummy in
     ()
   in
@@ -46,16 +46,12 @@ let%expect_test "double-use of a Value.t" =
       (from (Return (value (Mapn (inputs (Incr))))))
       (via (Test 0))
       (into (
-        Sub
-        (from (
-          Return (
-            value (
-              Mapn (
-                inputs (
-                  (Named (uid (Test 0)))
-                  (Named (uid (Test 0)))))))))
-        (via (Test 1))
-        (into (Return (value (Mapn (inputs ((Named (uid (Test 1))))))))))))
+        Return (
+          value (
+            Mapn (
+              inputs (
+                (Named (uid (Test 0)))
+                (Named (uid (Test 0))))))))))
     computing!
     |}]
 ;;
@@ -171,7 +167,7 @@ let%expect_test "double-use inside of some nested subs" =
     let dummy_value = dummy_value () in
     let subcomponent graph =
       let a = opaque_const () graph in
-      let%map () = a
+      let%arr () = a
       and () = dummy_value in
       ()
     in
@@ -191,23 +187,15 @@ let%expect_test "double-use inside of some nested subs" =
         (via (Test 1))
         (into (
           Sub
-          (from (Return (value (Mapn (inputs ((Named (uid (Test 1)))))))))
+          (from (Return (value (Mapn (inputs (Incr (Named (uid (Test 0)))))))))
           (via (Test 2))
           (into (
-            Sub
-            (from (Return (value (Mapn (inputs (Incr (Named (uid (Test 0)))))))))
-            (via (Test 3))
-            (into (
-              Sub
-              (from (Return (value (Mapn (inputs ((Named (uid (Test 3)))))))))
-              (via (Test 4))
-              (into (
-                Return (
-                  value (
-                    Mapn (
-                      inputs (
-                        (Named (uid (Test 2)))
-                        (Named (uid (Test 4))))))))))))))))))
+            Return (
+              value (
+                Mapn (
+                  inputs (
+                    (Named (uid (Test 1)))
+                    (Named (uid (Test 2))))))))))))))
     computing!
     |}]
 ;;
@@ -217,7 +205,7 @@ let%expect_test "double-use inside supercomponent" =
     let i = opaque_const () graph in
     let dummy_value = dummy_value () in
     let subcomponent _graph =
-      let%map () = i
+      let%arr () = i
       and () = dummy_value in
       print_endline "more computing"
     in
@@ -237,23 +225,15 @@ let%expect_test "double-use inside supercomponent" =
         (via (Test 1))
         (into (
           Sub
-          (from (Return (value (Mapn (inputs ((Named (uid (Test 1)))))))))
+          (from (Return (value (Mapn (inputs (Incr (Named (uid (Test 0)))))))))
           (via (Test 2))
           (into (
-            Sub
-            (from (Return (value (Mapn (inputs (Incr (Named (uid (Test 0)))))))))
-            (via (Test 3))
-            (into (
-              Sub
-              (from (Return (value (Mapn (inputs ((Named (uid (Test 3)))))))))
-              (via (Test 4))
-              (into (
-                Return (
-                  value (
-                    Mapn (
-                      inputs (
-                        (Named (uid (Test 2)))
-                        (Named (uid (Test 4))))))))))))))))))
+            Return (
+              value (
+                Mapn (
+                  inputs (
+                    (Named (uid (Test 1)))
+                    (Named (uid (Test 2))))))))))))))
     computing!
     more computing
     more computing
@@ -264,13 +244,13 @@ let%expect_test "double-use with first use inside scope" =
   let component graph =
     let subcomponent graph =
       let path = Bonsai.path_id graph in
-      let%map path in
+      let%arr path in
       print_endline ("computing " ^ path);
       path
     in
     let a = subcomponent graph in
     let b = subcomponent graph in
-    let%map a and b in
+    let%arr a and b in
     a ^ " " ^ b
   in
   let handle =

@@ -28,8 +28,6 @@
 
 open Std
 
-let last_location = ref Location.none
-
 let { Logger.log } = Logger.for_section "locate"
 
 type config =
@@ -526,7 +524,37 @@ module Utils = struct
     | CMS _ | CMSI _ -> Mconfig.cmt_path config
 end
 
-let move_to filename artifact =
+let reroot_build_dir ~root path =
+  let sep =
+    try String.get Filename.dir_sep 0 with Invalid_argument _ -> '/'
+  in
+  let segments = path |> String.split_on_char ~sep in
+  let rec strip_prefix = function
+    | [] -> []
+    | "_build" :: _ as l -> l
+    | _ :: tl -> strip_prefix tl
+  in
+  match strip_prefix segments with
+  | [] -> path
+  | l ->
+    let sep = Printf.sprintf "%c" sep in
+    Filename.concat root (String.concat ~sep l)
+
+let sourcefile_for_ppx_sourcefile file =
+  match file |> String.split_on_char ~sep:'.' |> List.rev with
+  | ext :: "pp" :: rev_path -> (
+    (* If the source file was a post-processed file (.pp.mli?), use the
+          regular .mli? file for locate. *)
+    let file = ext :: rev_path |> List.rev |> String.concat ~sep:"." in
+    match
+      Misc.exact_file_exists ~dirname:(Filename.dirname file)
+        ~basename:(Filename.basename file)
+    with
+    | true -> Some file
+    | false -> None)
+  | _ -> None
+
+let move_to (config : Mconfig.t) filename artifact =
   let digest =
     (* [None] only for packs, and we wouldn't have a trie if the cmt was for a
        pack. *)
@@ -535,23 +563,17 @@ let move_to filename artifact =
         (Artifact.builddir artifact)
         (Option.get (Artifact.sourcefile artifact))
     in
-    match
-      sourcefile_in_builddir |> String.split_on_char ~sep:'.' |> List.rev
-    with
-    | ext :: "pp" :: rev_path -> (
-      (* If the source file was a post-processed file (.pp.mli?), use the
-         regular .mli? file for locate. *)
-      let sourcefile_in_builddir =
-        ext :: rev_path |> List.rev |> String.concat ~sep:"."
-      in
-      match
-        Misc.exact_file_exists
-          ~dirname:(Filename.dirname sourcefile_in_builddir)
-          ~basename:(Filename.basename sourcefile_in_builddir)
-      with
-      | true -> Digest.file sourcefile_in_builddir
-      | false -> Option.get (Artifact.source_digest artifact))
-    | _ -> Option.get (Artifact.source_digest artifact)
+    let sourcefile_in_builddir =
+      (* This workaround is meant to fix issues with Dune's BUILD_PREFIX_MAP. It
+         will not work when the [_build] folder is not located at the source
+         root. See [#1934](https://github.com/ocaml/merlin/issues/1934). *)
+      match config.merlin.source_root with
+      | None -> sourcefile_in_builddir
+      | Some root -> reroot_build_dir ~root sourcefile_in_builddir
+    in
+    match sourcefile_for_ppx_sourcefile sourcefile_in_builddir with
+    | Some raw_src -> Digest.file raw_src
+    | None -> Option.get (Artifact.source_digest artifact)
   in
   File_switching.move_to ~digest filename
 
@@ -565,7 +587,7 @@ let load_cmt ~config ?with_fallback:(_ = true) comp_unit =
     let artifact = Artifact.read path in
     let source_file = Artifact.sourcefile artifact in
     let source_file = Option.value ~default:"*pack*" source_file in
-    move_to path artifact;
+    move_to config.mconfig path artifact;
     Ok (source_file, artifact)
   | None -> Error ()
 
@@ -917,7 +939,7 @@ let find_definition_uid ~config ~env ~(decl : Env_lookup.item) path =
           ~with_fallback:false unit_name
       with
       | Ok (filename, artifact) ->
-        move_to filename artifact;
+        move_to config.mconfig filename artifact;
         log ~title:"read_unit_shape" "shapes loaded for %s" unit_name;
         Artifact.impl_shape artifact
       | Error () ->
@@ -982,15 +1004,26 @@ let from_path ~config ~env ~local_defs ~decl ?ident:_ path =
     match config.ml_or_mli with
     | `MLI -> (decl.uid, false)
     | `ML | `Smart -> (
-      let traverse_aliases = config.traverse_aliases in
-      let result = find_definition_uid ~config ~env ~decl path in
-      match uid_of_result ~traverse_aliases result with
-      | Some uid, approx -> (uid, approx)
-      | None, _approx ->
-        log ~title "No definition uid, falling back to the declaration uid: %a"
-          Logger.fmt
-          (Fun.flip Shape.Uid.print decl.uid);
-        (decl.uid, true))
+      match decl.uid with
+      | Predef _ | Internal -> (decl.uid, false)
+      | _ -> (
+        let traverse_aliases = config.traverse_aliases in
+        match find_definition_uid ~config ~env ~decl path with
+        | exception Not_found ->
+          log ~title
+            "No shape for path, falling back to the declaration uid: %a"
+            Logger.fmt
+            (Fun.flip Shape.Uid.print decl.uid);
+          (decl.uid, true)
+        | result -> (
+          match uid_of_result ~traverse_aliases result with
+          | Some uid, approx -> (uid, approx)
+          | None, _approx ->
+            log ~title
+              "No definition uid, falling back to the declaration uid: %a"
+              Logger.fmt
+              (Fun.flip Shape.Uid.print decl.uid);
+            (decl.uid, true))))
   in
   (* Step 1': Try refine Uid *)
   let impl_uid =
@@ -1120,10 +1153,16 @@ let from_string ~config ~env ~local_defs ~pos ?let_pun_behavior
   in
   Option.value_map ~f:from_lid ~default:(`Not_found (path, None)) lid
 
-let doc_from_uid ~config ~loc uid =
-  begin match uid with
-  | (Shape.Uid.Item { comp_unit; _ } | Shape.Uid.Compilation_unit comp_unit)
-    when not (Misc_utils.is_current_unit comp_unit) ->
+let doc_from_uid ~config ~loc (uid : Shape.Uid.t) =
+  let rec get_comp_unit uid =
+    match (uid : Shape.Uid.t) with
+    | Item { comp_unit; _ } | Compilation_unit comp_unit -> Some comp_unit
+    | Unboxed_version uid -> get_comp_unit uid
+    | Internal | Predef _ -> None
+  in
+  let comp_unit = get_comp_unit uid in
+  match comp_unit with
+  | Some comp_unit when not (Misc_utils.is_current_unit comp_unit) ->
     log ~title:"get_doc"
       "the doc (%a) you're looking for is in another\n\
       \      compilation unit (%s)"
@@ -1140,33 +1179,33 @@ let doc_from_uid ~config ~loc uid =
     end
   | _ ->
     (* Uid based search doesn't works in the current CU since Merlin's parser
-         does not attach doc comments to the typedtree *)
+       does not attach doc comments to the typedtree *)
     `Found_loc loc
-  end
 
-let doc_from_comment_list ~after_only ~buffer_comments loc =
+let doc_from_comment_list ~buffer_source ~after_only ~buffer_comments loc =
   (* When the doc we look for is in the current buffer or if search by uid
      has failed we use an alternative heuristic since Merlin's pure parser
      does not poulates doc attributes in the typedtree. *)
-  let comments =
+  let comments, source =
     match File_switching.where_am_i () with
     | None ->
       log ~title:"get_doc" "Using reader's comment (current buffer)";
-      buffer_comments
+      (buffer_comments, Some buffer_source)
     | Some cmt_path ->
       log ~title:"get_doc" "File switching: actually in %s" cmt_path;
       let artifact = Artifact.read cmt_path in
-      Artifact.comments artifact
+      (* [source] is the current buffer's text; it does not match the file
+         these comments come from. *)
+      (Artifact.comments artifact, None)
   in
   log ~title:"get_doc" "%a" Logger.fmt (fun fmt ->
-      Format.fprintf fmt "looking around %a inside: [\n" Location.print_loc
-        !last_location;
+      Format.fprintf fmt "looking around %a inside: [\n" Location.print_loc loc;
       List.iter comments ~f:(fun (c, l) ->
           Format.fprintf fmt "  (%S, %a);\n" c Location.print_loc l);
       Format.fprintf fmt "]\n");
-  match Ocamldoc.associate_comment ~after_only comments loc !last_location with
-  | None, _ -> `No_documentation
-  | Some doc, _ -> `Found doc
+  match Ocamldoc.associate_comments ~source ~after_only comments loc with
+  | None -> `No_documentation
+  | Some doc -> `Found doc
 
 (* Get doc relies on different heuristics depending on the situation:
    - First it locates the declaration.
@@ -1176,10 +1215,9 @@ let doc_from_comment_list ~after_only ~buffer_comments loc =
      - else a lookup is performed in the [uid_to_decl] table
    - If the uid-based search failed we fallback on the [doc_from_comment_list]
      heuristic that uses location to select comments in a list. *)
-let get_doc ~config:mconfig ~env ~local_defs ~comments ~pos =
+let get_doc ~buffer_source ~config:mconfig ~env ~local_defs ~comments ~pos =
   File_switching.reset ();
   fun path ->
-    let_ref last_location Location.none @@ fun () ->
     let config = { mconfig; ml_or_mli = `MLI; traverse_aliases = true } in
     let doc_from_uid_result =
       match path with
@@ -1218,22 +1256,27 @@ let get_doc ~config:mconfig ~env ~local_defs ~comments ~pos =
           | Typedtree.Constructor _ | Label _ -> true
           | _ -> false
         in
-        doc_from_comment_list ~after_only ~buffer_comments:comments loc.loc)
+        doc_from_comment_list ~buffer_source ~after_only
+          ~buffer_comments:comments loc.loc)
     | `Found_loc loc ->
       (* based on https://v2.ocaml.org/manual/doccomments.html#ss:label-comments: *)
       let browse = Mbrowse.of_typedtree local_defs in
-      let _, deepest_before =
-        Mbrowse.(leaf_node @@ deepest_before loc.Location.loc_start [ browse ])
+      (* We inspect the browse tree at the loc of the delcaration to figure out what kind
+         of declaration it is. Note that the head of the browse tree might be a node
+         inside the declaration rather than the declaration itself. *)
+      let declaration =
+        Mbrowse.deepest_before loc.Location.loc_start [ browse ]
+        |> List.map ~f:snd
       in
       let after_only =
-        begin match deepest_before with
-        | Browse_raw.Constructor_declaration _ -> true
-        (* The remaining `true` cases are currently not reachable *)
-        | Label_declaration _ | Record_field _ | Row_field _ -> true
+        match declaration with
+        | Constructor_declaration _ :: _ -> true
+        | Core_type _ :: Constructor_declaration _ :: _ -> true
+        | Core_type _ :: Core_type _ :: Label_declaration _ :: _ -> true
         | _ -> false
-        end
       in
-      doc_from_comment_list ~after_only ~buffer_comments:comments loc
+      doc_from_comment_list ~buffer_source ~after_only ~buffer_comments:comments
+        loc
     | `Builtin _ ->
       begin match path with
       | `User_input path -> `Builtin path

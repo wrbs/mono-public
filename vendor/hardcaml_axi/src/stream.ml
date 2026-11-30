@@ -35,14 +35,6 @@ module Make_expert (X : Config_expert) = struct
     let to_untyped { tvalid; tdata; tkeep; tstrb; tlast; tuser } =
       { Stream_untyped.Source.tvalid; tdata; tkeep; tstrb; tlast; tuser }
     ;;
-
-    module Clocked = struct
-      let of_untyped { Source_untyped.tvalid; tdata; tkeep; tstrb; tlast; tuser } =
-        let x = { tvalid; tdata; tkeep; tstrb; tlast; tuser } in
-        Of_clocked_signal.assert_widths x;
-        x
-      ;;
-    end
   end
 
   let add_properties
@@ -52,10 +44,10 @@ module Make_expert (X : Config_expert) = struct
     ~(dest : _ Dest.t)
     scope
     =
-    if Scope.trace_properties scope
+    if (Scope.trace_properties scope).enable_ltl
     then (
       let open Signal in
-      let open Property.LTL in
+      let open Property.LTL.Formula in
       let make_ap name signal = Scope.make_ltl_ap scope (prefix ^ name) signal in
       let ap_tvalid = make_ap "tvalid" source.tvalid in
       let ap_tready = make_ap "tready" dest.tready in
@@ -71,11 +63,11 @@ module Make_expert (X : Config_expert) = struct
       Scope.add_ltl_property
         scope
         "tvalid until tready"
-        (g (ap_tvalid ==>: r ap_tready ap_tvalid));
+        (Property.LTL.asserts (g (ap_tvalid ==>: r ap_tready ap_tvalid)));
       Scope.add_ltl_property
         scope
         "tlast remains until ready"
-        (g (ap_tlast ==>: r ap_tready ap_tlast));
+        (Property.LTL.asserts (g (ap_tlast ==>: r ap_tready ap_tlast)));
       (* Generates one LTL property per bit to ensure that bit doesn't change when tvalid
          is high until after we see a tready. Can't be just a single LTL property as that
          would require 2^number_of_bits states *)
@@ -86,11 +78,11 @@ module Make_expert (X : Config_expert) = struct
           &: g (ap_tvalid &: ~:ap ==>: (r ap_tready ~:ap |: u ~:ap ap_clear))
         in
         let signal_name signal = List.hd_exn (Signal.names signal) in
-        let ap_name = Property.LTL.to_string ~name:signal_name ap in
+        let ap_name = to_string ~proposition:signal_name ap in
         Scope.add_ltl_property
           scope
           [%string "tvalid waits for tready without %{ap_name} changing"]
-          prop))
+          (Property.LTL.asserts prop)))
   ;;
 
   module Chain = struct

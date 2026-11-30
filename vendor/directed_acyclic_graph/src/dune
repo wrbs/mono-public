@@ -1,0 +1,6 @@
+(library
+ (name directed_acyclic_graph)
+ (public_name directed_acyclic_graph)
+ (libraries async_kernel core)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

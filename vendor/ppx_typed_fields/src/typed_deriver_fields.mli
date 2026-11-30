@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 (*=Generate a Typed_fields(_t | of_x) structure item given a specific implementation

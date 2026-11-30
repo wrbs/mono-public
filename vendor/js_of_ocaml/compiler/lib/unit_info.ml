@@ -59,13 +59,13 @@ let of_cmo (cmo : Ocaml_compiler.Cmo_format.t) =
       | `Disabled | `Jspi | `Native -> true
       | `Cps | `Double_translation -> false)
     && List.exists (Cmo_format.primitives cmo) ~f:(function
-      | "%resume"
+      | "%continue"
+      | "%discontinue"
+      | "%discontinue_with_backtrace"
       | "%reperform"
       | "%perform"
       | "%with_stack"
-      | "%with_stack_bind"
-      | "%with_stack_preemptible"
-      | "%with_stack_bind_preemptible" -> true
+      | "%with_stack_preemptible" -> true
       | _ -> false)
   in
   let force_link = Cmo_format.force_link cmo in

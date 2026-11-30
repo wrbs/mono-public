@@ -1,15 +1,8 @@
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 
 (*$ open Base *)
 (*$*)
-
-let ghostify =
-  object
-    inherit Ast_traverse.map
-    method! location loc = { loc with loc_ghost = true }
-  end
-;;
 
 let clear_non_builtin_attributes =
   object
@@ -44,8 +37,8 @@ module Supported_axis = struct
     [@@deriving compare ~localize, sexp_of]
   end
 
-  include Comparable.Make (T)
   include T
+  module Set = Set.Make (T)
 
   let of_modal_mod : Ppxlib_jane.mode -> t Or_error.t = function
     | Mode "portable" -> Ok Portable
@@ -193,7 +186,7 @@ let axes_to_ignore modalities =
       | "forkable" -> Some Forkable
       | "unyielding" -> Some Unyielding
       | _ -> None)
-  |> Set.of_list (module Supported_axis)
+  |> Supported_axis.Set.of_list
 ;;
 
 let crossing_axes_is_implied_by_immutable_data axes =
@@ -220,7 +213,7 @@ let has_unsafe_allow_any_mode_crossing attributes =
 let type_with_builtin_cross_checking ty ~axes_to_cross ~axes_to_ignore =
   let axes_to_check_crossing =
     List.filter axes_to_cross ~f:(fun { txt = axis_to_cross; _ } ->
-      not (Set.mem axes_to_ignore axis_to_cross))
+      not (Supported_axis.Set.mem axes_to_ignore axis_to_cross))
   in
   let loc = { ty.ptyp_loc with loc_ghost = true } in
   match axes_to_check_crossing with
@@ -233,7 +226,7 @@ let type_with_builtin_cross_checking ty ~axes_to_cross ~axes_to_ignore =
         (Some
            { pjka_desc =
                Pjk_mod
-                 ( { pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, [])
+                 ( { pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc }
                    ; pjka_loc = loc
                    }
                  , List.map axes_to_check_crossing ~f:(fun axis ->
@@ -371,8 +364,7 @@ let rewrite_tydecls (tydecls : type_declaration list) ~loc
             match jkind with
             | { pjka_desc =
                   Pjk_mod
-                    ( { pjka_desc = Pjk_abbreviation ({ txt = Lident "value"; _ }, _); _ }
-                    , mods )
+                    ({ pjka_desc = Pjk_abbreviation { txt = Lident "value"; _ }; _ }, mods)
               ; _
               } ->
               let%bind axes =
@@ -385,13 +377,13 @@ let rewrite_tydecls (tydecls : type_declaration list) ~loc
                 |> Result.all
               in
               Ok axes
-            | { pjka_desc = Pjk_abbreviation ({ txt = Lident "immutable_data"; _ }, _)
+            | { pjka_desc = Pjk_abbreviation { txt = Lident "immutable_data"; _ }
               ; pjka_loc = loc
               } -> Ok (immutable_data ~loc)
-            | { pjka_desc = Pjk_abbreviation ({ txt = Lident "mutable_data"; _ }, _)
+            | { pjka_desc = Pjk_abbreviation { txt = Lident "mutable_data"; _ }
               ; pjka_loc = loc
               } -> Ok (mutable_data ~loc)
-            | { pjka_desc = Pjk_abbreviation ({ txt = Lident "sync_data"; _ }, _)
+            | { pjka_desc = Pjk_abbreviation { txt = Lident "sync_data"; _ }
               ; pjka_loc = loc
               } -> Ok (sync_data ~loc)
             | { pjka_loc = loc; _ } ->
@@ -535,7 +527,6 @@ let create_extension_str ~loc rec_flag original_tydecls =
             ; ptype_attributes = attributes
             })
       |> Ast_builder.Default.pstr_type rec_flag ~loc
-      |> ghostify#structure_item
     in
     [%stri
       include struct
@@ -547,6 +538,7 @@ let create_extension_str ~loc rec_flag original_tydecls =
 
         [%%i decl_for_deriving_ppxes]
       end]
+    |> Ppx_helpers.ghoster#structure_item
   | Error (err, err_loc) ->
     List.iter ~f:Attribute.explicitly_drop#type_declaration original_tydecls;
     let err = Location.error_extensionf ~loc:err_loc "%s" (Error.to_string_hum err) in

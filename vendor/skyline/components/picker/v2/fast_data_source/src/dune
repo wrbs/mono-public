@@ -1,0 +1,10 @@
+(library
+ (name skyline_typeahead_fast_data_source)
+ (public_name skyline.typeahead_fast_data_source)
+ (preprocessor_deps ../typeahead_worker/bin/typeahead_worker.bc.js)
+ (preprocess
+  (pps ppx_embed_file ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai))
+ (libraries am_running_how_js bonsai_web core js_of_ocaml
+   private_skyline_prelude skyline_picker_v2
+   skyline_picker_v2_typeahead_search_worker_protocol
+   skyline_picker_v2_typeahead_search_worker_state web_worker))

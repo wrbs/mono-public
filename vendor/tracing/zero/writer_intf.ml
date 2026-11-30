@@ -66,8 +66,8 @@ module type S = sig
 
   module Tick_translation = Tick_translation
 
-  val make_tick_translation : unit -> local_ Tick_translation.t
-  val write_tick_initialization : t -> local_ Tick_translation.t -> unit
+  val make_tick_translation : unit -> Tick_translation.t @ local
+  val write_tick_initialization : t -> Tick_translation.t @ local -> unit
   val make_and_write_tick_translation : t -> unit
 
   module String_id : sig
@@ -265,16 +265,14 @@ module type S = sig
 
         Useful for preserving the string ID usage of parsed traces in a way that can lead
         to exact byte equality after a round trip through parsing and writing. *)
-    val set_string_slot : t -> slot:int -> local_ string -> String_id.t
+    val set_string_slot : t -> slot:int -> string @ local -> String_id.t
 
     (** Immediately ask the destination for a new buffer even if the current one isn't
         full. This is intended for use by the probe infrastructure when a destination for
         the global writer is initialized. *)
     val force_switch_buffers : t -> unit
 
-    (** Finish all pending writes to underlying buffer.
-
-        This is currently only intended for use by tests. *)
+    (** Finish all pending writes to underlying buffer. *)
     val flush : t -> unit
 
     (** Refreshes the buffer when its freshness interval has elapsed. You should call this
@@ -293,14 +291,14 @@ module type S = sig
 
     type header
 
-    val globalize_header : local_ header -> header
-    val set_name : header:local_ header -> name:String_id.t -> local_ header
-    val update_size_for_name : header:local_ header -> name:string -> local_ header
+    val globalize_header : header @ local -> header
+    val set_name : header:header @ local -> name:String_id.t -> header @ local
+    val update_size_for_name : header:header @ local -> name:string -> header @ local
 
     val update_size_for_inline_string
-      :  header:local_ header
+      :  header:header @ local
       -> inline_string:string
-      -> local_ header
+      -> header @ local
 
     (** For use with [precompute_header_and_size] *)
     module Event_type : sig
@@ -338,7 +336,7 @@ module type S = sig
       -> thread:Thread_id.t
       -> category:String_id.t
       -> name:String_id.t
-      -> local_ header
+      -> header @ local
 
     (** Provides a way to get the [String_id.t] of the slots that are reserved for higher
         level libraries. *)
@@ -349,15 +347,15 @@ module type S = sig
         when they cannot be interned globally. Unlike [set_temp_string_slot], strings
         interned to these slots are valid *only* immediately after interning, as the slot
         will be reused in subsequent probes. *)
-    val set_dyn_slot : t -> slot:int -> local_ string -> String_id.t
+    val set_dyn_slot : t -> slot:int -> string @ local -> String_id.t
 
     (** Like [set_dyn_slot] but optimised to write a 16-byte (2-word) value. It bypasses
         the variable-length string interning path and writes directly into the slot. *)
     val set_dyn_slot_2_int64s
       :  t
       -> slot:int
-      -> local_ Int64.t
-      -> local_ Int64.t
+      -> Int64.t @ local
+      -> Int64.t @ local
       -> String_id.t
 
     (** Write an event using a pre-composed header, and using less safety checking than
@@ -374,18 +372,18 @@ module type S = sig
         corectness of arguments, which can result in invalid trace files if the arguments
         written don't match the header. Users of this function must use
         [Write_arg_unchecked] because it doesn't set the necessary state for checking. *)
-    val write_from_header_with_tsc : t -> header:local_ header -> unit
+    val write_from_header_with_tsc : t -> header:header @ local -> unit
 
     (** Same as [write_from_header_with_tsc] but returns ticks. See
         [Tracing.Writer.write_duration_instant]. *)
-    val write_from_header_and_get_tsc : t -> header:local_ header -> Time_stamp_counter.t
+    val write_from_header_and_get_tsc : t -> header:header @ local -> Time_stamp_counter.t
 
     (** Unchecked writing of the result of [write_from_header_and_get_tsc] after the
         arguments. *)
     val write_tsc : t -> Time_stamp_counter.t -> unit
 
     (** Unchecked write of a string stream. *)
-    val write_string_stream : t -> local_ string -> unit
+    val write_string_stream : t -> string @ local -> unit
 
     (** Unchecked write of a correlation id to complete an async event. *)
     val write_async_id : t -> int -> unit

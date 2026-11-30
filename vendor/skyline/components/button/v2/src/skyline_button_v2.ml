@@ -91,27 +91,27 @@ module Style = struct
       let border_radius = if rounded then height / 2 else 4 in
       let min_width = if slim then 0 else height in
       {%css|
-        border-radius: %{`Px border_radius#Css_gen.Length};
-        min-height: %{`Px height#Css_gen.Length};
-        min-width: %{`Px min_width#Css_gen.Length};
+        border-radius: #{`Px border_radius#Css_gen.Length};
+        min-height: #{`Px height#Css_gen.Length};
+        min-width: #{`Px min_width#Css_gen.Length};
 
         /* Button group support: adjust border-radius when inside a button group */
         [data-skyline-button-group] > & {
           border-radius: 0;
         }
         [data-skyline-button-group] > &:first-child {
-          border-top-left-radius: %{`Px border_radius#Css_gen.Length};
-          border-bottom-left-radius: %{`Px border_radius#Css_gen.Length};
+          border-top-left-radius: #{`Px border_radius#Css_gen.Length};
+          border-bottom-left-radius: #{`Px border_radius#Css_gen.Length};
         }
         [data-skyline-button-group] > &:last-child {
-          border-top-right-radius: %{`Px border_radius#Css_gen.Length};
-          border-bottom-right-radius: %{`Px border_radius#Css_gen.Length};
+          border-top-right-radius: #{`Px border_radius#Css_gen.Length};
+          border-bottom-right-radius: #{`Px border_radius#Css_gen.Length};
         }
         [data-skyline-button-group] > &:not(:first-child) {
           border-left-width: 0;
         }
         [data-skyline-button-group] > &:only-child {
-          border-radius: %{`Px border_radius#Css_gen.Length};
+          border-radius: #{`Px border_radius#Css_gen.Length};
         }
       |}
     in
@@ -121,7 +121,7 @@ module Style = struct
       Attr.many
         [ height_dependent 18
         ; {%css|
-            padding: 0px %{`Px padding_x#Css_gen.Length};
+            padding: 0px #{`Px padding_x#Css_gen.Length};
             gap: 2px;
             font-size: 12px;
             line-height: 16px;
@@ -132,7 +132,7 @@ module Style = struct
       Attr.many
         [ height_dependent 24
         ; {%css|
-            padding: 3px %{`Px padding_x#Css_gen.Length};
+            padding: 3px #{`Px padding_x#Css_gen.Length};
             gap: 2px;
             font-size: 12px;
             line-height: 16px;
@@ -143,7 +143,7 @@ module Style = struct
       Attr.many
         [ height_dependent 28
         ; {%css|
-            padding: 3px %{`Px padding_x#Css_gen.Length};
+            padding: 3px #{`Px padding_x#Css_gen.Length};
             gap: 4px;
             font-size: 14px;
             line-height: 20px;
@@ -154,7 +154,7 @@ module Style = struct
       Attr.many
         [ height_dependent 32
         ; {%css|
-            padding: 3px %{`Px padding_x#Css_gen.Length};
+            padding: 3px #{`Px padding_x#Css_gen.Length};
             gap: 4px;
             font-size: 16px;
             line-height: 24px;
@@ -172,7 +172,10 @@ module Style = struct
         outline-offset: 2px;
 
         @media not (prefers-reduced-motion: reduce) {
-          transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease,
+          transition:
+            background 0.2s ease,
+            color 0.2s ease,
+            border-color 0.2s ease,
             opacity 0.2s ease;
         }
 
@@ -414,7 +417,7 @@ module Icon = struct
     {%html|
       <Bonsai_web_icon.view
         *{[ Style.Icon.Stylesheet.icon; Attr.many attrs ]}
-        ~size:%{(`Var Style.Icon.Stylesheet.For_referencing.size)}
+        ~size:%{`Var Style.Icon.Stylesheet.For_referencing.size}
         ~icon
       />
     |}
@@ -433,13 +436,19 @@ let spinner () =
   |}
 ;;
 
-let loading_overlay children =
+let loading_overlay ~message children =
   match Am_running_how_js.am_running_how with
-  | `Node_test | `Node_jsdom_test -> {%html|Loading...|}
+  | `Node_test | `Node_jsdom_test -> Option.value message ~default:{%html|Loading...|}
   | `Browser | `Browser_test | `Browser_benchmark | `Node | `Node_benchmark ->
+    let message = Option.value message ~default:(Node.text " Loading ") in
     {%html|
-      <><span %{Style.Loading.container}><%{spinner} />#{" Loading "}</span
-        ><span %{Style.Loading.hidden_children}>*{children}</span></>
+      <>
+        <span %{Style.Loading.container}>
+          <%{spinner} />
+          %{message}
+        </span>
+        <span %{Style.Loading.hidden_children}>*{children}</span>
+      </>
     |}
 ;;
 
@@ -474,12 +483,13 @@ let contains_type_attribute attr =
 let view
   ?test_selector
   ?(attrs = [])
-  ?(size = `Md)
+  ?(size = `Sm)
   ?(slim = false)
   ?(variant = Variant.Filled)
   ?(rounded = false)
   ?(disabled = false)
   ?(loading = Loading.No)
+  ?loading_message
   ?(intent : Skyline_intent.t = `Secondary)
   ?tooltip
   ?tooltip_position
@@ -490,7 +500,9 @@ let view
   =
   let on_click = Loading.wrap_on_click ~on_click loading in
   let loading = Loading.is_loading loading in
-  let children = if loading then [ loading_overlay children ] else children in
+  let children =
+    if loading then [ loading_overlay ~message:loading_message children ] else children
+  in
   let disabled = disabled || loading in
   let attrs =
     let type_attr =
@@ -536,10 +548,22 @@ let view
         children
       | true, New_tab_or_window -> with_external_link_indicator children
     in
-    {%html|<a *{[href_and_target url target; Attr.many (button_attrs ~children)]}>*{children}</a>|}
+    {%html|
+      <a *{[ href_and_target url target; Attr.many (button_attrs ~children) ]}>
+        *{children}
+      </a>
+    |}
   | _ ->
     let on_click = if disabled then Effect.Ignore else on_click in
-    {%html|<button *{ [Attr.on_click (fun _ -> on_click); Attr.many (button_attrs ~children)]}>*{children}</button>|}
+    {%html|
+      <button
+        *{[ Attr.on_click_js_of_ocaml (fun _ -> on_click)
+          ; Attr.many (button_attrs ~children)
+          ]}
+      >
+        *{children}
+      </button>
+    |}
 ;;
 
 module Copy = struct
@@ -569,43 +593,51 @@ module Copy = struct
   let view
     ?test_selector
     ?(attrs = [])
-    ?size
+    ?(size = `Sm)
     ?slim
     ?variant
     ?rounded
     ?disabled
     ?(loading = false)
+    ?loading_message
     ?intent
+    ?tooltip
     ?(on_copied_tooltip = "Copied!")
-    ?on_copied_tooltip_position
+    ?tooltip_position
     ?type_attr
     children
     ~state
     =
-    let ~on_click, ~tooltip, ~children =
+    let ~on_click, ~tooltip_attr, ~children =
       match state with
       | `Copied ->
-        let tooltip =
+        let tooltip_attr =
           (* We use `Always_show because the user is already hovering over the button. *)
           Node.text on_copied_tooltip
-          |> Skyline_tooltip_v2.attr
-               ?position:on_copied_tooltip_position
-               ~behavior:`Always_show
+          |> Skyline_tooltip_v2.attr ?position:tooltip_position ~behavior:`Always_show
         in
-        ~on_click:Effect.Ignore, ~tooltip, ~children:[ on_copy_overlay children ]
-      | `Idle on_click -> ~on_click, ~tooltip:Attr.empty, ~children
+        ~on_click:Effect.Ignore, ~tooltip_attr, ~children:[ on_copy_overlay children ]
+      | `Idle on_click ->
+        let tooltip_attr =
+          match tooltip with
+          | Some tooltip ->
+            Node.text tooltip |> Skyline_tooltip_v2.attr ?position:tooltip_position
+          | None -> Attr.empty
+        in
+        ~on_click, ~tooltip_attr, ~children
     in
     let loading = if loading then Loading.Yes else Loading.No in
     view
       ?test_selector
-      ?size
+      ~size
       ?slim
       ?variant
       ?rounded
       ?disabled
       ~loading
+      ?loading_message
       ?intent
-      ~attrs:(tooltip :: attrs)
+      ~attrs:(tooltip_attr :: attrs)
       ?type_attr
       children
       ~on_click

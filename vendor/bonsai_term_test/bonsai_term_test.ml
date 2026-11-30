@@ -115,7 +115,7 @@ let create_handle_generic
   ?(capability = Capability.Not_ansi)
   ~(to_view_with_handler : a -> View.With_handler.t)
   ~(handle_incoming : a -> incoming -> unit Effect.t)
-  (app : dimensions:Dimensions.t Bonsai.t -> local_ Bonsai.graph -> a Bonsai.t)
+  (app : dimensions:Dimensions.t Bonsai.t -> Bonsai.graph @ local -> a Bonsai.t)
   =
   let module Outer_result_spec = Result_spec in
   let module Result_spec = struct

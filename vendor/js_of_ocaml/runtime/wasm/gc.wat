@@ -22,7 +22,7 @@
    (import "fail" "caml_invalid_argument"
       (func $caml_invalid_argument (param (ref eq))))
 
-   (type $float (struct (field f64)))
+   (type $float (struct (field $f f64)))
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
 
@@ -44,7 +44,7 @@
       (array.new_fixed $block 4 (ref.i31 (i32.const 0))
          (local.get $f) (local.get $f) (local.get $f)))
 
-(@if (>= ocaml_version (5 5 0))
+(@if (>= $ocaml_version (5 5 0))
 (@then
    (export "caml_gc_quick_stat" (func $caml_gc_stat))
    (func $caml_gc_stat (export "caml_gc_stat")
@@ -176,4 +176,18 @@
    (func (export "caml_gc_tweak_list_active")
       (param (ref eq)) (result (ref eq))
       (ref.i31 (i32.const 0)))
+
+(@if (>= $ocaml_version (5 6 0))
+(@then
+   (global $caml_runtime_hashtbl_randomized (mut i32) (i32.const 0))
+
+   (func (export "caml_runtime_hashtbl_randomize")
+      (param (ref eq)) (result (ref eq))
+      (global.set $caml_runtime_hashtbl_randomized (i32.const 1))
+      (ref.i31 (i32.const 0)))
+
+   (func (export "caml_runtime_hashtbl_is_randomized")
+      (param (ref eq)) (result (ref eq))
+      (ref.i31 (global.get $caml_runtime_hashtbl_randomized)))
+))
 )

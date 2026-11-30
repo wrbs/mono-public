@@ -230,7 +230,7 @@ let parameter_may_be_non_value params =
       | Ptyp_var (_, Some jkind) -> begin
          match jkind.pjka_desc with
          | Pjk_default
-         | Pjk_abbreviation ({ txt = Lident "value"; _ }, []) -> false
+         | Pjk_abbreviation { txt = Lident "value"; _ } -> false
          | _ -> true
         end
       | _ -> false)

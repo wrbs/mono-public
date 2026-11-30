@@ -366,7 +366,22 @@ let make_int width =
     include T
 
     (* Cannot use include functor here. *)
-    module Packed = Make (T)
+    module Packed = struct
+      module Packed_with_default_names = Make (T)
+      include Packed_with_default_names
+
+      include
+        Hardcaml_kernel.Interface.Update
+          (Packed_with_default_names)
+          (struct
+            let port_names_and_widths =
+              assert (Array.length port_names_and_widths = 2);
+              [| "lo", snd port_names_and_widths.(0)
+               ; "hi", snd port_names_and_widths.(1)
+              |]
+            ;;
+          end)
+    end
   end
   in
   (module M : Packed_int)

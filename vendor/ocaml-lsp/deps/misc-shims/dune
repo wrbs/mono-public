@@ -1,0 +1,8 @@
+(library
+ (name ocaml_lsp_misc_shims)
+ (package lsp)
+ (modules ocaml_lsp_misc_shims)
+ (libraries base core ppx_string
+  (select ocaml_lsp_misc_shims.ml from
+   (basement -> ocaml_lsp_misc_shims.core-v0.18.ml)
+   (-> ocaml_lsp_misc_shims.core-v0.17.ml))))

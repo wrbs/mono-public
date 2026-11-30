@@ -12,13 +12,10 @@ build: [
 ]
 depends: [
   "ocaml" {>= "5.2.0"}
-  "async"
   "base"
   "basement"
   "capsule"
   "capsule0"
-  "core"
-  "handled_effect"
   "portable"
   "portable_lockfree_htbl"
   "portable_mpmc_queue"
@@ -26,6 +23,7 @@ depends: [
   "ppx_debug_assert"
   "ppx_inline_test"
   "ppx_jane"
+  "ppx_let_mutable"
   "ppx_sexp_conv"
   "ppx_sexp_value"
   "ppx_shorthand"

@@ -5,4 +5,4 @@ type t =
   | Text
   | Processing_instruction
   | Node
-[@@deriving sexp_of, compare, enumerate, variants, string]
+[@@deriving sexp_of, compare ~localize, enumerate, variants, string]

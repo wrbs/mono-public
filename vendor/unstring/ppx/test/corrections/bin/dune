@@ -1,0 +1,6 @@
+(executables
+ (modes byte exe)
+ (names ppx)
+ (libraries ppx_unstring ppxlib)
+ (link_flags -linkall)
+ (preprocess no_preprocessing))

@@ -1,4 +1,6 @@
-type t
+@@ portable
+
+type t : mutable_data
 
 val create : int -> t
 val of_bigstring : off:int -> len:int -> Bigstringaf.t -> t

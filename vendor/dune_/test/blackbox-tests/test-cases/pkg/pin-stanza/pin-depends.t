@@ -1,8 +1,6 @@
 Setting the source of a package to a non dune package with pin-depends should
 respect the pin-depends
 
-  $ . ../helpers.sh
-
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -30,7 +28,7 @@ respect the pin-depends
   > build: [ "echo" "bar" ]
   > EOF
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - bar.1.0.0
   - foo.dev

@@ -4,8 +4,6 @@ open Event_driven_sim
 module type Logic_S = Logic.S
 
 module M = With_interface_intf.M
-module Config = With_interface_intf.Config
-module Sim_mode = With_interface_intf.Sim_mode
 
 module Make
     (Logic : Logic_S)
@@ -27,8 +25,20 @@ struct
     ; memories : Logic.t Hardcaml.Private.Simulation_memory.t list String.Map.t
     }
 
-  let create_clock ?initial_delay ~(here : [%call_pos]) ~time signal =
-    Simulator.create_clock ?initial_delay ~here ~time ~toggle:Logic.( ~: ) signal
+  let create_clock
+    ?initial_delay
+    ?(initial_level = Logic.gnd)
+    ~(here : [%call_pos])
+    ~time
+    signal
+    =
+    Simulator.create_clock
+      ?initial_delay
+      ~initial_level
+      ~here
+      ~time
+      ~toggle:Logic.( ~: )
+      signal
   ;;
 
   let traced = Hardcaml.Cyclesim.Private.Traced_nodes.create
@@ -68,7 +78,7 @@ struct
           ~combinational_ops_database
           ~random_initializer:None
           ~config_options:hybrid_sim_options
-      | Evsim -> Ops.circuit_to_processes circuit ~combine_wires:config.combine_wires
+      | Evsim -> Ops.circuit_to_processes ~config circuit
     in
     let port base_signal mangled_names =
       { Port.signal = Ops.find_sim_signal ops base_signal; base_signal; mangled_names }

@@ -102,8 +102,8 @@ let%expect_test "client 60s, server 60s" =
   [%expect
     {|
     c_to_s
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -116,9 +116,12 @@ let%expect_test "client 60s, server 60s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     s_to_c
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -131,20 +134,29 @@ let%expect_test "client 60s, server 60s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     c_to_s
-    0500 0000 0000 0000    length= 5 (64-bit LE)
-    07                       body= Metadata_v2
+    0800 0000 0000 0000    length= 8 (64-bit LE)
+    0e                       body= Metadata_v4
     00                             identification= Null
     01                                       menu= This
     00                                              descriptions= Array: 0 items
+    01                                                     kinds= This
+    00                                                             Array: 0 items
     00                                                   digests= Null
+    00                                   metadata= Null
     s_to_c
-    0500 0000 0000 0000    length= 5 (64-bit LE)
-    07                       body= Metadata_v2
+    0800 0000 0000 0000    length= 8 (64-bit LE)
+    0e                       body= Metadata_v4
     00                             identification= Null
     01                                       menu= This
     00                                              descriptions= Array: 0 items
+    01                                                     kinds= This
+    00                                                             Array: 0 items
     00                                                   digests= Null
+    00                                   metadata= Null
     ((client_conn (Ok _)) (server_conn (Ok _)))
     (client_menu_from_server (_))
     (server_menu_from_client (_))
@@ -157,8 +169,8 @@ let%expect_test "client 0s, server 60s" =
   [%expect
     {|
     c_to_s
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -171,9 +183,12 @@ let%expect_test "client 0s, server 60s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     s_to_c
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -186,6 +201,9 @@ let%expect_test "client 0s, server 60s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     ((client_conn
       (Error (handshake_error.ml.Handshake_error (Timeout <created-directly>))))
      (server_conn
@@ -201,8 +219,8 @@ let%expect_test "client 60s, server 0s" =
   [%expect
     {|
     c_to_s
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -215,9 +233,12 @@ let%expect_test "client 60s, server 0s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     s_to_c
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -230,6 +251,9 @@ let%expect_test "client 60s, server 0s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     ((client_conn
       (Error
        (handshake_error.ml.Handshake_error
@@ -245,8 +269,8 @@ let%expect_test "client 0s, server 0s" =
   [%expect
     {|
     c_to_s
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -259,9 +283,12 @@ let%expect_test "client 0s, server 0s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     s_to_c
-    1100 0000 0000 0000    length= 17 (64-bit LE)
-    0c                       body= List: 12 items
+    1800 0000 0000 0000    length= 24 (64-bit LE)
+    0f                       body= List: 15 items
     fd52 5043 00                    0: 4411474 (int)
     01                              1: 1 (int)
     02                              2: 2 (int)
@@ -274,6 +301,9 @@ let%expect_test "client 0s, server 0s" =
     09                              9: 9 (int)
     0a                             10: 10 (int)
     0b                             11: 11 (int)
+    0c                             12: 12 (int)
+    0d                             13: 13 (int)
+    fd56 5247 00                   14: 4674134 (int)
     ((client_conn
       (Error (handshake_error.ml.Handshake_error (Timeout <created-directly>))))
      (server_conn

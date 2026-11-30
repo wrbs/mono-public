@@ -1,4 +1,6 @@
-open! Base
+open StdLabels
+module Sexp = Sexplib0.Sexp
+module Sexp_conv = Sexplib0.Sexp_conv
 
 type t =
   | Pascal_case
@@ -42,6 +44,16 @@ let to_string = function
 
 let can_be = lazy (List.map all ~f:to_string)
 
+exception Of_string_failure of Sexp.t
+
+let () =
+  Sexplib0.Sexp_conv.Exn_converter.add
+    [%extension_constructor Of_string_failure]
+    (function
+    | Of_string_failure sexp -> sexp
+    | _ -> assert false)
+;;
+
 let of_string = function
   | "PascalCase" -> Pascal_case
   | "camelCase" -> Camel_case
@@ -61,12 +73,16 @@ let of_string = function
   | "UPPER SENTENCE CASE" -> Upper_sentence_case
   | "aLtErNaTiNg sEnTeNcE CaSe" -> Alternating_sentence_case
   | s ->
-    raise_s
-      (List
-         [ Atom "Capitalization.of_string: invalid capitalization string"
-         ; List [ Atom "s"; Atom s ]
-         ; List [ Atom "can_be"; [%sexp_of: string list] (Lazy.force can_be) ]
-         ])
+    raise
+      (Of_string_failure
+         (List
+            [ Atom "Capitalization.of_string: invalid capitalization string"
+            ; List [ Atom "s"; Atom s ]
+            ; List
+                [ Atom "can_be"
+                ; Sexp_conv.sexp_of_list Sexp_conv.sexp_of_string (Lazy.force can_be)
+                ]
+            ]))
 ;;
 
 module Case = struct
@@ -76,8 +92,8 @@ module Case = struct
 
   let apply t c =
     match t with
-    | Upper -> Char.uppercase c
-    | Lower -> Char.lowercase c
+    | Upper -> Char.uppercase_ascii c
+    | Lower -> Char.lowercase_ascii c
   ;;
 end
 
@@ -167,24 +183,28 @@ let case_for_position t ~position ~parity =
 let%template apply_to_snake_case' s ~case_for_position ~separator =
   let output_size =
     match separator with
-    | None -> String.length s - String.count s ~f:(([%equal: char] [@mode local]) '_')
+    | None ->
+      String.fold_left s ~init:0 ~f:(fun acc char ->
+        match char with
+        | '_' -> acc
+        | _ -> acc + 1)
     | Some _ -> String.length s
   in
   let buffer = Buffer.create output_size in
   let (_ : Position.t * Parity.t) =
-    String.fold
+    String.fold_left
       s
       ~init:(Position.First_word_start, Parity.Even)
       ~f:(fun (position, parity) -> function
       | '_' ->
-        Option.iter separator ~f:(Buffer.add_char buffer);
-        Subsequent_word_start, Parity.other parity
+        Option.iter (Buffer.add_char buffer) separator;
+        Position.Subsequent_word_start, Parity.other parity
       | c ->
         Buffer.add_char
           buffer
           (match (case_for_position ~position ~parity : Case.t) with
-           | Upper -> Char.uppercase c
-           | Lower -> Char.lowercase c);
+           | Upper -> Char.uppercase_ascii c
+           | Lower -> Char.lowercase_ascii c);
         Other, Parity.other parity)
   in
   Buffer.contents buffer
@@ -195,7 +215,9 @@ let apply_to_snake_case t s =
 ;;
 
 let apply_to_words' words ~case_for_position ~separator =
-  let num_chars = List.sum (module Int) words ~f:String.length in
+  let num_chars =
+    List.fold_left words ~init:0 ~f:(fun acc elt -> acc + String.length elt)
+  in
   let output_size =
     match separator with
     | None -> num_chars
@@ -207,7 +229,7 @@ let apply_to_words' words ~case_for_position ~separator =
       match idx with
       | 0 -> First_word_start
       | _ ->
-        Option.iter separator ~f:(Buffer.add_char buffer);
+        Option.iter (Buffer.add_char buffer) separator;
         Subsequent_word_start
     in
     String.iteri word ~f:(fun idx c ->
@@ -253,12 +275,16 @@ module Single_word = struct
     | "Capitalized" -> Capitalized
     | "aLtErNaTiNg" -> Alternating
     | s ->
-      raise_s
-        (List
-           [ Atom "Capitalization.Single_word.of_string: invalid capitalization string"
-           ; List [ Atom "s"; Atom s ]
-           ; List [ Atom "can_be"; [%sexp_of: string list] (Lazy.force can_be) ]
-           ])
+      failwith
+        (Sexp.to_string_hum
+           (List
+              [ Atom "Capitalization.Single_word.of_string: invalid capitalization string"
+              ; List [ Atom "s"; Atom s ]
+              ; List
+                  [ Atom "can_be"
+                  ; Sexp_conv.sexp_of_list Sexp_conv.sexp_of_string (Lazy.force can_be)
+                  ]
+              ]))
   ;;
 
   let apply_to_word t word =

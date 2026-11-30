@@ -32,10 +32,10 @@
  (deps tuples_cpp.ml)
  (targets tuples_cpp_stubs.cpp)
  (action
-  (bash "%{bin:ppx-c-bindings} %{deps} >%{targets}")))
+  (bash "%{bin:ppx-c-bindings} -cpp %{deps} >%{targets}")))
 
 (rule
  (deps tuples_cpp_alloc.ml)
  (targets tuples_cpp_alloc_stubs.cpp)
  (action
-  (bash "%{bin:ppx-c-bindings} %{deps} >%{targets}")))
+  (bash "%{bin:ppx-c-bindings} -cpp %{deps} >%{targets}")))

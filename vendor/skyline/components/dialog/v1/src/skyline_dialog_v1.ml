@@ -25,7 +25,7 @@ module Style = struct
         max-height: calc(100vh - 48px);
         overflow: auto;
         padding: 8px;
-        margin: %{margin};
+        margin: #{margin};
         border-radius: 4px;
         border: 1px solid var(--skyline-color-border);
         color: var(--skyline-color-primary);
@@ -81,7 +81,7 @@ let component
       match padding with
       | Some padding ->
         let%arr padding in
-        {%css|padding: %{padding#Css_gen.Length};|}
+        {%css|padding: #{padding#Css_gen.Length};|}
       | None -> return Vdom.Attr.empty
     in
     let%arr padding_attr in

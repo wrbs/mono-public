@@ -26,9 +26,14 @@ module Make (From_worker : Transferrable.S) (To_worker : Transferrable.S) = stru
     let create_event_handler = create_event_handler
 
     let create_message_event_handler f =
-      (* There's no meaningful default handler; these events are otherwise ignored. *)
-      create_event_handler ~prevent_default:false (fun event ->
-        f (From_worker.parse event##.data))
+      Js_of_ocaml.Dom.handler
+        (fun
+            (event :
+              (t, From_worker.message) Js_of_ocaml.Dom_html.messageEvent Js_of_ocaml.Js.t)
+          ->
+           f (From_worker.parse event##.data);
+           (* There's no meaningful default handler; these events are otherwise ignored. *)
+           Js_of_ocaml.Js._true)
     ;;
 
     let create ~script_url ~on_message : t Js_of_ocaml.Js.t =

@@ -74,6 +74,20 @@ struct
         fold t seq ~init ~f:(fun accum next -> return (f accum next))
       ;;
 
+      let fold_result t seq ~init ~f =
+        repeat_until_finished t (seq, init) (fun (seq, accum) ->
+          match Sequence.next seq with
+          | None -> return (`Finished (Ok accum))
+          | Some (next, seq) ->
+            (match%map f accum next with
+             | Ok accum -> `Repeat (seq, accum)
+             | Error error -> `Finished (Error error)))
+      ;;
+
+      let fold_result' t seq ~init ~f =
+        fold_result t seq ~init ~f:(fun accum next -> return (f accum next))
+      ;;
+
       let exists t seq ~f =
         repeat_until_finished t seq (fun seq ->
           match Sequence.next seq with

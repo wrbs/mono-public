@@ -35,6 +35,9 @@ module Format : sig
   type t =
     | HH_MM (** Hours and minutes only (e.g. 14:30). *)
     | HH_MM_SS (** Hours, minutes, and seconds (e.g. 14:30:45). *)
+    | HH_MM_SS_ms (** Hours through milliseconds (e.g. 14:30:45.123). *)
+    | HH_MM_SS_us (** Hours through microseconds (e.g. 14:30:45.123456). *)
+    | HH_MM_SS_ns (** Hours through nanoseconds (e.g. 14:30:45.123456789). *)
   [@@deriving sexp_of, equal]
 end
 
@@ -92,7 +95,7 @@ end
 
 module For_testing : sig
   val copy
-    :  show_seconds:bool
+    :  format:Format.t
     -> set_clipboard_value:(string -> unit)
     -> prevent_default:(unit -> unit)
     -> Time_ns.Ofday.t option
@@ -100,7 +103,7 @@ module For_testing : sig
 
   val cut
     :  disabled:bool
-    -> show_seconds:bool
+    -> format:Format.t
     -> set_clipboard_value:(string -> unit)
     -> prevent_default:(unit -> unit)
     -> Time_ns.Ofday.t option

@@ -1,6 +1,0 @@
-(library
- (name concurrent_in_thread)
- (public_name concurrent.in_thread)
- (libraries await base concurrent threads)
- (preprocess
-  (pps ppx_debug_assert ppx_jane)))

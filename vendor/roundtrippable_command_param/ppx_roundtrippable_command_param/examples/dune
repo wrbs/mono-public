@@ -3,4 +3,5 @@
  (names ppx_roundtrippable_command_param_sample)
  (libraries core_unix.command_unix core roundtrippable_command_param)
  (preprocess
-  (pps ppx_jane ppx_roundtrippable_command_param ppx_or_default)))
+  (pps ppx_jane ppx_roundtrippable_command_param
+    -compare-require-explicit-locality ppx_or_default)))

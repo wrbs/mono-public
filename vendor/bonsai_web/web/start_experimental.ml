@@ -122,7 +122,7 @@ module Timer = struct
   module Pm = Incr_dom.Start_app.Private.Performance_measure
 
   type t =
-    | Profiling_timing of string * Javascript_profiling.Timer.t
+    | Profiling_timing of For_introspection.Profiling.timer
     | Performance_measure of Incr_dom.Start_app.Private.Performance_measure.timer
 
   let start ~should_debug ~should_profile event =
@@ -131,8 +131,11 @@ module Timer = struct
         (Pm.timer_start ~debug:(should_debug ()) ~profile:(should_profile ()) evt)
     in
     match event with
-    | Driver.Timeable_event.From_driver (Profiling_entry s) ->
-      Profiling_timing (s, Javascript_profiling.Timer.start ())
+    | Driver.Timeable_event.From_driver (Profiling_entry event) ->
+      Profiling_timing
+        (For_introspection.Profiling.default_instrumentation_for_incr_dom_start_app
+           .start_timer
+           event)
     | From_driver Graph_application -> pm_start Bonsai_graph_application
     | From_driver Preprocess -> pm_start Bonsai_preprocess
     | From_driver Gather -> pm_start Bonsai_gather
@@ -154,9 +157,10 @@ module Timer = struct
   ;;
 
   let stop = function
-    | Profiling_timing (s, timer) ->
-      let measurement = Javascript_profiling.Timer.stop timer in
-      Javascript_profiling.measure s measurement
+    | Profiling_timing timer ->
+      For_introspection.Profiling.default_instrumentation_for_incr_dom_start_app
+        .stop_timer
+        timer
     | Performance_measure timer -> Pm.timer_stop timer
   ;;
 end
@@ -239,7 +243,7 @@ let start_and_get_handle
     in
     let start_bonsai_debugger () = print_endline bonsai_bug_moved_message in
     let stop_bonsai_debugger () = print_endline bonsai_bug_moved_message in
-    Js.Unsafe.global##.isBonsaiApplication := Js.bool true;
+    Bonsai_web_for_introspection.mark_app_is_bonsai ();
     Js.Unsafe.global##.startBonsaiDebugger := Js.Unsafe.callback start_bonsai_debugger;
     Js.Unsafe.global##.stopBonsaiDebugger := Js.Unsafe.callback stop_bonsai_debugger;
     handle
@@ -254,7 +258,7 @@ let start_and_get_handle
          |> Js.string;
       (* NOTE: We set [bonsaiHasStarted] as a witness that bonsai has started successfully
          for use in browser testing. *)
-      Js.Unsafe.global##.bonsaiHasStarted := Js.bool true);
+      Bonsai_web_for_introspection.mark_app_started ());
     ignore (pre_startup : unit)
   in
   bonsai_handle

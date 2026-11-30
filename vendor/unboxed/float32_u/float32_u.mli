@@ -1,11 +1,11 @@
 @@ portable
 
-open! Core
+open! Base
 
 (** Utilities for unboxed float32s. This module is mostly a copy of Float32, but with much
     functionality missing because it can't yet be implemented for unboxed float32s or
     unboxed types generally. *)
-type t = float32# [@@deriving globalize, quickcheck]
+type t = float32_u [@@deriving globalize, quickcheck]
 
 module Boxed = Float32
 
@@ -143,7 +143,7 @@ val of_int32_preserve_order : int32 -> t
 val one_ulp : [ `Up | `Down ] -> t -> t
 
 (** Converts a 64-bit float to the nearest representable float32. *)
-val of_float : local_ float -> t
+val of_float : float @ local -> t
 
 (** Converts a float32 to a 64-bit float. *)
 val to_float : t -> float
@@ -164,7 +164,7 @@ val to_int : t -> int
 
 (** Converts the given int64 to the nearest representable float32. The amd64
     flambda-backend compiler translates this call to CVTSI2SS. *)
-val of_int64 : local_ int64 -> t
+val of_int64 : int64 @ local -> t
 
 (** Truncate the given float32 number to an int64. The result is unspecified if the
     argument is [nan] or falls outside the range of representable int64s. The amd64
@@ -173,20 +173,20 @@ val to_int64 : t -> int64
 
 (** Converts the given int64# to the nearest representable float32. The amd64
     flambda-backend compiler translates this call to CVTSI2SS. *)
-val of_int64_u : int64# -> t
+val of_int64_u : int64_u -> t
 
 (** Truncate the given float32 number to an int64#. The result is unspecified if the
     argument is [nan] or falls outside the range of representable int64s. The amd64
     flambda-backend compiler translates this call to CVTTSS2SI. *)
-val to_int64_u : t -> int64#
+val to_int64_u : t -> int64_u
 
 (** Converts an int32 to a float32 with the same bit pattern. The amd64 flambda-backend
     compiler translates this call to MOVD. *)
-val of_bits : int32# -> t
+val of_bits : int32_u -> t
 
 (** Converts a float32 to an int32 with the same bit pattern. The amd64 flambda-backend
     compiler translates this call to MOVD. *)
-val to_bits : t -> int32#
+val to_bits : t -> int32_u
 
 (** [round] rounds a float32 to an integer float32. [iround{,_exn}] rounds a float32 to an
     int. Both round according to a direction [dir], with default [dir] being [`Nearest].
@@ -262,7 +262,7 @@ val iround_nearest_exn : t -> int
     mode. If the argument is NaN, infinite, or otherwise cannot be represented, no
     exception is raised and the result is an unspecified int64. The amd64 flambda-backend
     compiler translates this call to CVTSS2SI. *)
-val iround_nearest_half_to_even : local_ t -> int64
+val iround_nearest_half_to_even : t @ local -> int64
 
 val iround_lbound : t
 val iround_ubound : t
@@ -317,8 +317,8 @@ val div : t -> t -> t
 
 (** A sub-module designed to be opened to make working with float32s more convenient. *)
 module O : sig
-  external box : float32# -> (float32[@local_opt]) = "%box_float32"
-  external unbox : (float32[@local_opt]) -> float32# = "%unbox_float32"
+  external box : float32_u -> (float32[@local_opt]) = "%box_float32"
+  external unbox : (float32[@local_opt]) -> float32_u = "%unbox_float32"
   val ( + ) : t -> t -> t
   val ( - ) : t -> t -> t
   val ( * ) : t -> t -> t
@@ -624,8 +624,8 @@ val select : bool -> t -> t -> t
 val first_non_nan : t -> t -> t
 
 module Ref : sig
-  type elt := float32#
-  type t = { mutable contents : float32# }
+  type elt := float32_u
+  type t = { mutable contents : float32_u }
 
   val create : elt -> t
   val create_zero : unit -> t
@@ -651,12 +651,12 @@ module Array : sig
   val equal : ('a @ m -> 'a @ m -> bool) -> ('a t @ m -> 'a t @ m -> bool) [@@zero_alloc]
   val compare : ('a @ m -> 'a @ m -> int) -> ('a t @ m -> 'a t @ m -> int) [@@zero_alloc]]
 
-  val globalize : _ -> local_ 'a t -> 'a t
-  external length : local_ 'a t -> int = "%array_length"
-  external get : local_ 'a t -> int -> 'a = "%array_safe_get"
-  external set : local_ 'a t -> int -> 'a -> unit = "%array_safe_set"
-  external unsafe_get : local_ 'a t -> int -> 'a = "%array_unsafe_get"
-  external unsafe_set : local_ 'a t -> int -> 'a -> unit = "%array_unsafe_set"
+  val globalize : _ -> 'a t @ local -> 'a t
+  external length : 'a t @ local -> int = "%array_length"
+  external get : 'a t @ local -> int -> 'a = "%array_safe_get"
+  external set : 'a t @ local -> int -> 'a -> unit = "%array_safe_set"
+  external unsafe_get : 'a t @ local -> int -> 'a = "%array_unsafe_get"
+  external unsafe_set : 'a t @ local -> int -> 'a -> unit = "%array_unsafe_set"
 
   (** The contents of the created array are unspecified. *)
   external unsafe_create_uninitialized
@@ -667,25 +667,25 @@ module Array : sig
   (** The contents of the created array are unspecified. *)
   external create_uninitialized
     :  len:int
-    -> float32# t
+    -> float32_u t
     = "caml_make_unboxed_float32_vect_bytecode" "caml_make_unboxed_float32_vect"
 
   (** The contents of the created array are unspecified. *)
   external create_local_uninitialized
     :  len:int
-    -> float32# t @ local
+    -> float32_u t @ local
     = "caml_make_unboxed_float32_vect_bytecode" "caml_make_local_unboxed_float32_vect"
 
   external unsafe_blit
-    :  src:local_ 'a t
+    :  src:'a t @ local
     -> src_pos:int
-    -> dst:local_ 'a t
+    -> dst:'a t @ local
     -> dst_pos:int
     -> len:int
     -> unit
     = "caml_array_blit" "caml_unboxed_float32_vect_blit"
 
-  val init : int -> f:local_ (int -> 'a) -> 'a t
+  val init : int -> f:(int -> 'a) @ local -> 'a t
   val copy : 'a t @ local -> 'a t
 end
 
@@ -698,56 +698,56 @@ module (Bigarray @@ nonportable) : sig
         if [a] has C layout. If [a] has Fortran layout, [x] must be greater or equal than
         [1] and less or equal than [Array1.dim a]. Otherwise, [Invalid_argument] is
             raised. *)
-    val get : ('a, float32_elt, 'c) Array1.t -> int -> float32#
+    val get : ('a, float32_elt, 'c) Array1.t -> int -> float32_u
 
     (** [Array1.set a x v], also written [a.{x} <- v], stores the value [v] at index [x]
         in [a]. [x] must be inside the bounds of [a] as described in
         {!Bigarray.Array1.get}; otherwise, [Invalid_argument] is raised. *)
-    val set : ('a, float32_elt, 'c) Array1.t -> int -> float32# -> unit
+    val set : ('a, float32_elt, 'c) Array1.t -> int -> float32_u -> unit
 
     (** Like {!Bigarray.Array1.get}, but bounds checking is not always performed. Use with
         caution and only when the program logic guarantees that the access is within
         bounds. *)
-    val unsafe_get : ('a, float32_elt, 'c) Array1.t -> int -> float32#
+    val unsafe_get : ('a, float32_elt, 'c) Array1.t -> int -> float32_u
 
     (** Like {!Bigarray.Array1.set}, but bounds checking is not always performed. Use with
         caution and only when the program logic guarantees that the access is within
         bounds. *)
-    val unsafe_set : ('a, float32_elt, 'c) Array1.t -> int -> float32# -> unit
+    val unsafe_set : ('a, float32_elt, 'c) Array1.t -> int -> float32_u -> unit
   end
 
   module Array2 : sig
     (** [Array2.get a x y], also written [a.{x,y}], returns the element of [a] at
         coordinates ([x], [y]). [x] and [y] must be within the bounds of [a], as described
         for {!Bigarray.Genarray.get}; otherwise, [Invalid_argument] is raised. *)
-    val get : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32#
+    val get : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32_u
 
     (** [Array2.set a x y v], or alternatively [a.{x,y} <- v], stores the value [v] at
         coordinates ([x], [y]) in [a]. [x] and [y] must be within the bounds of [a], as
         described for {!Bigarray.Genarray.set}; otherwise, [Invalid_argument] is raised. *)
-    val set : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32# -> unit
+    val set : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32_u -> unit
 
     (** Like {!Bigarray.Array2.get}, but bounds checking is not always performed. *)
-    val unsafe_get : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32#
+    val unsafe_get : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32_u
 
     (** Like {!Bigarray.Array2.set}, but bounds checking is not always performed. *)
-    val unsafe_set : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32# -> unit
+    val unsafe_set : ('a, float32_elt, 'c) Array2.t -> int -> int -> float32_u -> unit
   end
 
   module Array3 : sig
     (** [Array3.get a x y z], also written [a.{x,y,z}], returns the element of [a] at
         coordinates ([x], [y], [z]). [x], [y] and [z] must be within the bounds of [a], as
         described for {!Bigarray.Genarray.get}; otherwise, [Invalid_argument] is raised. *)
-    val get : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32#
+    val get : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32_u
 
     (** [Array3.set a x y v], or alternatively [a.{x,y,z} <- v], stores the value [v] at
         coordinates ([x], [y], [z]) in [a]. [x], [y] and [z] must be within the bounds of
         [a], as described for {!Bigarray.Genarray.set}; otherwise, [Invalid_argument] is
         raised. *)
-    val set : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32# -> unit
+    val set : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32_u -> unit
 
     (** Like {!Bigarray.Array3.get}, but bounds checking is not always performed. *)
-    val unsafe_get : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32#
+    val unsafe_get : ('a, float32_elt, 'c) Array3.t -> int -> int -> int -> float32_u
 
     (** Like {!Bigarray.Array3.set}, but bounds checking is not always performed. *)
     val unsafe_set
@@ -755,7 +755,7 @@ module (Bigarray @@ nonportable) : sig
       -> int
       -> int
       -> int
-      -> float32#
+      -> float32_u
       -> unit
   end
 end

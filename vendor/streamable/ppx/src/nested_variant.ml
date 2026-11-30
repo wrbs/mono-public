@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 module Tag = struct
@@ -37,8 +37,8 @@ let rec create = function
   | alist ->
     let n = List.length alist in
     let q = n / 4 in
-    let r = n % 4 in
-    let groups = List.chunks_of alist ~length:(if r = 0 then q else q + 1) in
+    let r = n mod 4 in
+    let groups = Helpers.chunks_of alist ~length:(if r = 0 then q else q + 1) in
     (match groups with
      | [ a; b; c ] ->
        let a = create a in
@@ -168,14 +168,14 @@ let of_flat_variant ~loc t =
   let t = number t in
   let paths = paths t in
   let cases = List.map paths ~f:(of_flat_variant_case ~loc) in
-  pexp_function ~loc cases
+  pexp_function_cases ~loc cases
 ;;
 
 let to_flat_variant ~loc t =
   let t = number t in
   let paths = paths t in
   let cases = List.map paths ~f:(to_flat_variant_case ~loc) in
-  pexp_function ~loc cases
+  pexp_function_cases ~loc cases
 ;;
 
 let rec streamable_module ctx t =

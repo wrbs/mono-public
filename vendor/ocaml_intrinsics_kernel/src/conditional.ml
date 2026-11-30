@@ -1,3 +1,5 @@
+open Basement.Primitives
+
 (** [select_value c a b] is equivalent to [if c then a else b)] where [a] and [b] are
     eagerly evaluated, regardless of the value of [c]. Compiles to CMOV instruction on
     amd64 targets. Can be used to avoid branch misprediction when [c] is data dependent. *)
@@ -47,27 +49,27 @@ external select_nativeint
 module Unboxed = struct
   external select_int64
     :  bool
-    -> (int64#[@unboxed])
-    -> (int64#[@unboxed])
-    -> (int64#[@unboxed])
+    -> (Int64_u.t[@unboxed])
+    -> (Int64_u.t[@unboxed])
+    -> (Int64_u.t[@unboxed])
     @@ portable
     = "caml_csel_value" "caml_csel_int64_unboxed"
   [@@noalloc] [@@builtin] [@@no_effects] [@@no_coeffects]
 
   external select_int32
     :  bool
-    -> (int32#[@unboxed])
-    -> (int32#[@unboxed])
-    -> (int32#[@unboxed])
+    -> (Int32_u.t[@unboxed])
+    -> (Int32_u.t[@unboxed])
+    -> (Int32_u.t[@unboxed])
     @@ portable
     = "caml_csel_value" "caml_csel_int32_unboxed"
   [@@noalloc] [@@builtin] [@@no_effects] [@@no_coeffects]
 
   external select_nativeint
     :  bool
-    -> (nativeint#[@unboxed])
-    -> (nativeint#[@unboxed])
-    -> (nativeint#[@unboxed])
+    -> (Nativeint_u.t[@unboxed])
+    -> (Nativeint_u.t[@unboxed])
+    -> (Nativeint_u.t[@unboxed])
     @@ portable
     = "caml_csel_value" "caml_csel_nativeint_unboxed"
   [@@noalloc] [@@builtin] [@@no_effects] [@@no_coeffects]

@@ -1,4 +1,5 @@
 include Bonsai_web
+module View = Bonsai_web_legacy_view
 include Bonsai.Let_syntax
 include Vdom
 include Composition_infix

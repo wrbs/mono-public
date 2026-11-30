@@ -92,10 +92,10 @@ wraps to the start (and vice versa).
                     {%html|
                       <li
                         %{item_attr id}
-                        style="
+                        css="
                           padding: 6px 12px;
                           border-bottom: 1px solid #e5e7eb;
-                          background-color: %{background};
+                          background-color: #{background};
                           cursor: pointer;
                           outline: none;
                         "
@@ -105,9 +105,15 @@ wraps to the start (and vice versa).
                     |})
                 in
                 {%html|
-                  <div style="display: flex; flex-direction: column; gap: 8px">
+                  <div
+                    css="
+                      display: flex;
+                      flex-direction: column;
+                      gap: 8px;
+                    "
+                  >
                     <label
-                      style="
+                      css="
                         display: flex;
                         gap: 6px;
                         align-items: center;
@@ -118,14 +124,14 @@ wraps to the start (and vice versa).
                       <input
                         type="checkbox"
                         %{Vdom.Attr.bool_property "checked" wrap_around}
-                        on_click=%{fun _ -> set_wrap_around (not wrap_around)}
+                        on_click_js_of_ocaml=%{fun _ -> set_wrap_around (not wrap_around)}
                       />
                       <span>wrap_around</span>
                     </label>
                     <ul
                       %{container_attr}
-                      %{Vdom.Attr.on_keydown on_keydown}
-                      style="
+                      %{Vdom.Attr.on_keydown_js_of_ocaml on_keydown}
+                      css="
                         margin: 0;
                         padding: 0;
                         list-style: none;
@@ -139,7 +145,7 @@ wraps to the start (and vice versa).
                       *{items}
                     </ul>
                     <div
-                      style="
+                      css="
                         font-family: monospace;
                         font-size: 12px;
                         color: #6b7280;

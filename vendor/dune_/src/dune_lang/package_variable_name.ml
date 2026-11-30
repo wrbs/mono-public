@@ -28,6 +28,8 @@ include (
   end) :
     Dune_util.Stringlike with type t := t)
 
+let hash t = String.hash (to_string t)
+let digest_feed = Dune_digest.Feed.contramap Dune_digest.Feed.string ~f:to_string
 let arch = of_string "arch"
 let os = of_string "os"
 let os_version = of_string "os-version"
@@ -114,6 +116,8 @@ module Project = struct
 
   let decode =
     Decoder.atom_matching ~desc:"variable" (fun s ->
-      if String.is_prefix s ~prefix:":" then Some (of_string (String.drop s 1)) else None)
+      if String.starts_with ~prefix:":" s
+      then Some (of_string (String.drop s 1))
+      else None)
   ;;
 end

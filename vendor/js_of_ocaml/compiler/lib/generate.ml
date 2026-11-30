@@ -194,7 +194,7 @@ module Share = struct
                     if Primitive.exists name then add_prim name share else share
                   in
                   share
-              | Let (_, Prim (Extern name, args)) ->
+              | Let (_, Prim (Extern (name, _), args)) ->
                   let name = Primitive.resolve name in
                   let share =
                     if Primitive.exists name then add_prim name share else share
@@ -581,7 +581,8 @@ let rec constant_rec ~ctx x level instrs =
           in
           Mlvalue.Block.make ~tag ~args:l, instrs)
   | Int i -> targetint i, instrs
-  | Int32 i | NativeInt i -> targetint (Targetint.of_int32_exn i), instrs
+  | Int32 i -> targetint (Targetint.of_int32_exn i), instrs
+  | NativeInt i -> targetint (Targetint.of_int64_exn (Targetnativeint.to_int64 i)), instrs
   | Null_ -> s_var "null", instrs
 
 let constant ~ctx x level =
@@ -1406,9 +1407,10 @@ let _ =
     `Mutator
     (fun cx cy cz _ -> J.EBin (J.Eq, Mlvalue.Array.field cx cy, cz));
   register_un_prims
-    [ "caml_alloc_dummy"; "caml_alloc_dummy_float"; "caml_alloc_dummy_mixed" ]
+    [ "caml_alloc_dummy"; "caml_alloc_dummy_float" ]
     `Pure
     (fun _ _ -> J.array []);
+  register_bin_prim "caml_alloc_dummy_mixed" `Pure (fun _ _ _ -> J.array []);
   register_un_prims
     [ "caml_int_of_float"
     ; "caml_int32_of_float"
@@ -1495,7 +1497,7 @@ let keep_name x = not (Code.Var.generated_name x)
 let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t =
   let open Expr_builder in
   match e with
-  | Apply { f; args; exact } ->
+  | Apply { f; args; exact; yielding = _ } ->
       let trampolined = Var.Set.mem x ctx.Ctx.trampolined_calls in
       let args = remove_unused_tail_args ctx exact trampolined args in
       let* () = info ~need_loc:true mutator_p in
@@ -1529,7 +1531,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
       let* cx = access ~ctx x in
       let* () = info mutable_p in
       return (Mlvalue.Block.field cx n, [])
-  | Closure (args, ((pc, _) as cont), cloc) ->
+  | Closure (args, ((pc, _) as cont), (_, cloc)) ->
       let loc = source_location cloc in
       let fv = Addr.Map.find pc ctx.freevars in
       let clo = compile_closure ctx cont cloc in
@@ -1544,7 +1546,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
   | Special (Alias_prim name) ->
       let prim = Share.get_prim (runtime_fun ctx) name ctx.Ctx.share in
       return (prim, [])
-  | Prim (Extern "debugger", _) ->
+  | Prim (Extern ("debugger", _), _) ->
       let ins =
         if Config.Flag.debugger () then J.Debugger_statement else J.Empty_statement
       in
@@ -1552,7 +1554,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
   | Prim (p, l) ->
       let* res =
         match p, l with
-        | Vectlength, [ x ] ->
+        | Vectlength _, [ x ] ->
             let* cx = access' ~ctx x in
             return (Mlvalue.Array.length cx)
         | Array_get, [ x; y ] ->
@@ -1560,8 +1562,8 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
             let* cy = access' ~ctx y in
             let* () = info mutable_p in
             return (Mlvalue.Array.field cx cy)
-        | Extern "caml_js_var", [ Pc (String nm) ]
-        | Extern ("caml_js_expr" | "caml_pure_js_expr"), [ Pc (String nm) ] -> (
+        | Extern ("caml_js_var", _), [ Pc (String nm) ]
+        | Extern (("caml_js_expr" | "caml_pure_js_expr"), _), [ Pc (String nm) ] -> (
             try
               let pos =
                 match loc with
@@ -1592,10 +1594,10 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
                    | Some s -> Printf.sprintf ", file %S" s)
                    pi.Parse_info.line
                    pi.Parse_info.col))
-        | Extern "caml_jsoo_runtime_value", [ Pc (String nm) ] when J.is_ident nm ->
+        | Extern ("caml_jsoo_runtime_value", _), [ Pc (String nm) ] when J.is_ident nm ->
             let prim = Share.get_prim (runtime_fun ctx) nm ctx.Ctx.share in
             return prim
-        | Extern "caml_jsoo_runtime_value", [ (Pc _ | Pv _) ] ->
+        | Extern ("caml_jsoo_runtime_value", _), [ (Pc _ | Pv _) ] ->
             failwith
               (Printf.sprintf
                  "%sJsoo_runtime.Js.runtime_value expects a string literal."
@@ -1603,27 +1605,27 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
                  | Pi { name = Some name; col; line; _ } ->
                      Printf.sprintf "%s:%d:%d: " name line col
                  | Pi _ | N | U -> ""))
-        | Extern "%js_array", l ->
+        | Extern ("%js_array", _), l ->
             let* args = list_map (fun x -> access' ~ctx x) l in
             return (J.array args)
-        | Extern "%caml_js_opt_call", f :: o :: l ->
+        | Extern ("%caml_js_opt_call", _), f :: o :: l ->
             let* () = info ~need_loc:true mutator_p in
             let* cf = access' ~ctx f in
             let* co = access' ~ctx o in
             let* args = list_map (fun x -> access' ~ctx x) l in
             return (J.call (J.dot cf (Utf8_string.of_string_exn "call")) (co :: args) loc)
-        | Extern "%caml_js_opt_fun_call", f :: l ->
+        | Extern ("%caml_js_opt_fun_call", _), f :: l ->
             let* () = info ~need_loc:true mutator_p in
             let* cf = access' ~ctx f in
             let* args = list_map (fun x -> access' ~ctx x) l in
             return (J.call cf args loc)
-        | Extern "%caml_js_opt_meth_call", o :: Pc (NativeString (Utf m)) :: l ->
+        | Extern ("%caml_js_opt_meth_call", _), o :: Pc (NativeString (Utf m)) :: l ->
             let* () = info ~need_loc:true mutator_p in
             let* co = access' ~ctx o in
             let* args = list_map (fun x -> access' ~ctx x) l in
             return (J.call (J.dot co m) args loc)
-        | Extern "%caml_js_opt_meth_call", _ -> assert false
-        | Extern "%caml_js_opt_new", c :: l ->
+        | Extern ("%caml_js_opt_meth_call", _), _ -> assert false
+        | Extern ("%caml_js_opt_new", _), c :: l ->
             let* () = info ~need_loc:true mutator_p in
             let* cc = access' ~ctx c in
             let* args =
@@ -1634,18 +1636,19 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
                 l
             in
             return (J.ENew (cc, (if List.is_empty args then None else Some args), loc))
-        | Extern "caml_js_get", [ Pv o; Pc (NativeString (Utf f)) ] when J.is_ident' f ->
+        | Extern ("caml_js_get", _), [ Pv o; Pc (NativeString (Utf f)) ]
+          when J.is_ident' f ->
             let* co = access ~ctx o in
             let* () = info mutable_p in
             return (J.dot co f)
-        | Extern "caml_js_set", [ Pv o; Pc (NativeString (Utf f)); v ] when J.is_ident' f
-          ->
+        | Extern ("caml_js_set", _), [ Pv o; Pc (NativeString (Utf f)); v ]
+          when J.is_ident' f ->
             let* co = access ~ctx o in
             let* cv = access' ~ctx v in
             let* () = info mutator_p in
             return (J.EBin (J.Eq, J.dot co f, cv))
-        | Extern "caml_js_delete", [ Pv o; Pc (NativeString (Utf f)) ] when J.is_ident' f
-          ->
+        | Extern ("caml_js_delete", _), [ Pv o; Pc (NativeString (Utf f)) ]
+          when J.is_ident' f ->
             let* co = access ~ctx o in
             let* () = info mutator_p in
             return (J.EUn (J.Delete, J.dot co f))
@@ -1657,7 +1660,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
            | Extern "caml_js_delete", [ _; Pc (String _) ] -> assert false
            ]}
         *)
-        | Extern "%caml_js_opt_object", fields ->
+        | Extern ("%caml_js_opt_object", _), fields ->
             let rec build_fields l =
               match l with
               | [] -> return []
@@ -1670,7 +1673,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
             in
             let* fields = build_fields fields in
             return (J.EObj fields)
-        | Extern "caml_alloc_dummy_function", [ _; size ] ->
+        | Extern ("caml_alloc_dummy_function", _), [ _; size ] ->
             (* Removed in Ocaml 5.2 *)
             let* i =
               let* cx = access' ~ctx size in
@@ -1691,34 +1694,42 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
               J.EFun (Some f, J.fun_ args [ J.Return_statement (Some call, J.N), J.N ] J.N)
             in
             return e
-        | Extern "caml_alloc_dummy_function", _ -> assert false
+        | Extern ("caml_alloc_dummy_function", _), _ -> assert false
         | ( Extern
-              ("%resume" | "%perform" | "%reperform" | "%with_stack"
-               | "%with_stack_bind"
-               | "%with_stack_preemptible"
-               | "%with_stack_bind_preemptible" )
+              ( ( "%continue"
+                | "%discontinue"
+                | "%discontinue_with_backtrace"
+                | "%perform"
+                | "%reperform"
+                | "%with_stack"
+                | "%with_stack_preemptible" )
+              , _ )
           , _ ) ->
             assert (not (cps_transform ()));
+            (* TODO: This is a temporary hack for the period when the
+               [Effect] module is in [Stdlib], but no code is actually using it. *)
+(*
             if not !(ctx.effect_warning)
             then (
               Warning.warn
                 `Effect_handlers_without_effect_backend
                 "your program contains effect handlers; you should probably run \
                  js_of_ocaml with option '--effects=cps'@.";
-              ctx.effect_warning := true);
+              ctx.effect_warning := true); *)
             let name = "jsoo_effect_not_supported" in
             let prim = Share.get_prim (runtime_fun ctx) name ctx.Ctx.share in
             let* () = info ~need_loc:true (kind (Primitive.kind name)) in
             return (J.call prim [] loc)
-        | Extern "caml_string_notequal", [ a; b ] when Config.Flag.use_js_string () ->
+        | Extern ("caml_string_notequal", _), [ a; b ] when Config.Flag.use_js_string ()
+          ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.NotEqEq, cx, cy)))
-        | Extern "caml_string_equal", [ a; b ] when Config.Flag.use_js_string () ->
+        | Extern ("caml_string_equal", _), [ a; b ] when Config.Flag.use_js_string () ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.EqEqEq, cx, cy)))
-        | Extern "caml_string_concat", [ a; b ] when Config.Flag.use_js_string () ->
+        | Extern ("caml_string_concat", _), [ a; b ] when Config.Flag.use_js_string () ->
             let* ca = access' ~ctx a in
             let* cb = access' ~ctx b in
             let rec add ca cb =
@@ -1727,49 +1738,49 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
               | _ -> J.EBin (J.Plus, ca, cb)
             in
             return (add ca cb)
-        | Extern ("caml_eq_float" | "caml_eq_float32"), [ a; b ] ->
+        | Extern (("caml_eq_float" | "caml_eq_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.EqEqEq, cx, cy)))
-        | Extern ("caml_neq_float" | "caml_neq_float32"), [ a; b ] ->
+        | Extern (("caml_neq_float" | "caml_neq_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.NotEqEq, cx, cy)))
-        | Extern ("caml_ge_float" | "caml_ge_float32"), [ a; b ] ->
+        | Extern (("caml_ge_float" | "caml_ge_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.Le, cy, cx)))
-        | Extern ("caml_le_float" | "caml_le_float32"), [ a; b ] ->
+        | Extern (("caml_le_float" | "caml_le_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.Le, cx, cy)))
-        | Extern ("caml_gt_float" | "caml_gt_float32"), [ a; b ] ->
+        | Extern (("caml_gt_float" | "caml_gt_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.Lt, cy, cx)))
-        | Extern ("caml_lt_float" | "caml_lt_float32"), [ a; b ] ->
+        | Extern (("caml_lt_float" | "caml_lt_float32"), _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             return (maybe_bool ctx x (J.EBin (J.Lt, cx, cy)))
-        | Extern "caml_is_null", [ a ] ->
+        | Extern ("caml_is_null", _), [ a ] ->
             let* cx = access' ~ctx a in
             return (maybe_bool ctx x (J.EBin (EqEqEq, cx, s_var "null")))
-        | Extern "caml_js_equals", [ a; b ] ->
+        | Extern ("caml_js_equals", _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             let* () = info mutable_p in
             return (maybe_bool ctx x (J.EBin (J.EqEq, cx, cy)))
-        | Extern "caml_js_strict_equals", [ a; b ] ->
+        | Extern ("caml_js_strict_equals", _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             let* () = info mutable_p in
             return (maybe_bool ctx x (J.EBin (J.EqEqEq, cx, cy)))
-        | Extern "caml_js_instanceof", [ a; b ] ->
+        | Extern ("caml_js_instanceof", _), [ a; b ] ->
             let* cx = access' ~ctx a in
             let* cy = access' ~ctx b in
             let* () = info mutator_p in
             return (maybe_bool ctx x (J.EBin (J.InstanceOf, cx, cy)))
-        | Extern name_orig, l -> (
+        | Extern (name_orig, _), l -> (
             let name = Primitive.resolve name_orig in
             match internal_prim name with
             | Some f -> f name l ctx loc
@@ -1806,7 +1817,7 @@ let rec translate_expr ctx loc x e level : (_ * J.statement_list) Expr_builder.t
             let* cy = access' ~ctx y in
             let* cz = access' ~ctx z in
             return (maybe_bool ctx x (J.EBin (J.LtInt, unsigned cy, unsigned cz)))
-        | (Vectlength | Array_get | Not | IsInt | Eq | Neq | Lt | Le | Ult), _ ->
+        | (Vectlength _ | Array_get | Not | IsInt | Eq | Neq | Lt | Le | Ult), _ ->
             assert false
       in
       return (res, [])

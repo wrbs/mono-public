@@ -3,7 +3,7 @@
 (name grace)
 (version 0.4.0-6-ga03f7da)
 
-(generate_opam_files true)
+; (generate_opam_files true)
 
 (license MIT)
 

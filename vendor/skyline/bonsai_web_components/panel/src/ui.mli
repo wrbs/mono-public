@@ -34,12 +34,22 @@ module Style_config : sig
   [@@deriving fields ~getters]
 end
 
+module Collapse_control : sig
+  (** Controls which header affordance toggles a panel's collapsed state. *)
+  type t =
+    | Header (** Clicking anywhere in an accordion header or the active tab toggles it. *)
+    | Chevron_only (** Only clicking the chevron toggles it. *)
+  [@@deriving sexp, equal]
+end
+
 module Content : sig
-  type 'a t = 'a Bonsai.t -> local_ Bonsai.graph -> Node.t Bonsai.t
+  type 'a t = 'a Bonsai.t -> Bonsai.graph @ local -> Node.t Bonsai.t
 end
 
 (** Create a panel using a [Config.t].
 
+    @param collapse_control
+      Where clicks toggle a panel's collapsed state. Defaults to [Header].
     @param open_config_editor
       Provide an easy button to edit content configs, letting users change panel types and
       their settings.
@@ -49,18 +59,19 @@ end
     @param logic A [Logic.t] that holds the state for the panel and how to change it.
     @param content A function that maps a panel type to some content *)
 val component
-  :  ?open_config_editor:
+  :  ?collapse_control:Collapse_control.t
+  -> ?open_config_editor:
        (update:('a -> unit Effect.t) Bonsai.t
         -> 'a Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> A.t Bonsai.t)
   -> ?custom_header:
        (collapsed:Logic.Direction.t option Bonsai.t
         -> 'a Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> N.t Bonsai.t)
   -> style_config:Style_config.t Bonsai.t
   -> logic:'a Logic.t Bonsai.t
   -> content:'a Content.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Node.t Bonsai.t

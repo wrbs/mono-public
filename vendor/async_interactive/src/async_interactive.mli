@@ -60,6 +60,8 @@ val show_string_with_pager
 
 val with_writer_to_pager
   :  ?pager:string
+  -> ?on_pager_exit:(unit -> unit)
+       (** Called when the pager process exits. Default is [Fn.ignore] *)
   -> unit
   -> f:(Writer.t -> 'a Deferred.t)
   -> 'a Deferred.t

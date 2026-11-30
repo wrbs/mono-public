@@ -84,7 +84,8 @@ let promote queue ~(scheduler : Parallel_kernel0.Scheduler.t) =
 
 let[@inline] [@loop] rec node
   : type a l.
-    jobs:(a * l) Hlist.Gen(Thunk).t @ contended once portable -> (a * l) node @ local once
+    jobs:(a -> l) Hlist.Make(Thunk).t @ contended once portable
+    -> (a -> l) node @ local once
   =
   fun ~jobs -> exclave_
   match jobs with
@@ -135,9 +136,9 @@ let[@inline] value_exn = function
 
 let[@inline never] [@loop] rec await
   : type a l.
-    (a * l) node @ local once
+    (a -> l) node @ local once
     -> Parallel_kernel1.t @ local
-    -> #((a * l) Hlist.Gen(Result.Capsule).t * tokens:int)
+    -> #((a -> l) Hlist.Make(Result.Capsule).t * tokens:int)
        @ forkable local portable unique
   =
   fun node parallel -> exclave_
@@ -153,9 +154,9 @@ let[@inline never] [@loop] rec await
 
 let[@inline] [@loop] rec apply
   : type a l.
-    (a * l) Hlist.Gen(Thunk).t @ contended once portable
+    (a -> l) Hlist.Make(Thunk).t @ contended once portable
     -> Parallel_kernel1.t @ local
-    -> (a * l) Hlist.Gen(Result.Capsule).t @ forkable local portable unique
+    -> (a -> l) Hlist.Make(Result.Capsule).t @ forkable local portable unique
   =
   fun node parallel -> exclave_
   match node with
@@ -171,10 +172,10 @@ let[@inline] [@loop] rec with_node
   : type (a : value mod portable) b l.
     t @ local
     -> (Parallel_kernel1.t @ local -> a @ forkable local unique) @ local once
-    -> (b * l) Hlist.Gen(Thunk).t @ contended once portable
-    -> (b * l) node @ local once
+    -> (b -> l) Hlist.Make(Thunk).t @ contended once portable
+    -> (b -> l) node @ local once
     -> Parallel_kernel1.t @ local
-    -> a * (b * l) Hlist.Gen(Result.Capsule).t @ forkable local portable unique
+    -> a * (b -> l) Hlist.Make(Result.Capsule).t @ forkable local portable unique
   =
   fun t first rest node parallel -> exclave_
   (Stack_pointer.unsafe_with_value node ~f:(fun [@inline] new_head -> exclave_
@@ -204,9 +205,10 @@ let[@inline] with_jobs
   : ('a : value mod portable) 'b.
   t @ local
   -> 'a Thunk.t @ local once
-  -> ('b * 'l) Hlist.Gen(Thunk).t @ contended once portable
+  -> ('b -> 'l) Hlist.Make(Thunk).t @ contended once portable
   -> Parallel_kernel1.t @ local
-  -> 'a Result.t * ('b * 'l) Hlist.Gen(Result.Capsule).t @ forkable local portable unique
+  -> 'a Result.t * ('b -> 'l) Hlist.Make(Result.Capsule).t
+     @ forkable local portable unique
   =
   fun t first rest parallel -> exclave_
   let[@inline] first parallel = exclave_ Thunk.apply first parallel in

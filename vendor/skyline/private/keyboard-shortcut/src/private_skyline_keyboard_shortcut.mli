@@ -75,8 +75,12 @@ module Key : sig
 end
 
 val install_listener
-  :  mode:[ `Local | `Global ]
-  -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
+  :  (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
+  -> Bonsai.graph @ local
+  -> Vdom.Node.t Bonsai.t
+
+val install_global_listener
+  :  (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> Bonsai.graph @ local
   -> Vdom.Node.t Bonsai.t
 
@@ -89,5 +93,5 @@ val register_shortcut
   :  effect:unit Effect.t Bonsai.t
   -> modifier:[ `Any | `None | Modifier.t ] Bonsai.t
   -> key:Key.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Modifier_status.t Bonsai.t

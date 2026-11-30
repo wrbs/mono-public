@@ -2,7 +2,7 @@
 
 `uri_parsing` is a library that helps generate an unambiguous set of
 routes, and `parse_exn`/`unparse` functions for making a
-[Url_var.t](./url_var.md), for any OCaml type.
+[Url_var.t](/docs/how_to/url_var.md), for any OCaml type.
 
 Most routers take a list of strings / regexes describing routes, match
 the URL string against them, and extract data/params into a map/list.
@@ -101,7 +101,7 @@ let%expect_test _ =
 We also snuck in a `Parser.with_prefix`. This is one of several utils
 that allows customizing how the generated routes will look. You can read
 about all the `Parser.t` constructors and combinators in [the
-mli](https://github.com/janestreet/bonsai/blob/master/uri_parsing/src/uri_parsing.mli).
+mli](https://github.com/janestreet/uri_parsing/blob/oxcaml/src/uri_parsing.mli).
 
 None of these are remotely realistic URL structures. What we *really*
 want is to parse some nested structure of variants/records, representing
@@ -152,16 +152,11 @@ end
 
 Where `Id.t` is sexpable.
 
-```{=html}
-<aside>
-```
-We could have inlined `User_page.t` into `Url.t` by adding
-`Profile of Id.t` and `Posts of Id.t`, but this makes use of `Id.t` less
-ambiguous, and allows us to demonstrate nested records and variants.
-Same goes for `Admin_page`.
-```{=html}
-</aside>
-```
+> We could have inlined `User_page.t` into `Url.t` by adding
+> `Profile of Id.t` and `Posts of Id.t`, but this makes use of `Id.t`
+> less ambiguous, and allows us to demonstrate nested records and
+> variants. Same goes for `Admin_page`.
+
 ## Record = Set of Data
 
 Let's start with `Search_params.t`. We can generate a `Parser.t` for a
@@ -206,16 +201,12 @@ let%expect_test _ =
 ;;
 ```
 
-```{=html}
-<aside>
-```
-We need to explicitly annotate `parser_for_field` with the [universally
-quantified](https://v2.ocaml.org/manual/polymorphism.html#ss:explicit-polymorphism)
-`type a. a Typed_field.t` because Typed Fields is implemented as a
-[GADT](https://dev.realworldocaml.org/gadts.html).
-```{=html}
-</aside>
-```
+> We need to explicitly annotate `parser_for_field` with the
+> [universally
+> quantified](https://v2.ocaml.org/manual/polymorphism.html#ss:explicit-polymorphism)
+> `type a. a Typed_field.t` because Typed Fields is implemented as a
+> [GADT](https://dev.realworldocaml.org/gadts.html).
+
 Query param keys are automatically derived from the record field name,
 although they can be overriden by passing `~key` to
 `Parser.from_query_*`.
@@ -320,15 +311,10 @@ let%expect_test _ =
 ;;
 ```
 
-```{=html}
-<aside>
-```
-Note that we need to include `Subpage` in `path_order`, because its
-parser matches against the path via the "profile" and "posts"
-auto-generated prefixes.
-```{=html}
-</aside>
-```
+> Note that we need to include `Subpage` in `path_order`, because its
+> parser matches against the path via the "profile" and "posts"
+> auto-generated prefixes.
+
 So nesting variants in records produces a separate route for each
 combination of variants, where each route includes data from the
 remaining record fields.
@@ -516,3 +502,4 @@ is preferable to `posts/after/dec-2`.
 A good rule of thumb is that paths should be used for things that are
 "resource-like", and query-parameters be used for optional or
 configurable parameters to that resource.
+

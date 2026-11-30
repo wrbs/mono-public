@@ -2,6 +2,6 @@
  (name ppx_delta_types)
  (kind ppx_rewriter)
  (public_name ppx_delta_types)
- (libraries base ppx_stable ppxlib)
+ (libraries ppx_helpers ppx_stable ppxlib)
  (preprocess
   (pps ppxlib.metaquot)))

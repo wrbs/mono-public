@@ -1,7 +1,5 @@
 We try to pull an opam package that isn't a dune project
 
-  $ . ../helpers.sh
-
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -21,14 +19,14 @@ We try to pull an opam package that isn't a dune project
   > build: [ "echo" "foo" ]
   > EOF
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - foo.dev
-  $ pkg="dune.lock/foo.pkg"
+  $ pkg="${default_lock_dir}/foo.dev.pkg"
   $ grep version $pkg
   (version dev)
   $ grep dev $pkg
   (version dev)
   (dev)
-  $ grep "file://" $pkg | sed "s#$PWD#PWD#g"
+  $ grep "file://" $pkg | dune_cmd subst "$PWD" PWD
      file://PWD/_foo)))

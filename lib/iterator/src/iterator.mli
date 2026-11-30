@@ -205,7 +205,7 @@ module Using_effects : sig
     type ('a, 'es) t : value mod contended many
 
     type ('a, 'es) step =
-      | Next of 'a @@ aliased global * ('a, 'es) t
+      | Next of 'a @@ global * ('a, 'es) t
       | Done
 
     val create : 'a iter -> ('a, unit) t @ unique

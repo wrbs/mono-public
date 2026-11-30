@@ -3,7 +3,8 @@
  (public_name bonsai_web.web_ui_partial_render_table_styling)
  (libraries core virtual_dom.css_gen virtual_dom)
  (preprocess
-  (pps ppx_jane bonsai.ppx_bonsai ppx_css js_of_ocaml-ppx)))
+  (pps ppx_jane -compare-require-explicit-locality bonsai.ppx_bonsai ppx_css
+    js_of_ocaml-ppx)))
 
 (rule
  (targets autosize_cols_table_styling.ml autosize_cols_table_styling.mli

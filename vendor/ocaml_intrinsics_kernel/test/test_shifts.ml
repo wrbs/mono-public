@@ -2600,7 +2600,7 @@ module%test [@tags "64-bits-only"] Nativeint_arch64 = struct
   ;;
 end
 
-module%test [@tags "32-bits-only"] Nativeint_arch32 = struct
+module%test [@tags "32-bits-only"] Nativeint_arch31 = struct
   open Nativeint
 
   let numbers = List.map ~f:of_int_exn numbers @ [ max_value; min_value ]
@@ -2615,30 +2615,852 @@ module%test [@tags "32-bits-only"] Nativeint_arch32 = struct
       List.iter ~f numbers)
   ;;
 
-  let%expect_test "shift_left Nativeint arch32" =
+  let%expect_test "shift_left nativeint" =
     test
       ~op:I.Nativeint.shift_left
       ~expected_op:I.For_testing.Nativeint.shift_left
       ~name:"Nativeint.shift_left";
-    [%expect {| |}];
+    [%expect
+      {|
+      0b0 Nativeint.shift_left by 0 =
+      0b0
+      0b1 Nativeint.shift_left by 0 =
+      0b1
+      0b101 Nativeint.shift_left by 0 =
+      0b101
+      0b111 Nativeint.shift_left by 0 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 0 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 0 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_left by 1 =
+      0b0
+      0b1 Nativeint.shift_left by 1 =
+      0b10
+      0b101 Nativeint.shift_left by 1 =
+      0b1010
+      0b111 Nativeint.shift_left by 1 =
+      0b1110
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1010
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 1 =
+      0b0
+      0b0 Nativeint.shift_left by 2 =
+      0b0
+      0b1 Nativeint.shift_left by 2 =
+      0b100
+      0b101 Nativeint.shift_left by 2 =
+      0b1_0100
+      0b111 Nativeint.shift_left by 2 =
+      0b1_1100
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 2 =
+      0b1111_1111_1111_1111_1111_1111_1111_1100
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 2 =
+      0b1111_1111_1111_1111_1111_1111_1111_0100
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 2 =
+      0b1111_1111_1111_1111_1111_1111_1111_1100
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 2 =
+      0b0
+      0b0 Nativeint.shift_left by 3 =
+      0b0
+      0b1 Nativeint.shift_left by 3 =
+      0b1000
+      0b101 Nativeint.shift_left by 3 =
+      0b10_1000
+      0b111 Nativeint.shift_left by 3 =
+      0b11_1000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 3 =
+      0b1111_1111_1111_1111_1111_1111_1110_1000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 3 =
+      0b0
+      0b0 Nativeint.shift_left by 4 =
+      0b0
+      0b1 Nativeint.shift_left by 4 =
+      0b1_0000
+      0b101 Nativeint.shift_left by 4 =
+      0b101_0000
+      0b111 Nativeint.shift_left by 4 =
+      0b111_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 4 =
+      0b1111_1111_1111_1111_1111_1111_1101_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 4 =
+      0b0
+      0b0 Nativeint.shift_left by 31 =
+      0b0
+      0b1 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 31 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 31 =
+      0b0
+      0b0 Nativeint.shift_left by 32 =
+      0b0
+      0b1 Nativeint.shift_left by 32 =
+      0b1
+      0b101 Nativeint.shift_left by 32 =
+      0b101
+      0b111 Nativeint.shift_left by 32 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 32 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 32 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_left by 33 =
+      0b0
+      0b1 Nativeint.shift_left by 33 =
+      0b10
+      0b101 Nativeint.shift_left by 33 =
+      0b1010
+      0b111 Nativeint.shift_left by 33 =
+      0b1110
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 33 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 33 =
+      0b1111_1111_1111_1111_1111_1111_1111_1010
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 33 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 33 =
+      0b0
+      0b0 Nativeint.shift_left by 62 =
+      0b0
+      0b1 Nativeint.shift_left by 62 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by 62 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by 62 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 62 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 62 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 62 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 62 =
+      0b0
+      0b0 Nativeint.shift_left by 63 =
+      0b0
+      0b1 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 63 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 63 =
+      0b0
+      0b0 Nativeint.shift_left by 64 =
+      0b0
+      0b1 Nativeint.shift_left by 64 =
+      0b1
+      0b101 Nativeint.shift_left by 64 =
+      0b101
+      0b111 Nativeint.shift_left by 64 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 64 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 64 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_left by 65 =
+      0b0
+      0b1 Nativeint.shift_left by 65 =
+      0b10
+      0b101 Nativeint.shift_left by 65 =
+      0b1010
+      0b111 Nativeint.shift_left by 65 =
+      0b1110
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 65 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 65 =
+      0b1111_1111_1111_1111_1111_1111_1111_1010
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 65 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 65 =
+      0b0
+      0b0 Nativeint.shift_left by 66 =
+      0b0
+      0b1 Nativeint.shift_left by 66 =
+      0b100
+      0b101 Nativeint.shift_left by 66 =
+      0b1_0100
+      0b111 Nativeint.shift_left by 66 =
+      0b1_1100
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 66 =
+      0b1111_1111_1111_1111_1111_1111_1111_1100
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 66 =
+      0b1111_1111_1111_1111_1111_1111_1111_0100
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 66 =
+      0b1111_1111_1111_1111_1111_1111_1111_1100
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 66 =
+      0b0
+      0b0 Nativeint.shift_left by -1 =
+      0b0
+      0b1 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -1 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by -1 =
+      0b0
+      0b0 Nativeint.shift_left by -3 =
+      0b0
+      0b1 Nativeint.shift_left by -3 =
+      0b10_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by -3 =
+      0b1010_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by -3 =
+      0b1110_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -3 =
+      0b1110_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by -3 =
+      0b1010_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -3 =
+      0b1110_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by -3 =
+      0b0
+      0b0 Nativeint.shift_left by 2_147_483_647 =
+      0b0
+      0b1 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b101 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by 2_147_483_647 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by 2_147_483_647 =
+      0b0
+      0b0 Nativeint.shift_left by -2_147_483_648 =
+      0b0
+      0b1 Nativeint.shift_left by -2_147_483_648 =
+      0b1
+      0b101 Nativeint.shift_left by -2_147_483_648 =
+      0b101
+      0b111 Nativeint.shift_left by -2_147_483_648 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_left by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_left by -2_147_483_648 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_left by -2_147_483_648 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      |}];
     ()
   ;;
 
-  let%expect_test "shift_right Nativeint arch32" =
+  let%expect_test "shift_right nativeint" =
     test
       ~op:I.Nativeint.shift_right
       ~expected_op:I.For_testing.Nativeint.shift_right
       ~name:"Nativeint.shift_right";
-    [%expect {| |}];
+    [%expect
+      {|
+      0b0 Nativeint.shift_right by 0 =
+      0b0
+      0b1 Nativeint.shift_right by 0 =
+      0b1
+      0b101 Nativeint.shift_right by 0 =
+      0b101
+      0b111 Nativeint.shift_right by 0 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 0 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 0 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 1 =
+      0b0
+      0b1 Nativeint.shift_right by 1 =
+      0b0
+      0b101 Nativeint.shift_right by 1 =
+      0b10
+      0b111 Nativeint.shift_right by 1 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 1 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 1 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 2 =
+      0b0
+      0b1 Nativeint.shift_right by 2 =
+      0b0
+      0b101 Nativeint.shift_right by 2 =
+      0b1
+      0b111 Nativeint.shift_right by 2 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 2 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 2 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 2 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 2 =
+      0b1110_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 3 =
+      0b0
+      0b1 Nativeint.shift_right by 3 =
+      0b0
+      0b101 Nativeint.shift_right by 3 =
+      0b0
+      0b111 Nativeint.shift_right by 3 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 3 =
+      0b1111_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 4 =
+      0b0
+      0b1 Nativeint.shift_right by 4 =
+      0b0
+      0b101 Nativeint.shift_right by 4 =
+      0b0
+      0b111 Nativeint.shift_right by 4 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 4 =
+      0b111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 4 =
+      0b1111_1000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 31 =
+      0b0
+      0b1 Nativeint.shift_right by 31 =
+      0b0
+      0b101 Nativeint.shift_right by 31 =
+      0b0
+      0b111 Nativeint.shift_right by 31 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 31 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 31 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 31 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 31 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b0 Nativeint.shift_right by 32 =
+      0b0
+      0b1 Nativeint.shift_right by 32 =
+      0b1
+      0b101 Nativeint.shift_right by 32 =
+      0b101
+      0b111 Nativeint.shift_right by 32 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 32 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 32 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 33 =
+      0b0
+      0b1 Nativeint.shift_right by 33 =
+      0b0
+      0b101 Nativeint.shift_right by 33 =
+      0b10
+      0b111 Nativeint.shift_right by 33 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 33 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 33 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 33 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 33 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 62 =
+      0b0
+      0b1 Nativeint.shift_right by 62 =
+      0b0
+      0b101 Nativeint.shift_right by 62 =
+      0b0
+      0b111 Nativeint.shift_right by 62 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 62 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 62 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 62 =
+      0b1
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 62 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b0 Nativeint.shift_right by 63 =
+      0b0
+      0b1 Nativeint.shift_right by 63 =
+      0b0
+      0b101 Nativeint.shift_right by 63 =
+      0b0
+      0b111 Nativeint.shift_right by 63 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 63 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 63 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 63 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 63 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b0 Nativeint.shift_right by 64 =
+      0b0
+      0b1 Nativeint.shift_right by 64 =
+      0b1
+      0b101 Nativeint.shift_right by 64 =
+      0b101
+      0b111 Nativeint.shift_right by 64 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 64 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 64 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 65 =
+      0b0
+      0b1 Nativeint.shift_right by 65 =
+      0b0
+      0b101 Nativeint.shift_right by 65 =
+      0b10
+      0b111 Nativeint.shift_right by 65 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 65 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 65 =
+      0b1111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 65 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 65 =
+      0b1100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by 66 =
+      0b0
+      0b1 Nativeint.shift_right by 66 =
+      0b0
+      0b101 Nativeint.shift_right by 66 =
+      0b1
+      0b111 Nativeint.shift_right by 66 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 66 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 66 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 66 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 66 =
+      0b1110_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right by -1 =
+      0b0
+      0b1 Nativeint.shift_right by -1 =
+      0b0
+      0b101 Nativeint.shift_right by -1 =
+      0b0
+      0b111 Nativeint.shift_right by -1 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by -1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -1 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by -1 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b0 Nativeint.shift_right by -3 =
+      0b0
+      0b1 Nativeint.shift_right by -3 =
+      0b0
+      0b101 Nativeint.shift_right by -3 =
+      0b0
+      0b111 Nativeint.shift_right by -3 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by -3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -3 =
+      0b11
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by -3 =
+      0b1111_1111_1111_1111_1111_1111_1111_1100
+      0b0 Nativeint.shift_right by 2_147_483_647 =
+      0b0
+      0b1 Nativeint.shift_right by 2_147_483_647 =
+      0b0
+      0b101 Nativeint.shift_right by 2_147_483_647 =
+      0b0
+      0b111 Nativeint.shift_right by 2_147_483_647 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 2_147_483_647 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by 2_147_483_647 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by 2_147_483_647 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by 2_147_483_647 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b0 Nativeint.shift_right by -2_147_483_648 =
+      0b0
+      0b1 Nativeint.shift_right by -2_147_483_648 =
+      0b1
+      0b101 Nativeint.shift_right by -2_147_483_648 =
+      0b101
+      0b111 Nativeint.shift_right by -2_147_483_648 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right by -2_147_483_648 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right by -2_147_483_648 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      |}];
     ()
   ;;
 
-  let%expect_test "shift_right_logical Nativeint arch32" =
+  let%expect_test "shift_right_logical nativeint" =
     test
       ~op:I.Nativeint.shift_right_logical
       ~expected_op:I.For_testing.Nativeint.shift_right_logical
       ~name:"Nativeint.shift_right_logical";
-    [%expect {| |}];
+    [%expect
+      {|
+      0b0 Nativeint.shift_right_logical by 0 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 0 =
+      0b1
+      0b101 Nativeint.shift_right_logical by 0 =
+      0b101
+      0b111 Nativeint.shift_right_logical by 0 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 0 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 0 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 0 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 1 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 1 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 1 =
+      0b10
+      0b111 Nativeint.shift_right_logical by 1 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 1 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 1 =
+      0b111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 1 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 1 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 2 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 2 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 2 =
+      0b1
+      0b111 Nativeint.shift_right_logical by 2 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 2 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 2 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 2 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 2 =
+      0b10_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 3 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 3 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 3 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 3 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 3 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 3 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 3 =
+      0b1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 3 =
+      0b1_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 4 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 4 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 4 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 4 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 4 =
+      0b1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 4 =
+      0b111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 4 =
+      0b1000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 31 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 31 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 31 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 31 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 31 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 31 =
+      0b1
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 31 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 31 =
+      0b1
+      0b0 Nativeint.shift_right_logical by 32 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 32 =
+      0b1
+      0b101 Nativeint.shift_right_logical by 32 =
+      0b101
+      0b111 Nativeint.shift_right_logical by 32 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 32 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 32 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 32 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 33 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 33 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 33 =
+      0b10
+      0b111 Nativeint.shift_right_logical by 33 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 33 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 33 =
+      0b111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 33 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 33 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 62 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 62 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 62 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 62 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 62 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 62 =
+      0b11
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 62 =
+      0b1
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 62 =
+      0b10
+      0b0 Nativeint.shift_right_logical by 63 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 63 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 63 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 63 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 63 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 63 =
+      0b1
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 63 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 63 =
+      0b1
+      0b0 Nativeint.shift_right_logical by 64 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 64 =
+      0b1
+      0b101 Nativeint.shift_right_logical by 64 =
+      0b101
+      0b111 Nativeint.shift_right_logical by 64 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 64 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 64 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 64 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 65 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 65 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 65 =
+      0b10
+      0b111 Nativeint.shift_right_logical by 65 =
+      0b11
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 65 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 65 =
+      0b111_1111_1111_1111_1111_1111_1111_1110
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 65 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 65 =
+      0b100_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by 66 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 66 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 66 =
+      0b1
+      0b111 Nativeint.shift_right_logical by 66 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 66 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 66 =
+      0b11_1111_1111_1111_1111_1111_1111_1111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 66 =
+      0b1_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 66 =
+      0b10_0000_0000_0000_0000_0000_0000_0000
+      0b0 Nativeint.shift_right_logical by -1 =
+      0b0
+      0b1 Nativeint.shift_right_logical by -1 =
+      0b0
+      0b101 Nativeint.shift_right_logical by -1 =
+      0b0
+      0b111 Nativeint.shift_right_logical by -1 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -1 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by -1 =
+      0b1
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -1 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by -1 =
+      0b1
+      0b0 Nativeint.shift_right_logical by -3 =
+      0b0
+      0b1 Nativeint.shift_right_logical by -3 =
+      0b0
+      0b101 Nativeint.shift_right_logical by -3 =
+      0b0
+      0b111 Nativeint.shift_right_logical by -3 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -3 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by -3 =
+      0b111
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -3 =
+      0b11
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by -3 =
+      0b100
+      0b0 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b0
+      0b1 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b0
+      0b101 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b0
+      0b111 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b0
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b1
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b1
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b0
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by 2_147_483_647 =
+      0b1
+      0b0 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b0
+      0b1 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b1
+      0b101 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b101
+      0b111 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b111
+      0b1111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1111
+      0b1111_1111_1111_1111_1111_1111_1111_1101 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b1111_1111_1111_1111_1111_1111_1111_1101
+      0b111_1111_1111_1111_1111_1111_1111_1111 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b111_1111_1111_1111_1111_1111_1111_1111
+      0b1000_0000_0000_0000_0000_0000_0000_0000 Nativeint.shift_right_logical by -2_147_483_648 =
+      0b1000_0000_0000_0000_0000_0000_0000_0000
+      |}];
     ()
   ;;
 end

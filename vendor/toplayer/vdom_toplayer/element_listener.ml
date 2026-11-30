@@ -7,12 +7,12 @@ let add_event_listener element event f =
     event
     ~passive:Js._true
     (Dom_html.handler (fun ev ->
-       Vdom.Effect.Expert.handle ev (f ev) ~on_exn:(fun exn ->
+       Vdom.Effect.Expert.handle_js_of_ocaml ev (f ev) ~on_exn:(fun exn ->
          Base.Exn.reraise exn "Unhandled exception raised in effect");
        Js._true))
 ;;
 
-include Vdom.Attr.Hooks.Make (struct
+include Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     module Input = struct
       type t = Dom_html.element Js.t -> Dom_html.event_listener_id list
       [@@deriving sexp_of]

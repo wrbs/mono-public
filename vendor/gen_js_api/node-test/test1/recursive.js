@@ -1,3 +1,4 @@
+
 var Foo = /*#__PURE__*/function () {
   "use strict";
 
@@ -17,6 +18,7 @@ var Foo = /*#__PURE__*/function () {
 
   return Foo;
 }();
+
 
 var Bar = /*#__PURE__*/function () {
   "use strict";
@@ -38,5 +40,5 @@ var Bar = /*#__PURE__*/function () {
   return Bar;
 }();
 
-joo_global_object.Foo = Foo
-joo_global_object.Bar = Bar
+globalThis.Foo = Foo
+globalThis.Bar = Bar

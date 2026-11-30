@@ -5,17 +5,17 @@ programs.
 
 It currently runs benchmarks as javascript / wasm executables, on Node.
 It's pretty good, although it's not quite as good as benchmarking in a
-real browser: - We don't benchmark the diffing / patching of vdom - We
-can't benchmark layout, style recalculations, etc - We don't run the
-actual Bonsai runtime; rather, use `Bonsai_driver`
+real browser:
+
+-   We don't benchmark the diffing / patching of vdom
+-   We can't benchmark layout, style recalculations, etc
+-   We don't run the actual Bonsai runtime; rather, use `Bonsai_driver`
 
 ## Writing Benchmarks
 
-```{=html}
-```
 You can create a benchmark for the [startup
-time](./bonsai_runtime.md#startup) of some
-`local_ graph -> 'a Bonsai.t`:
+time](/docs/how_to/bonsai_runtime.md#startup-phase) of some
+`(graph @ local) -> 'a Bonsai.t`:
 
 ``` ocaml
 let app_startup_bench : Bonsai_bench.t =
@@ -71,11 +71,11 @@ let () =
 ;;
 ```
 
-Note that you should only use one \[run_via_command\] or
-\[run_sets_via_command\] per file.
+Note that you should only use one `run_via_command` or
+`run_sets_via_command` per file.
 
 There are more examples in the [`example/`
-directory](https://github.com/janestreet/bonsai_bench/tree/master/example).
+directory](https://github.com/janestreet/bonsai_bench/tree/oxcaml/example).
 
 ## Bonsai_bench Profiler
 
@@ -90,17 +90,12 @@ let profile =
 let () = Bonsai_bench.run_sets_via_command [ profile ]
 ```
 
-```{=html}
-<aside>
-```
-Because \[profile\] runs on an instrumented computation, the total
-running time of the test may be higher. Furthermore, because \[profile\]
-only runs the computation once, timing may vary between runs. It is
-useful for drilling into slow benchmarks, but \[benchmark\] should be
-the source of truth for timing interactions.
-```{=html}
-</aside>
-```
+> Because `profile` runs on an instrumented computation, the total
+> running time of the test may be higher. Furthermore, because `profile`
+> only runs the computation once, timing may vary between runs. It is
+> useful for drilling into slow benchmarks, but `benchmark` should be
+> the source of truth for timing interactions.
+
 ## Comparison Benchmarking
 
 `Bonsai_bench` also offers `compare_startup` and `compare_interactions`,
@@ -247,12 +242,12 @@ let () =
 ```
 
 Build the `javascript-executables` target for the directory with
-`BUILD_PROFILE=fast-exe`. Then, from a terminal, run:
+`BUILD_PROFILE=release`. Then, from a terminal, run:
 `node path/to/executable/name.bc.js` to see the results.
 
 ```{=html}
 <!--
-  --expose-gc       : allows you to run a garbage collection using [gc()] at any point
+  --expose-gc       : allows you to run a garbage collection using `gc()` at any point
   --gc-global       : will perform a stop-the-world global garbage collection
   --gc-interval <n> : will gc after <n> allocations.  Setting this very high might let
                       us prevent garbage collection during test runs.
@@ -260,3 +255,4 @@ Build the `javascript-executables` target for the directory with
   --random-seed <n> : seed to use for randomness
 -->
 ```
+

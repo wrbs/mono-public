@@ -2,6 +2,6 @@
  (name bonsai_web_contrib_tree_table_test)
  (public_name skyline.bonsai_web_components.tree_table_test)
  (preprocess
-  (pps ppx_jane ppx_quick_test))
+  (pps ppx_jane ppx_quick_test -compare-require-explicit-locality))
  (libraries bonsai_web_contrib_tree_table core expect_test_helpers_base
-   expectable incr_map incremental))
+   expect_test_helpers_core expectable incr_map incremental))

@@ -57,7 +57,7 @@ end
     children.
 
     - [?test_selector] allows to select the element in tests.
-    - [?size] scales the size of [Dialog.*] view elements.
+    - [?size] scales the size of [Dialog.*] view elements (default [`Sm]).
     - [?attrs] allows to add arbitrary attrs to this element. We do not advise attaching
       style alterations to this element.
 

@@ -1,4 +1,4 @@
-open Core
+open Base
 
 module Interpolation_kind = struct
   type t =
@@ -6,7 +6,7 @@ module Interpolation_kind = struct
     | Option (* ?{} *)
     | List (* *{} *)
     | String (* #{} *)
-  [@@deriving sexp_of]
+  [@@deriving sexp_of, equal ~localize]
 
   let to_string = function
     | Normal -> "percent-based (%{})"
@@ -14,26 +14,25 @@ module Interpolation_kind = struct
     | List -> "list (*{})"
     | String -> "string (#{})"
   ;;
+
+  let to_sigil = function
+    | Normal -> "%"
+    | Option -> "?"
+    | List -> "*"
+    | String -> "#"
+  ;;
 end
 
 module Ocaml_expr = struct
   type t = Ppxlib.Ast.expression
 
   let to_string t =
-    assert (String.is_empty (Format.flush_str_formatter ()));
-    Ppxlib.Pprintast.expression Format.str_formatter t;
-    Format.flush_str_formatter ()
+    assert (String.is_empty (Stdlib.Format.flush_str_formatter ()));
+    Ppxlib.Pprintast.expression Stdlib.Format.str_formatter t;
+    Stdlib.Format.flush_str_formatter ()
   ;;
 
   let sexp_of_t t = Sexp.Atom (to_string t)
-end
-
-module String_relative_location = struct
-  type t =
-    { start : int
-    ; end_ : int
-    }
-  [@@deriving sexp_of]
 end
 
 module Location = struct
@@ -88,7 +87,6 @@ module Expr = struct
     ; code : string Loc.t
     ; to_t : string Loc.t option
     ; loc : Location.t
-    ; string_relative_location : String_relative_location.t
     ; escape_kind : Escape_kind.t
     }
   [@@deriving sexp_of]
@@ -116,7 +114,15 @@ module Expr = struct
     assert (len >= min_len);
     assert (len >= target_len);
     assert (len = if target_len < min_len then min_len else target_len);
-    "%{" ^ code ^ to_t ^ "}"
+    code ^ to_t
+  ;;
+
+  let contains_comment { code = { txt; _ }; _ } =
+    let%map.Or_error tokens = Ocaml_parsing.string_tokens txt in
+    List.exists tokens ~f:(function
+      | DOCSTRING _ -> true
+      | COMMENT _ -> true
+      | _ -> false)
   ;;
 end
 
@@ -124,21 +130,46 @@ module Quote = struct
   module Elt = struct
     type t =
       | Literal of string Loc.t
-      | Expr of Expr.t
+      | Expr of
+          { expr : Expr.t
+          ; interpolation_kind : Interpolation_kind.t
+          }
     [@@deriving sexp_of]
 
     let loc = function
       | Literal t -> t.loc
-      | Expr t -> Expr.loc t
+      | Expr { expr; _ } -> Expr.loc expr
     ;;
 
     let to_source = function
       | Literal t -> t.txt
-      | Expr t -> Expr.to_source t
+      | Expr { expr; interpolation_kind } ->
+        let source = Expr.to_source expr in
+        let prefix =
+          match interpolation_kind with
+          | String -> "#{"
+          | Normal -> "%{"
+          | Option -> "?"
+          | List -> "*{"
+        in
+        prefix ^ source ^ "}"
     ;;
   end
 
   type t = Elt.t list Loc.t [@@deriving sexp_of]
+
+  let inner_loc ?(loc_ghost = false) (elts : Elt.t list) =
+    match elts with
+    | [] -> None
+    | first :: _ ->
+      let first_loc = Elt.loc first in
+      let last_loc = List.last elts |> Option.value_map ~f:Elt.loc ~default:first_loc in
+      Some
+        { Ppxlib.Location.loc_start = first_loc.loc_start
+        ; loc_end = last_loc.loc_end
+        ; loc_ghost
+        }
+  ;;
 
   let loc (t : t) = t.loc
 
@@ -170,7 +201,7 @@ end
 
 module Closing_tag = struct
   type t =
-    { loc : String_relative_location.t
+    { loc : Location.t
     ; is_fragment_like : bool (* if is_fragment_like then "</>" else "</Foo.f>" *)
     }
   [@@deriving sexp_of]
@@ -181,7 +212,6 @@ module Literal = struct
     | Literal of string Loc.t
     | Component of
         { name : Longident.t Loc.t
-        ; string_relative_location : String_relative_location.t
         ; code : string Loc.t
         }
   [@@deriving sexp_of]
@@ -236,7 +266,6 @@ and Element : sig
     ; inner : Node.t list option
     ; loc : Location.t
     ; open_loc : Location.t
-    ; open_string_relative_location : String_relative_location.t
     ; closing_tag : Closing_tag.t option
     }
   [@@deriving sexp_of]
@@ -249,7 +278,6 @@ end = struct
     ; inner : Node.t list option
     ; loc : Location.t
     ; open_loc : Location.t
-    ; open_string_relative_location : String_relative_location.t
     ; closing_tag : Closing_tag.t option
     }
   [@@deriving sexp_of]
@@ -276,7 +304,10 @@ and Attr : sig
 
   module Argument : sig
     type t =
-      | Element of Element.t
+      | Element of
+          { element : Element.t
+          ; loc : Ppxlib.Location.t
+          }
       | Expr of Expr.t
     [@@deriving sexp_of]
   end
@@ -322,7 +353,10 @@ end = struct
 
   module Argument = struct
     type t =
-      | Element of Element.t
+      | Element of
+          { element : Element.t
+          ; loc : Location.t
+          }
       | Expr of Expr.t
     [@@deriving sexp_of]
   end
@@ -371,17 +405,11 @@ include struct
     | Escaped
     | Not_escaped
 
-  and string_relative_location = String_relative_location.t =
-    { start : int
-    ; end_ : int
-    }
-
   and expr = Expr.t =
     { expr : ocaml_expr
     ; code : string with_loc
     ; to_t : string with_loc option
     ; loc : location
-    ; string_relative_location : string_relative_location
     ; escape_kind : escape_kind
     }
 
@@ -391,17 +419,22 @@ include struct
     ; inner : node list option
     ; loc : location
     ; open_loc : location
-    ; open_string_relative_location : string_relative_location
     ; closing_tag : closing_tag option
     }
 
   and argument = Attr.Argument.t =
-    | Element of element
+    | Element of
+        { element : element
+        ; loc : location
+        }
     | Expr of expr
 
   and quote_elt = Quote.Elt.t =
     | Literal of string with_loc
-    | Expr of expr
+    | Expr of
+        { expr : expr
+        ; interpolation_kind : interpolation_kind
+        }
 
   and quote = quote_elt list with_loc
 
@@ -436,7 +469,7 @@ include struct
     | Lapply of longident * longident
 
   and closing_tag = Closing_tag.t =
-    { loc : string_relative_location
+    { loc : location
     ; is_fragment_like : bool
     }
 
@@ -444,7 +477,6 @@ include struct
     | Literal of string with_loc
     | Component of
         { name : longident with_loc
-        ; string_relative_location : string_relative_location
         ; code : string with_loc
         }
 

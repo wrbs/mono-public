@@ -3,7 +3,7 @@ module Buckets = Prometheus_instrumentation_collector_histogram_buckets.Buckets
 
 let quantile_indexes ~quantiles ~len =
   List.map quantiles ~f:(fun q -> q *. Float.of_int len |> Int.of_float)
-  |> List.sort ~compare:[%compare: int]
+  |> List.sort ~compare:([%compare: int] [@mode local])
 ;;
 
 let list_quantiles ~quantiles data =

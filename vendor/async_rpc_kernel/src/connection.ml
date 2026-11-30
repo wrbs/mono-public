@@ -10,7 +10,7 @@ module Close_reason = Close_reason
 module Peer_metadata = struct
   type t =
     | Unsupported
-    | Metadata of Protocol.Connection_metadata.V2.t
+    | Metadata of Protocol.Connection_metadata.V4.t
   [@@deriving sexp_of]
 end
 
@@ -158,6 +158,11 @@ type t =
          completing the close. This bvar is filled each time the number of open queries is
          0 on either the connection or implementation side, so we can be notified and
          check if there are still any open queries during the closing process. *)
+  ; open_implementations : Open_implementations.t
+      (* Counts the queries this connection is currently serving: the implementation-side
+         complement of [open_queries] above, which tracks currently-in-flight dispatches.
+         Incremented and decremented by the implementations instance, and manually by
+         [Expert.increment_open_queries] and [Expert.decrement_open_queries_exn]. *)
   ; metadata_for_dispatch :
       (Description.t @ local -> query_id:Int63.t -> Rpc_metadata.V2.Payload.t or_null)
         Rpc_metadata.V2.Key.Table.t
@@ -171,7 +176,7 @@ type t =
        -> Execution_context.t
        -> Execution_context.t)
         Rpc_metadata.V2.Key.Table.t
-  ; my_menu : Menu.t or_null
+  ; my_menu : Menu.With_kinds.t or_null
   ; received_close_reason : Close_reason.Protocol.t Set_once.t
   ; received_close_started : unit Ivar.t
   ; has_drained_reader : unit Ivar.t Set_once.t
@@ -211,13 +216,18 @@ let bind_peer_metadata_or_null t ~f =
 ;;
 
 let peer_identification_or_null t =
-  bind_peer_metadata_or_null t ~f:P.Connection_metadata.V2.identification
+  bind_peer_metadata_or_null t ~f:P.Connection_metadata.V4.identification
 ;;
 
-let peer_menu_or_null t = bind_peer_metadata_or_null t ~f:P.Connection_metadata.V2.menu
+let peer_menu_or_null t = bind_peer_metadata_or_null t ~f:P.Connection_metadata.V4.menu
+
+let peer_connection_metadata_or_null t =
+  bind_peer_metadata_or_null t ~f:P.Connection_metadata.V4.metadata
+;;
+
 let peer_identification t = peer_identification_or_null t |> Or_null.to_option
 let peer_menu t = peer_menu_or_null t |> Or_null.to_option
-let my_menu_or_null t = t.my_menu
+let my_menu_or_null t = (t.my_menu :> Menu.t or_null)
 let my_menu t = my_menu_or_null t |> Or_null.to_option
 
 let writer t =
@@ -659,7 +669,7 @@ let actually_close ~streaming_responses_flush_timeout ~(reason : Private.Close_r
   >>> fun () -> Reader.close t.reader >>> fun () -> Ivar.fill_exn t.close_finished ()
 ;;
 
-let wait_for_open_queries ~instance ~timeout t =
+let wait_for_open_queries ~timeout t =
   let timeout = Time_source.after (Time_source.of_synchronous t.time_source) timeout in
   let rec loop () =
     if Deferred.is_determined timeout
@@ -668,7 +678,7 @@ let wait_for_open_queries ~instance ~timeout t =
       (* We still need to check for open queries since the bvar could be broadcasted from
          either the [Connection] or the [Implementation]. *)
     else if Hashtbl.is_empty t.open_queries
-            && Implementations.Instance.open_queries instance = 0
+            && Open_implementations.count t.open_implementations = 0
     then return ()
     else (
       let%bind () = Deferred.any_unit [ timeout; Bvar.wait t.no_open_queries_event ] in
@@ -703,8 +713,8 @@ let close
     | Some timeout when did_send_close_started ->
       (match Set_once.get t.implementations_instance with
        | None -> actually_close ~streaming_responses_flush_timeout ~reason t
-       | Some instance ->
-         upon (wait_for_open_queries ~instance ~timeout t) (fun () ->
+       | Some (_ : Implementations.Instance.t) ->
+         upon (wait_for_open_queries ~timeout t) (fun () ->
            actually_close ~streaming_responses_flush_timeout ~reason t))
     | _ -> actually_close ~streaming_responses_flush_timeout ~reason t);
   close_finished t
@@ -736,7 +746,7 @@ let cleanup t ~reason exn =
     Bigstring.unsafe_destroy dummy_buffer)
 ;;
 
-let set_peer_metadata t connection_metadata =
+let set_peer_metadata t (metadata : P.Connection_metadata.V4.t) =
   match Set_once.get t.peer_metadata with
   | Some Unsupported ->
     raise_s
@@ -745,8 +755,12 @@ let set_peer_metadata t connection_metadata =
          metadata message was received"]
   | Some (Metadata _) ->
     raise_s [%message "BUG: Inconsistent state, received peer metadata twice"]
-  | None -> Set_once.set_exn t.peer_metadata (Peer_metadata.Metadata connection_metadata)
+  | None -> Set_once.set_exn t.peer_metadata (Peer_metadata.Metadata metadata)
 ;;
+
+(* This [Set_once.get_exn] is safe since [handle_msg] is only called in [on_message],
+   which is called after the corresponding [set_exn] in [run_connection]. *)
+let implementations_instance t = Set_once.get_exn t.implementations_instance
 
 let[@inline] handle_query
   t
@@ -756,19 +770,13 @@ let[@inline] handle_query
   ~protocol_message_len
   ~close_connection_monitor
   =
-  if is_closing t
-  then Transport_intf.Handler_result.Continue
-  else (
-    (* This [Set_once.get_exn] is safe since [handle_msg] is only called in [on_message],
-       which is called after the corresponding [set_exn] in [run_connection]. *)
-    let instance = Set_once.get_exn t.implementations_instance in
-    Implementations.Instance.handle_query
-      instance
-      ~query
-      ~read_buffer
-      ~read_buffer_pos_ref
-      ~message_bytes_for_tracing:(protocol_message_len + (query.data :> int))
-      ~close_connection_monitor)
+  Implementations.Instance.handle_query
+    (implementations_instance t)
+    ~query
+    ~read_buffer
+    ~read_buffer_pos_ref
+    ~message_bytes_for_tracing:(protocol_message_len + (query.data :> int))
+    ~close_connection_monitor
 ;;
 
 let handle_msg
@@ -782,10 +790,16 @@ let handle_msg
   =
   match msg with
   | Metadata metadata ->
-    set_peer_metadata t (P.Connection_metadata.V2.of_v1 metadata);
+    set_peer_metadata t (P.Connection_metadata.V4.of_v1 metadata);
     Continue
   | Metadata_v2 metadata ->
-    set_peer_metadata t metadata;
+    set_peer_metadata t (P.Connection_metadata.V4.of_v2 metadata);
+    Continue
+  | Metadata_v3 metadata ->
+    set_peer_metadata t (P.Connection_metadata.V4.of_v3 metadata);
+    Continue
+  | Metadata_v4 metadata ->
+    set_peer_metadata t (P.Connection_metadata.V4.validated_exn metadata);
     Continue
   | Heartbeat ->
     Array.iter t.heartbeat_callbacks ~f:(fun f -> f ());
@@ -807,13 +821,16 @@ let handle_msg
       ~read_buffer_pos_ref
       ~protocol_message_len
   | Query_v4 query ->
-    let instance = Set_once.get_exn t.implementations_instance in
     let description =
       match query.specifier with
       | Tag_and_version (tag, version) ->
         { Description.name = Protocol.Rpc_tag.to_string tag; version }
       | Rank rank ->
-        (match Implementations.Instance.get_description_from_menu_rank instance rank with
+        (match
+           Implementations.Instance.get_description_from_menu_rank
+             (implementations_instance t)
+             rank
+         with
          | Null ->
            raise_s
              [%message
@@ -822,12 +839,12 @@ let handle_msg
                  ~query_id:(query.id : P.Query_id.t)]
          | This description -> description.global)
     in
-    Implementations.Instance.handle_query
-      instance
+    handle_query
+      t
       ~query:(P.Query.Validated.of_v4 query ~description)
       ~read_buffer
       ~read_buffer_pos_ref
-      ~message_bytes_for_tracing:(protocol_message_len + (query.data :> int))
+      ~protocol_message_len
       ~close_connection_monitor
   | Query_v3 query ->
     handle_query
@@ -1054,7 +1071,7 @@ let run_connection t ~implementations ~menu ~connection_state ~writer_monitor_ex
       ~menu
       ~writer:t.writer
       ~tracing_events:t.tracing_events
-      ~no_open_queries_event:t.no_open_queries_event
+      ~open_implementations:t.open_implementations
       ~connection_description:t.description
       ~connection_close_started:(Ivar.read t.close_started)
       ~connection_state
@@ -1224,7 +1241,11 @@ let read_message_before_heartbeating t ~timeout ~reader ~step =
   | `Result (Ok (Ok message_from_peer)) -> return (Ok message_from_peer)
 ;;
 
-let set_peer_metadata_and_validate t metadata ~validate_connection =
+let set_peer_metadata_and_validate
+  t
+  (metadata : P.Connection_metadata.V4.t)
+  ~validate_connection
+  =
   set_peer_metadata t metadata;
   match%map
     validate_connection
@@ -1257,6 +1278,7 @@ let set_peer_metadata_and_validate t metadata ~validate_connection =
 let negotiate
   t
   ~identification
+  ~connection_metadata
   ~header
   ~peer
   ~menu
@@ -1275,6 +1297,7 @@ let negotiate
         t.writer
         menu
         ~identification
+        ~metadata:connection_metadata
       |> return
     in
     let%bind.Eager_deferred.Result msg =
@@ -1288,10 +1311,23 @@ let negotiate
      | Metadata metadata ->
        set_peer_metadata_and_validate
          t
-         (P.Connection_metadata.V2.of_v1 metadata)
+         (P.Connection_metadata.V4.of_v1 metadata)
          ~validate_connection
      | Metadata_v2 metadata ->
-       set_peer_metadata_and_validate t metadata ~validate_connection
+       set_peer_metadata_and_validate
+         t
+         (P.Connection_metadata.V4.of_v2 metadata)
+         ~validate_connection
+     | Metadata_v3 metadata ->
+       set_peer_metadata_and_validate
+         t
+         (P.Connection_metadata.V4.of_v3 metadata)
+         ~validate_connection
+     | Metadata_v4 metadata ->
+       set_peer_metadata_and_validate
+         t
+         (P.Connection_metadata.V4.validated_exn metadata)
+         ~validate_connection
      | Close_reason info | Close_reason_duplicated info ->
        Set_once.set_exn
          t.received_close_reason
@@ -1331,7 +1367,15 @@ let negotiate
        |> return)
 ;;
 
-let do_handshake t ~identification ~handshake_timeout ~validate_connection ~header ~menu =
+let do_handshake
+  t
+  ~identification
+  ~connection_metadata
+  ~handshake_timeout
+  ~validate_connection
+  ~header
+  ~menu
+  =
   match Protocol_writer.For_handshake.send_handshake_header t.writer header with
   | Error error -> return (Error error)
   | Ok () ->
@@ -1345,6 +1389,7 @@ let do_handshake t ~identification ~handshake_timeout ~validate_connection ~head
     negotiate
       t
       ~identification
+      ~connection_metadata
       ~peer
       ~header
       ~menu
@@ -1393,6 +1438,7 @@ let create
   ?(description = Info.Portable.of_string "<created-directly>")
   ?(time_source = Synchronous_time_source.wall_clock ())
   ?identification
+  ?connection_metadata
   ?(reader_drain_timeout = default_reader_drain_timeout)
   ?(provide_rpc_shapes = false)
   ?custom_menu
@@ -1433,11 +1479,11 @@ let create
         | None ->
           if provide_rpc_shapes
           then
-            Implementations.descriptions_and_shapes implementations
-            |> Menu.of_supported_rpcs_and_shapes
+            Implementations.descriptions_kinds_and_shapes implementations
+            |> Menu.With_kinds.of_supported_rpcs_and_shapes
           else
-            Implementations.descriptions implementations
-            |> Menu.of_supported_rpcs ~rpc_shapes:`Unknown
+            Implementations.descriptions_and_kinds implementations
+            |> Menu.With_kinds.of_supported_rpcs_and_kinds
       in
       ( This menu
       , Implementations.add_exn
@@ -1462,6 +1508,7 @@ let create
       ()
   in
   let close_started = Ivar.create () in
+  let no_open_queries_event = Bvar.create () in
   let t =
     { description
     ; heartbeat_config = Heartbeat_config.to_runtime heartbeat_config
@@ -1479,7 +1526,8 @@ let create
     ; time_source
     ; heartbeat_event = Set_once.create ()
     ; tracing_events
-    ; no_open_queries_event = Bvar.create ()
+    ; no_open_queries_event
+    ; open_implementations = Open_implementations.create ~no_open_queries_event
     ; metadata_for_dispatch = Rpc_metadata.V2.Key.Table.create ()
     ; peer_metadata = Set_once.create ()
     ; metadata_on_receive =
@@ -1489,7 +1537,7 @@ let create
            particular key, this entry will still allow users to set their own custom hook
            for this key. *)
         Rpc_metadata.V2.Key.Table.of_alist_exn
-          [ (( Rpc_metadata.V2.Key.default_for_legacy
+          [ (( Rpc_metadata.V2.Key.Query.default_for_legacy
              , fun (_ : Description.t) ~query_id:(_ : P.Query_id.t) metadata ctx ->
                  Rpc_metadata.Private.set_context_for_legacy
                    (Or_null.to_option metadata)
@@ -1531,14 +1579,29 @@ let create
   upon (Ivar.read t.close_finished) (fun () -> Bus.close t.tracing_events);
   let header = get_handshake_header () in
   let identification = Or_null.of_option identification in
+  let connection_metadata =
+    Or_null.of_option connection_metadata
+    |> Or_null.map ~f:(fun metadata ->
+      Rpc_metadata.V2.truncate_payloads
+        metadata
+        (Byte_units.bytes_int_exn max_metadata_size_per_key))
+  in
   let handshake_result =
     match protocol_version_headers with
     | None ->
-      do_handshake t ~identification ~handshake_timeout ~validate_connection ~header ~menu
+      do_handshake
+        t
+        ~identification
+        ~connection_metadata
+        ~handshake_timeout
+        ~validate_connection
+        ~header
+        ~menu
     | Some { Protocol_version_header.Pair.us = header; peer } ->
       negotiate
         t
         ~identification
+        ~connection_metadata
         ~header
         ~peer
         ~menu
@@ -1547,7 +1610,12 @@ let create
   in
   match%map handshake_result with
   | Ok () ->
-    run_after_handshake t ~implementations ~menu ~connection_state ~writer_monitor_exns;
+    run_after_handshake
+      t
+      ~implementations
+      ~menu:(menu :> Menu.t or_null)
+      ~connection_state
+      ~writer_monitor_exns;
     Ok t
   | Error error ->
     Error (Handshake_error.to_exn ~connection_description:description error)
@@ -1561,6 +1629,7 @@ let with_close
   ?description
   ?time_source
   ?identification
+  ?connection_metadata
   ?provide_rpc_shapes
   ?custom_menu
   ?heartbeat_timeout_style
@@ -1584,6 +1653,7 @@ let with_close
       ?description
       ?time_source
       ?identification
+      ?connection_metadata
       ?provide_rpc_shapes
       ?custom_menu
       ?heartbeat_timeout_style
@@ -1630,6 +1700,7 @@ let server_with_close
   ?description
   ?time_source
   ?identification
+  ?connection_metadata
   ?provide_rpc_shapes
   ?custom_menu
   ?heartbeat_timeout_style
@@ -1651,6 +1722,7 @@ let server_with_close
     ?description
     ?time_source
     ?identification
+    ?connection_metadata
     ?provide_rpc_shapes
     ?custom_menu
     ?heartbeat_timeout_style
@@ -1711,6 +1783,20 @@ let close
   let reason = Private.Close_reason.By_local { reason; send_reason_to_peer } in
   close ?streaming_responses_flush_timeout ?wait_for_open_queries_timeout t ~reason
 ;;
+
+module Expert = struct
+  let increment_open_queries t = Open_implementations.increment t.open_implementations
+
+  let decrement_open_queries_exn t =
+    if Open_implementations.count t.open_implementations <= 0
+    then
+      raise_s
+        [%message
+          "Cannot decrement the connection's queries-being-served count below zero"
+            ~description:(t.description : Info.Portable.t)];
+    Open_implementations.decrement t.open_implementations
+  ;;
+end
 
 module Client_implementations = struct
   type conn = t

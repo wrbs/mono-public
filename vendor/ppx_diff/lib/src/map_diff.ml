@@ -21,7 +21,7 @@ module Stable = struct
 
     let get
       (type a a_diff)
-      (get_a : from:a -> to_:a -> local_ a_diff Optional_diff.t)
+      (get_a : from:a -> to_:a -> a_diff Optional_diff.t @ local)
       ~from
       ~to_
       = exclave_

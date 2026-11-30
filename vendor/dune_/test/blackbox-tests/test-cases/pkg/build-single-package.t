@@ -1,11 +1,12 @@
 Requesting to build a single package should not build unrelated things:
 
-  $ . ./helpers.sh
-
   $ make_lockdir
 
-  $ cat >dune-project <<EOF
-  > (lang dune 3.12)
+  $ make_dune_project 3.12
+
+  $ cat > dune-workspace <<EOF
+  > (lang dune 3.20)
+  > (pkg enabled)
   > EOF
 
   $ pkg() {

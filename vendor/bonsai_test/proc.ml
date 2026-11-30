@@ -11,6 +11,7 @@ module Expect_test_config = struct
 
   let sanitize = Fn.id
   let upon_unreleasable_issue = `CR
+  let trailing_output_syntax = `Extension
 end
 
 module Result_spec = struct
@@ -322,4 +323,10 @@ module Handle = struct
     |> Bonsai.Private.Skeleton.Computation.minimal_sexp_of_t
     |> print_s
   ;;
+
+  module Private = struct
+    let assert_node_paths_identical_between_transform_and_skeleton_nodepaths =
+      assert_node_paths_identical_between_transform_and_skeleton_nodepaths
+    ;;
+  end
 end

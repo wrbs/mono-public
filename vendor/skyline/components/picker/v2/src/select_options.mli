@@ -34,7 +34,7 @@ val item
 
 (** [create] combines a list of items into a select options configuration.
     - [?attrs] - additional attributes for the dropdown container
-    - [?size] - controls font sizing and spacing (default [`Md]) *)
+    - [?size] - controls font sizing and spacing (default [`Sm]) *)
 val create : ?attrs:Vdom.Attr.t list -> ?size:Skyline_size.t -> 'a Item.t list -> 'a t
 
 (** [enabled_values t] returns the values of all non-disabled items, in order. *)

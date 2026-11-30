@@ -7,50 +7,52 @@ module Includes = struct
   let make ~project ~opaque ~direct_requires ~hidden_requires lib_config
     : _ Lib_mode.Cm_kind.Map.t
     =
-    (* TODO : some of the requires can filtered out using [ocamldep] info *)
+    (* TODO: some of the requires can filtered out using [ocamldep] info *)
     let open Resolve.Memo.O in
     let iflags direct_libs hidden_libs mode =
       Lib_flags.L.include_flags ~project ~direct_libs ~hidden_libs mode lib_config
     in
     let make_includes_args ~mode groups =
-      Command.Args.memo
-        (Resolve.Memo.args
-           (let+ direct_libs = direct_requires
-            and+ hidden_libs = hidden_requires in
-            Command.Args.S
-              [ iflags direct_libs hidden_libs mode
-              ; Hidden_deps (Lib_file_deps.deps (direct_libs @ hidden_libs) ~groups)
-              ]))
+      (let+ direct_libs = direct_requires
+       and+ hidden_libs = hidden_requires in
+       Command.Args.S
+         [ iflags direct_libs hidden_libs mode
+         ; Hidden_deps (Lib_file_deps.deps (direct_libs @ hidden_libs) ~groups)
+         ])
+      |> Resolve.Memo.args
+      |> Command.Args.memo
     in
-    let cmi_includes = make_includes_args ~mode:(Ocaml Byte) [ Ocaml Cmi ] in
-    let cmx_includes =
-      Command.Args.memo
-        (Resolve.Memo.args
-           (let+ direct_libs = direct_requires
-            and+ hidden_libs = hidden_requires in
-            Command.Args.S
-              [ iflags direct_libs hidden_libs (Ocaml Native)
-              ; Hidden_deps
-                  (if opaque
-                   then
-                     List.map (direct_libs @ hidden_libs) ~f:(fun lib ->
-                       ( lib
-                       , if Lib.is_local lib
-                         then [ Lib_file_deps.Group.Ocaml Cmi ]
-                         else [ Ocaml Cmi; Ocaml Cmx ] ))
-                     |> Lib_file_deps.deps_with_exts
-                   else
-                     Lib_file_deps.deps
-                       (direct_libs @ hidden_libs)
-                       ~groups:[ Lib_file_deps.Group.Ocaml Cmi; Ocaml Cmx ])
-              ]))
-    in
-    let melange_cmi_includes = make_includes_args ~mode:Melange [ Melange Cmi ] in
-    let melange_cmj_includes =
-      make_includes_args ~mode:Melange [ Melange Cmi; Melange Cmj ]
-    in
-    { ocaml = { cmi = cmi_includes; cmo = cmi_includes; cmx = cmx_includes }
-    ; melange = { cmi = melange_cmi_includes; cmj = melange_cmj_includes }
+    { ocaml =
+        (let cmi_includes = make_includes_args ~mode:(Ocaml Byte) [ Ocaml Cmi ] in
+         { cmi = cmi_includes
+         ; cmo = cmi_includes
+         ; cmx =
+             (let+ direct_libs = direct_requires
+              and+ hidden_libs = hidden_requires in
+              Command.Args.S
+                [ iflags direct_libs hidden_libs (Ocaml Native)
+                ; Hidden_deps
+                    (let libs = direct_libs @ hidden_libs in
+                     if opaque
+                     then
+                       List.map libs ~f:(fun lib ->
+                         ( lib
+                         , if Lib.is_local lib
+                           then [ Lib_file_deps.Group.Ocaml Cmi ]
+                           else [ Ocaml Cmi; Ocaml Cmx ] ))
+                       |> Lib_file_deps.deps_with_exts
+                     else
+                       Lib_file_deps.deps
+                         libs
+                         ~groups:[ Lib_file_deps.Group.Ocaml Cmi; Ocaml Cmx ])
+                ])
+             |> Resolve.Memo.args
+             |> Command.Args.memo
+         })
+    ; melange =
+        { cmi = make_includes_args ~mode:Melange [ Melange Cmi ]
+        ; cmj = make_includes_args ~mode:Melange [ Melange Cmi; Melange Cmj ]
+        }
     }
   ;;
 
@@ -85,19 +87,23 @@ type t =
   ; requires_compile : Lib.t list Resolve.Memo.t
   ; requires_hidden : Lib.t list Resolve.Memo.t
   ; requires_link : Lib.t list Resolve.t Memo.Lazy.t
+  ; implements : Virtual_rules.t
+  ; parameters : Module_name.t list Resolve.Memo.t
+  ; instances : Parameterised_instances.t Resolve.Memo.t option
   ; includes : Includes.t
   ; preprocessing : Pp_spec.t
   ; opaque : bool
-  ; stdlib : Ocaml_stdlib.t option
   ; js_of_ocaml : Js_of_ocaml.In_context.t option Js_of_ocaml.Mode.Pair.t
   ; sandbox : Sandbox_config.t
   ; package : Package.t option
-  ; vimpl : Vimpl.t option
   ; melange_package_name : Lib_name.t option
   ; modes : Lib_mode.Map.Set.t
   ; bin_annot : bool
+  ; bin_annot_cms : bool
+  ; cms_cmt_dependency : Workspace.Context.Cms_cmt_dependency.t
   ; loc : Loc.t option
   ; ocaml : Ocaml_toolchain.t
+  ; for_ : Compilation_mode.t
   }
 
 let loc t = t.loc
@@ -110,21 +116,36 @@ let flags t = t.flags
 let requires_compile t = t.requires_compile
 let requires_hidden t = t.requires_hidden
 let requires_link t = Memo.Lazy.force t.requires_link
+let parameters t = t.parameters
 let includes t = t.includes
 let preprocessing t = t.preprocessing
 let opaque t = t.opaque
-let stdlib t = t.stdlib
 let js_of_ocaml t = t.js_of_ocaml
 let sandbox t = t.sandbox
 let set_sandbox t sandbox = { t with sandbox }
 let package t = t.package
 let melange_package_name t = t.melange_package_name
-let vimpl t = t.vimpl
+let implements t = t.implements
 let modes t = t.modes
 let bin_annot t = t.bin_annot
+let bin_annot_cms t = t.bin_annot_cms
+let cms_cmt_dependency t = t.cms_cmt_dependency
 let context t = Super_context.context t.super_context
 let dep_graphs t = t.modules.dep_graphs
 let ocaml t = t.ocaml
+
+let parameters_main_modules parameters =
+  let open Resolve.Memo.O in
+  let* parameters = parameters in
+  Resolve.Memo.List.map parameters ~f:(fun param ->
+    let+ main = Lib.main_module_name param in
+    match main with
+    | Some main -> main
+    | None ->
+      Code_error.raise
+        "Expected library parameter to have a main module"
+        [ "param", Lib.to_dyn param ])
+;;
 
 let create
       ~super_context
@@ -136,15 +157,18 @@ let create
       ~requires_link
       ?(preprocessing = Pp_spec.dummy)
       ~opaque
-      ?stdlib
       ~js_of_ocaml
       ~package
       ~melange_package_name
-      ?vimpl
+      ?(implements = Virtual_rules.no_implements)
+      ?parameters
       ?modes
       ?bin_annot
+      ?bin_annot_cms
+      ?cms_cmt_dependency
       ?loc
-      ()
+      ?instances
+      for_
   =
   let project = Scope.project scope in
   let context = Super_context.context super_context in
@@ -164,14 +188,19 @@ let create
       in
       requires_compile, requires_hidden
   in
-  let sandbox = Sandbox_config.no_special_requirements in
+  let parameters =
+    match parameters with
+    | None -> Resolve.Memo.return []
+    | Some parameters -> parameters_main_modules parameters
+  in
+  let sandbox =
+    match for_ with
+    | Compilation_mode.Ocaml -> Sandbox_config.no_special_requirements
+    | Compilation_mode.Melange -> Sandbox_config.needs_sandboxing
+  in
   let modes =
-    let default =
-      { Lib_mode.Map.ocaml = Mode.Dict.make_both (Some Mode_conf.Kind.Inherited)
-      ; melange = None
-      }
-    in
-    Option.value ~default modes |> Lib_mode.Map.map ~f:Option.is_some
+    let default = { Lib_mode.Map.ocaml = Mode.Dict.make_both true; melange = false } in
+    Option.value ~default modes
   in
   let opaque =
     let profile = Context.profile context in
@@ -183,12 +212,23 @@ let create
       ~sandbox
       ~obj_dir
       ~sctx:super_context
-      ~vimpl
+      ~impl:implements
       ~modules
+      ~for_
   and+ bin_annot =
     match bin_annot with
     | Some b -> Memo.return b
     | None -> Env_stanza_db.bin_annot ~dir:(Obj_dir.dir obj_dir)
+  and+ bin_annot_cms =
+    match bin_annot_cms with
+    | Some b -> Memo.return b
+    | None -> Env_stanza_db.bin_annot_cms ~dir:(Obj_dir.dir obj_dir)
+  and+ cms_cmt_dependency =
+    match cms_cmt_dependency with
+    | Some v -> Memo.return v
+    | None ->
+      let context = Super_context.context super_context in
+      Memo.return (Context.cms_cmt_dependency context)
   in
   { super_context
   ; scope
@@ -198,26 +238,32 @@ let create
   ; requires_compile = direct_requires
   ; requires_hidden = hidden_requires
   ; requires_link
+  ; implements
+  ; parameters
   ; includes =
       Includes.make ~project ~opaque ~direct_requires ~hidden_requires ocaml.lib_config
   ; preprocessing
   ; opaque
-  ; stdlib
   ; js_of_ocaml
   ; sandbox
   ; package
-  ; vimpl
   ; melange_package_name
   ; modes
   ; bin_annot
+  ; bin_annot_cms
+  ; cms_cmt_dependency
   ; loc
   ; ocaml
+  ; instances
+  ; for_
   }
 ;;
 
+let for_ t = t.for_
+
 let alias_and_root_module_flags =
-  let extra = [ "-w"; "-49"; "-nopervasives"; "-nostdlib" ] in
-  fun base -> Ocaml_flags.append_common base extra
+  let extra = [ "-w"; "-49" ] in
+  fun base -> Ocaml_flags.append_common base extra |> Ocaml_flags.append_nostdlib
 ;;
 
 let for_alias_module t alias_module =
@@ -231,6 +277,15 @@ let for_alias_module t alias_module =
       let dune_version = Dune_project.dune_version project in
       let profile = Super_context.context t.super_context |> Context.profile in
       Ocaml_flags.default ~dune_version ~profile)
+  in
+  let flags =
+    match t.instances with
+    | None -> flags
+    | Some _ ->
+      (* If the alias file instantiates parameterised libraries,
+         the [misplace-attribute] warning is currently raised on
+         [@jane.non_erasable.instances] *)
+      Ocaml_flags.append_common flags [ "-w"; "-53" ]
   in
   let sandbox =
     (* If the compiler reads the cmi for module alias even with [-w -49
@@ -250,13 +305,7 @@ let for_alias_module t alias_module =
          modules to compile it. *)
       t.modules, t.includes
   in
-  { t with
-    flags = alias_and_root_module_flags flags
-  ; includes
-  ; stdlib = None
-  ; sandbox
-  ; modules
-  }
+  { t with flags = alias_and_root_module_flags flags; includes; sandbox; modules }
 ;;
 
 let for_root_module t root_module =
@@ -268,7 +317,6 @@ let for_root_module t root_module =
   in
   { t with
     flags = alias_and_root_module_flags flags
-  ; stdlib = None
   ; modules = singleton_modules root_module
   }
 ;;
@@ -279,10 +327,10 @@ let for_module_generated_at_link_time cctx ~requires ~module_ =
        their implementation must also be compiled with -opaque *)
     Ocaml.Version.supports_opaque_for_mli cctx.ocaml.version
   in
-  let direct_requires = requires in
-  let hidden_requires = Resolve.Memo.return [] in
   let modules = singleton_modules module_ in
   let includes =
+    let hidden_requires = Resolve.Memo.return [] in
+    let direct_requires = requires in
     Includes.make
       ~project:(Scope.project cctx.scope)
       ~opaque
@@ -303,7 +351,7 @@ let for_module_generated_at_link_time cctx ~requires ~module_ =
 let for_wrapped_compat t =
   (* See #10689 *)
   let flags = Ocaml_flags.append_common t.flags [ "-w"; "-53" ] in
-  { t with includes = Includes.empty; stdlib = None; flags }
+  { t with includes = Includes.empty; flags }
 ;;
 
 let for_plugin_executable t ~embed_in_plugin_libraries =
@@ -315,25 +363,19 @@ let for_plugin_executable t ~embed_in_plugin_libraries =
   { t with requires_link }
 ;;
 
-let without_bin_annot t = { t with bin_annot = false }
-
-let entry_module_names sctx t =
-  match Lib_info.entry_modules (Lib.info t) with
-  | External d -> Resolve.Memo.of_result d
-  | Local ->
-    let+ modules = Dir_contents.modules_of_local_lib sctx (Lib.Local.of_lib_exn t) in
-    modules |> Modules.entry_modules |> List.map ~f:Module.name |> Resolve.return
-;;
-
-let root_module_entries t =
-  let open Action_builder.O in
-  let* requires = Resolve.Memo.read t.requires_compile in
-  let* l =
-    Action_builder.List.map requires ~f:(fun lib ->
-      Action_builder.of_memo (entry_module_names t.super_context lib) >>= Resolve.read)
-  in
-  Action_builder.return (List.concat l)
+let without_bin_annot t =
+  { t with
+    bin_annot = false
+  ; bin_annot_cms = false
+  ; cms_cmt_dependency = Workspace.Context.Cms_cmt_dependency.No_dependency
+  }
 ;;
 
 let set_obj_dir t obj_dir = { t with obj_dir }
 let set_modes t ~modes = { t with modes }
+
+let instances t =
+  match t.instances with
+  | None -> Action_builder.return Parameterised_instances.none
+  | Some instances -> Resolve.Memo.read instances
+;;

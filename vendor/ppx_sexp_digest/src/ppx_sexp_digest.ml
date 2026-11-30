@@ -1,4 +1,3 @@
-open! Base
 open Ppxlib
 
 let extension =

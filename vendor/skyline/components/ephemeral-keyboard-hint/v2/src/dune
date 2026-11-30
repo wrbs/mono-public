@@ -6,3 +6,8 @@
  (libraries bonsai_web bonsai_web_components.keyboard_shortcut core
    virtual_dom.css_gen ppx_css.inline_css private_skyline_prelude
    skyline_tokens_v2 virtual_dom.keyboard))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

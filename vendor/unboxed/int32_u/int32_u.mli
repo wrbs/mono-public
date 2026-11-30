@@ -1,7 +1,7 @@
 @@ portable
 
 open! Base
-module Boxed = Core.Int32
+module Boxed = Base.Int32
 
 (** Utilities for unboxed int32s. This module is mostly a copy of Base's Int32 module, but
     with much functionality missing because it can't yet be implemented for unboxed int32s
@@ -9,7 +9,7 @@ module Boxed = Core.Int32
 
     It's part of the same family of libraries as `lib/float_u`, `lib/nativeint_u`, and
     `lib/int64_u`. They share similar project structures, conventions, and tests. *)
-type t = int32# [@@deriving globalize, quickcheck]
+type t = int32_u [@@deriving globalize, quickcheck]
 
 (** These definitions are available. They're included from [O] below.
     {[
@@ -197,9 +197,9 @@ val of_int64_exn : int64 -> t
 val to_int64 : t -> int64
 val of_nativeint_exn : nativeint -> t
 val to_nativeint_exn : t -> nativeint
-val to_int64_u : t -> int64#
-val of_int64_u_trunc : int64# -> t
-val of_int64_u_exn : int64# -> t
+val to_int64_u : t -> int64_u
+val of_int64_u_trunc : int64_u -> t
+val of_int64_u_exn : int64_u -> t
 
 (** [of_float_unchecked] truncates the given floating point number to an integer, rounding
     towards zero. The result is unspecified if the argument is nan or falls outside the
@@ -251,8 +251,8 @@ val ctz : t -> t
 (** A sub-module designed to be opened to make working with ints more convenient. *)
 
 module O : sig
-  external box : int32# -> (int32[@local_opt]) = "%box_int32"
-  external unbox : (int32[@local_opt]) -> int32# = "%unbox_int32"
+  external box : int32_u -> (int32[@local_opt]) = "%box_int32"
+  external unbox : (int32[@local_opt]) -> int32_u = "%unbox_int32"
   val ( + ) : t -> t -> t
   val ( - ) : t -> t -> t
   val ( * ) : t -> t -> t
@@ -376,61 +376,6 @@ val bswap32 : t -> t
 
 (** Branchless, as [Bool.select]. *)
 val select : bool -> t -> t -> t
-
-(** {1 Indexing into an array} *)
-
-module Array_index : sig
-  external get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_safe_get_indexed_by_int32#"
-  [@@layout_poly]
-
-  external set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_safe_set_indexed_by_int32#"
-  [@@layout_poly]
-
-  external unsafe_get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_unsafe_get_indexed_by_int32#"
-  [@@layout_poly]
-
-  external unsafe_set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_unsafe_set_indexed_by_int32#"
-  [@@layout_poly]
-end
-
-(** {1 An array of [_ : bits32]} *)
-
-module Array : sig
-  type ('a : bits32) t = 'a array [@@deriving sexp_of]
-
-  external length : ('a t[@local_opt]) -> int = "%array_length"
-  external get : ('a t[@local_opt]) -> int -> 'a = "%array_safe_get"
-  external set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_safe_set"
-  external unsafe_get : ('a t[@local_opt]) -> int -> 'a = "%array_unsafe_get"
-  external unsafe_set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_unsafe_set"
-
-  (** The contents of the created array are unspecified. *)
-  external create_uninitialized
-    :  len:int
-    -> int32# t
-    = "caml_make_unboxed_int32_vect_bytecode" "caml_make_unboxed_int32_vect"
-
-  external unsafe_blit
-    :  src:('a t[@local_opt])
-    -> src_pos:int
-    -> dst:('a t[@local_opt])
-    -> dst_pos:int
-    -> len:int
-    -> unit
-    = "caml_array_blit" "caml_unboxed_int32_vect_blit"
-end
 
 module Stable : sig
   module V1 : sig

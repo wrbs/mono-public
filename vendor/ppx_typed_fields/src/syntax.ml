@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 include Syntax_intf.Definitions
 
 let builder loc : (module S) =

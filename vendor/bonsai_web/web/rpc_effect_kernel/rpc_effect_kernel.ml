@@ -352,11 +352,15 @@ module Connector = struct
 
   let async_durable (connection : Rpc.Connection.t Async_durable.t) =
     let (module Rpc_effect_introspection) = !introspection in
+    let () =
+      don't_wait_for
+        (Async_durable.with_ connection ~f:(fun conn ->
+           Rpc_effect_introspection.trace_connection conn;
+           Deferred.Or_error.return ())
+         >>| Or_error.ok_exn)
+    in
     let menu =
-      Rvar.create (fun () ->
-        Async_durable.with_ connection ~f:(fun conn ->
-          Rpc_effect_introspection.trace_connection conn;
-          Versioned_rpc.Menu.request conn))
+      Rvar.create (fun () -> Async_durable.with_ connection ~f:Versioned_rpc.Menu.request)
     in
     Bus.subscribe_permanently_exn
       (Async_durable.is_intact_bus connection)
@@ -364,7 +368,12 @@ module Connector = struct
     Async_durable { connection; menu }
   ;;
 
-  let make_fake_connection ?time_source implementations ~connection_state =
+  let make_fake_connection
+    ?time_source
+    implementations
+    ~connection_state
+    ~trace_connection
+    =
     let open Async_rpc_kernel in
     let open Async_kernel in
     let (module Rpc_effect_introspection) = !introspection in
@@ -383,7 +392,7 @@ module Connector = struct
           transport
       in
       let conn = Result.ok_exn conn in
-      Rpc_effect_introspection.trace_connection conn;
+      if trace_connection then Rpc_effect_introspection.trace_connection conn;
       return conn
     in
     don't_wait_for
@@ -402,6 +411,7 @@ module Connector = struct
            |> Synchronous_time_source.read_only)
         implementations
         ~connection_state
+        ~trace_connection:true
     in
     Connection
       { connection
@@ -418,7 +428,9 @@ module Connector = struct
         ~server_name:"preview"
         ~connect:(fun () ->
           let open Async_kernel.Deferred.Let_syntax in
-          make_fake_connection implementations ~connection_state >>| Result.return)
+          (* This is already being traced by [Persistent_connection_packed.create] below. *)
+          make_fake_connection implementations ~connection_state ~trace_connection:false
+          >>| Result.return)
         ~address:(module Unit)
         Deferred.Result.return
     in
@@ -796,7 +808,7 @@ let generic_poll_or_error
   let () =
     Bonsai.Edge.on_change'
       ~trigger:`After_display
-      ~sexp_of_model:(Option.value ~default:sexp_of_opaque sexp_of_query)
+      ?sexp_of_model:sexp_of_query
       ~equal:equal_query
       query
       ~callback:
@@ -966,7 +978,7 @@ let sexp_of_polling_state_rpc_underlying_response (_, sexp) = Lazy.force sexp
 
 module Our_rpc = struct
   let generic_dispatcher (type request response) dispatcher ~where_to_connect
-    : local_ Bonsai.graph -> (request -> response Effect.t) Bonsai.t
+    : Bonsai.graph @ local -> (request -> response Effect.t) Bonsai.t
     =
     fun (local_ graph) ->
     let open Bonsai.Let_syntax in
@@ -1797,6 +1809,7 @@ module Polling_state_rpc = struct
     ~where_to_connect
     ?when_to_start_next_effect
     ~every
+    ~poll_behavior
     ~get_response
     ~output_type
     query
@@ -1827,7 +1840,7 @@ module Polling_state_rpc = struct
       ~where_to_connect
       ?when_to_start_next_effect
       ~every
-      ~poll_behavior:Always
+      ~poll_behavior
       ~get_response
       ~output_type
       query
@@ -1872,6 +1885,7 @@ module Polling_state_rpc = struct
       ~where_to_connect
       ?when_to_start_next_effect
       ~every
+      ~poll_behavior:Always
       ~get_response:fst
       ~output_type
       query
@@ -1902,7 +1916,7 @@ module Polling_state_rpc = struct
     generic_poll
       ~rpc_kind:
         (let%arr.Bonsai every in
-         Rpc_effect_protocol.Rpc_kind.Babel
+         Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
            { descriptions = Babel.Caller.descriptions rpc; interval = Poll { every } })
       ?sexp_of_query
       ?sexp_of_response
@@ -1915,6 +1929,7 @@ module Polling_state_rpc = struct
       ~where_to_connect
       ?when_to_start_next_effect
       ~every
+      ~poll_behavior:Always
       ~output_type
       ~here
       query
@@ -1950,7 +1965,7 @@ module Polling_state_rpc = struct
     generic_poll
       ~rpc_kind:
         (let%arr.Bonsai every in
-         Rpc_effect_protocol.Rpc_kind.Babel
+         Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
            { descriptions = Babel.Caller.descriptions rpc; interval = Poll { every } })
       ?sexp_of_query
       ?sexp_of_response
@@ -1963,117 +1978,12 @@ module Polling_state_rpc = struct
       ~where_to_connect
       ?when_to_start_next_effect
       ~every
+      ~poll_behavior:Always
       ~output_type
       ~here
       query
       ~dispatcher
       ~get_response:fst
-      graph
-  ;;
-
-  let collapse_sequencer_error dispatcher query =
-    match%map.Effect dispatcher query with
-    | Error _ as error -> error
-    | Ok (Bonsai.Effect_throttling.Poll_result.Finished x) -> Ok x
-    | Ok Aborted -> Or_error.error_string "Request aborted"
-  ;;
-
-  let dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    rpc
-    ~where_to_connect
-    (local_ graph)
-    =
-    let open Bonsai.Let_syntax in
-    let dispatcher =
-      dispatcher_internal
-        ~sexp_of_response
-        ?on_forget_client_error
-        rpc
-        ~where_to_connect
-        graph
-      >>| collapse_sequencer_error
-    in
-    Our_rpc.maybe_track
-      ~here
-      ~sexp_of_query
-      ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
-      ~rpc_kind:
-        (Bonsai.return
-           (Rpc_effect_protocol.Rpc_kind.Polling_state_rpc
-              { name = Polling_state_rpc.name rpc
-              ; version = Polling_state_rpc.version rpc
-              ; interval = Dispatch
-              }))
-      ~get_response:fst
-      dispatcher
-      graph
-  ;;
-
-  let babel_dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    caller
-    ~where_to_connect
-    (local_ graph)
-    =
-    let open Bonsai.Let_syntax in
-    let dispatcher =
-      babel_dispatcher_internal
-        ~sexp_of_response
-        ?on_forget_client_error
-        caller
-        ~where_to_connect
-        graph
-      >>| collapse_sequencer_error
-    in
-    Our_rpc.maybe_track
-      ~here
-      ~sexp_of_query
-      ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
-      ~rpc_kind:
-        (Bonsai.return
-           (Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
-              { descriptions = Babel.Caller.descriptions caller; interval = Dispatch }))
-      ~get_response:fst
-      dispatcher
-      graph
-  ;;
-
-  let versioned_polling_state_dispatcher
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ?on_forget_client_error
-    caller
-    ~where_to_connect
-    (local_ graph)
-    =
-    let open Bonsai.Let_syntax in
-    let dispatcher =
-      versioned_polling_state_dispatcher_internal
-        ~sexp_of_response
-        ?on_forget_client_error
-        caller
-        ~where_to_connect
-        graph
-      >>| collapse_sequencer_error
-    in
-    Our_rpc.maybe_track
-      ~here
-      ~sexp_of_query
-      ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
-      ~rpc_kind:
-        (Bonsai.return
-           (Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
-              { descriptions = Babel.Caller.descriptions caller; interval = Dispatch }))
-      ~get_response:fst
-      dispatcher
       graph
   ;;
 
@@ -2185,33 +2095,37 @@ module Polling_state_rpc = struct
         query)
   ;;
 
-  let manual_poll
-    ~(here : [%call_pos])
-    ?sexp_of_query
-    ?sexp_of_response
-    ~equal_query
-    ?equal_response
-    ?clear_when_deactivated
-    ?intercept_query
-    ?on_response_received
-    rpc
-    ~where_to_connect
-    ~output_type
-    (local_ graph)
-    =
-    let open Bonsai.Let_syntax in
-    let dispatcher = dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph in
-    let dispatcher =
-      let%arr dispatcher in
-      fun query ->
-        match%map.Effect dispatcher query with
-        | Ok (Bonsai.Effect_throttling.Poll_result.Aborted as aborted) -> aborted
-        | Ok (Finished result) -> Finished (Ok result)
-        | Error _ as error -> Finished error
-    in
-    let%arr poll_accumulator, poll_effect_with_response =
-      generic_polling_state_machine
+  module Expert = struct
+    let collapse_sequencer_error dispatcher query =
+      match%map.Effect dispatcher query with
+      | Error _ as error -> error
+      | Ok (Bonsai.Effect_throttling.Poll_result.Finished x) -> Ok x
+      | Ok Aborted -> Or_error.error_string "Request aborted"
+    ;;
+
+    let dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      rpc
+      ~where_to_connect
+      (local_ graph)
+      =
+      let open Bonsai.Let_syntax in
+      let dispatcher =
+        dispatcher_internal
+          ~sexp_of_response
+          ?on_forget_client_error
+          rpc
+          ~where_to_connect
+          graph
+        >>| collapse_sequencer_error
+      in
+      Our_rpc.maybe_track
         ~here
+        ~sexp_of_query
+        ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
         ~rpc_kind:
           (Bonsai.return
              (Rpc_effect_protocol.Rpc_kind.Polling_state_rpc
@@ -2219,27 +2133,428 @@ module Polling_state_rpc = struct
                 ; version = Polling_state_rpc.version rpc
                 ; interval = Dispatch
                 }))
-        ~sexp_of_query
-        ~sexp_of_response
+        ~get_response:fst
+        dispatcher
+        graph
+    ;;
+
+    let poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph
+      in
+      generic_poll
+        ~here
+        ~rpc_kind:
+          (let%arr.Bonsai retry_interval in
+           Rpc_effect_protocol.Rpc_kind.Polling_state_rpc
+             { name = Polling_state_rpc.name rpc
+             ; version = Polling_state_rpc.version rpc
+             ; interval = Poll_until_ok { retry_interval }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
         ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
         ~equal_query
         ?equal_response
         ?clear_when_deactivated
         ?intercept_query
         ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every:retry_interval
+        ~poll_behavior:Until_ok
+        ~get_response:fst
+        ~output_type
+        query
+        ~dispatcher
+        graph
+    ;;
+
+    let poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph
+      in
+      generic_poll
+        ~here
+        ~rpc_kind:
+          (let%arr.Bonsai every in
+           Rpc_effect_protocol.Rpc_kind.Polling_state_rpc
+             { name = Polling_state_rpc.name rpc
+             ; version = Polling_state_rpc.version rpc
+             ; interval = Poll_until_condition_met { every }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
+        ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~poll_behavior:(Until_condition_met condition)
+        ~get_response:fst
+        ~output_type
+        query
+        ~dispatcher
+        graph
+    ;;
+
+    let babel_dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      caller
+      ~where_to_connect
+      (local_ graph)
+      =
+      let open Bonsai.Let_syntax in
+      let dispatcher =
+        babel_dispatcher_internal
+          ~sexp_of_response
+          ?on_forget_client_error
+          caller
+          ~where_to_connect
+          graph
+        >>| collapse_sequencer_error
+      in
+      Our_rpc.maybe_track
+        ~here
+        ~sexp_of_query
+        ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~rpc_kind:
+          (Bonsai.return
+             (Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+                { descriptions = Babel.Caller.descriptions caller; interval = Dispatch }))
+        ~get_response:fst
         dispatcher
+        graph
+    ;;
+
+    let babel_poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        babel_dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph
+      in
+      generic_poll
+        ~rpc_kind:
+          (let%arr.Bonsai retry_interval in
+           Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+             { descriptions = Babel.Caller.descriptions rpc
+             ; interval = Poll_until_ok { retry_interval }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
+        ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every:retry_interval
+        ~poll_behavior:Until_ok
+        ~output_type
+        ~here
+        query
+        ~dispatcher
         ~get_response:fst
         graph
-    in
-    let poll_result =
-      poll_accumulator
-      |> Poll_accumulator.to_poll_result
-           ~equal_query
-           ~refresh:(Effect.raise_s [%message "A manual poll cannot be refreshed."])
-      |> Poll_result.get_output ~output_type
-    in
-    poll_result, poll_effect_with_response
-  ;;
+    ;;
+
+    let babel_poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        babel_dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph
+      in
+      generic_poll
+        ~rpc_kind:
+          (let%arr.Bonsai every in
+           Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+             { descriptions = Babel.Caller.descriptions rpc
+             ; interval = Poll_until_condition_met { every }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
+        ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~poll_behavior:(Until_condition_met condition)
+        ~output_type
+        ~here
+        query
+        ~dispatcher
+        ~get_response:fst
+        graph
+    ;;
+
+    let versioned_polling_state_dispatcher
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ?on_forget_client_error
+      caller
+      ~where_to_connect
+      (local_ graph)
+      =
+      let open Bonsai.Let_syntax in
+      let dispatcher =
+        versioned_polling_state_dispatcher_internal
+          ~sexp_of_response
+          ?on_forget_client_error
+          caller
+          ~where_to_connect
+          graph
+        >>| collapse_sequencer_error
+      in
+      Our_rpc.maybe_track
+        ~here
+        ~sexp_of_query
+        ~sexp_of_response:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~rpc_kind:
+          (Bonsai.return
+             (Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+                { descriptions = Babel.Caller.descriptions caller; interval = Dispatch }))
+        ~get_response:fst
+        dispatcher
+        graph
+    ;;
+
+    let versioned_polling_state_poll_until_ok
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~retry_interval
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        versioned_polling_state_dispatcher_internal
+          ~sexp_of_response
+          rpc
+          ~where_to_connect
+          graph
+      in
+      generic_poll
+        ~rpc_kind:
+          (let%arr.Bonsai retry_interval in
+           Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+             { descriptions = Babel.Caller.descriptions rpc
+             ; interval = Poll_until_ok { retry_interval }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
+        ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every:retry_interval
+        ~poll_behavior:Until_ok
+        ~output_type
+        ~here
+        query
+        ~dispatcher
+        ~get_response:fst
+        graph
+    ;;
+
+    let versioned_polling_state_poll_until_condition_met
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ?when_to_start_next_effect
+      ~every
+      ~condition
+      ~output_type
+      query
+      (local_ graph)
+      =
+      let dispatcher =
+        versioned_polling_state_dispatcher_internal
+          ~sexp_of_response
+          rpc
+          ~where_to_connect
+          graph
+      in
+      generic_poll
+        ~rpc_kind:
+          (let%arr.Bonsai every in
+           Rpc_effect_protocol.Rpc_kind.Babel_polling_state_rpc
+             { descriptions = Babel.Caller.descriptions rpc
+             ; interval = Poll_until_condition_met { every }
+             })
+        ?sexp_of_query
+        ?sexp_of_response
+        ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+        ~equal_query
+        ?equal_response
+        ?clear_when_deactivated
+        ?intercept_query
+        ?on_response_received
+        ~where_to_connect
+        ?when_to_start_next_effect
+        ~every
+        ~poll_behavior:(Until_condition_met condition)
+        ~output_type
+        ~here
+        query
+        ~dispatcher
+        ~get_response:fst
+        graph
+    ;;
+
+    let manual_poll
+      ~(here : [%call_pos])
+      ?sexp_of_query
+      ?sexp_of_response
+      ~equal_query
+      ?equal_response
+      ?clear_when_deactivated
+      ?intercept_query
+      ?on_response_received
+      rpc
+      ~where_to_connect
+      ~output_type
+      (local_ graph)
+      =
+      let open Bonsai.Let_syntax in
+      let dispatcher =
+        dispatcher_internal ~sexp_of_response rpc ~where_to_connect graph
+      in
+      let dispatcher =
+        let%arr dispatcher in
+        fun query ->
+          match%map.Effect dispatcher query with
+          | Ok (Bonsai.Effect_throttling.Poll_result.Aborted as aborted) -> aborted
+          | Ok (Finished result) -> Finished (Ok result)
+          | Error _ as error -> Finished error
+      in
+      let%arr poll_accumulator, poll_effect_with_response =
+        generic_polling_state_machine
+          ~here
+          ~rpc_kind:
+            (Bonsai.return
+               (Rpc_effect_protocol.Rpc_kind.Polling_state_rpc
+                  { name = Polling_state_rpc.name rpc
+                  ; version = Polling_state_rpc.version rpc
+                  ; interval = Dispatch
+                  }))
+          ~sexp_of_query
+          ~sexp_of_response
+          ~sexp_of_underlying:(Some sexp_of_polling_state_rpc_underlying_response)
+          ~equal_query
+          ?equal_response
+          ?clear_when_deactivated
+          ?intercept_query
+          ?on_response_received
+          dispatcher
+          ~get_response:fst
+          graph
+      in
+      let poll_result =
+        poll_accumulator
+        |> Poll_accumulator.to_poll_result
+             ~equal_query
+             ~refresh:(Effect.raise_s [%message "A manual poll cannot be refreshed."])
+        |> Poll_result.get_output ~output_type
+      in
+      poll_result, poll_effect_with_response
+    ;;
+  end
 end
 
 module Status = struct

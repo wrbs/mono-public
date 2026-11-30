@@ -8,7 +8,8 @@ module Stable = struct
       type%delta_knot t =
         | Px of int
         | Percent of Percent.Stable.V3.t
-      [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+      [@@deriving
+        sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
       let%expect_test _ =
         print_endline [%bin_and_sexp_digest: t];
@@ -45,7 +46,8 @@ module Stable = struct
       module Accordion = struct
         module V1 = struct
           type%delta_knot t = { title : string }
-          [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+          [@@deriving
+            sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
           let%expect_test _ =
             print_endline [%bin_and_sexp_digest: t];
@@ -60,7 +62,8 @@ module Stable = struct
         type%delta_knot t =
           | Accordion of Accordion.V1.t
           | Raw
-        [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+        [@@deriving
+          sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
         let%expect_test _ =
           print_endline [%bin_and_sexp_digest: t];
@@ -80,7 +83,13 @@ module Stable = struct
         ; expanded : bool
         }
       [@@deriving
-        sexp, compare, equal, bin_io, sexp_grammar, stable_witness, fields ~getters]
+        sexp
+        , compare ~localize
+        , equal ~localize
+        , bin_io
+        , sexp_grammar
+        , stable_witness
+        , fields ~getters]
 
       let%expect_test _ =
         print_endline [%bin_and_sexp_digest: t];
@@ -88,7 +97,29 @@ module Stable = struct
       ;;
     end
 
-    module Latest = V1
+    module V2 = struct
+      type%delta t =
+        { collapsible : bool [@sexp.default true] [@sexp_drop_default.equal] }
+      [@@deriving
+        sexp
+        , compare ~localize
+        , equal ~localize
+        , bin_io
+        , sexp_grammar
+        , stable_witness
+        , fields ~getters
+        , stable_record ~version:V1.t]
+
+      let of_V1 = of_V1_t ~collapsible:true
+      let to_V1 = to_V1_t
+
+      let%expect_test _ =
+        print_endline [%bin_and_sexp_digest: t];
+        [%expect {| e4bcc2960c59c6d1552517a5e7098930 |}]
+      ;;
+    end
+
+    module Latest = V2
   end
 
   module Tabbed = struct
@@ -98,7 +129,13 @@ module Stable = struct
         ; current_tab : int
         }
       [@@deriving
-        sexp, compare, equal, bin_io, sexp_grammar, fields ~getters, stable_witness]
+        sexp
+        , compare ~localize
+        , equal ~localize
+        , bin_io
+        , sexp_grammar
+        , fields ~getters
+        , stable_witness]
 
       let%expect_test _ =
         print_endline [%bin_and_sexp_digest: int t];
@@ -116,7 +153,8 @@ module Stable = struct
       | Vertical_fixed of ('a t * Child_layout.V1.t) list
       | Horizontal_fixed of ('a t * Child_layout.V1.t) list
       | Tabbed of 'a t Tabbed.V1.t
-    [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
     let%expect_test _ =
       print_endline [%bin_and_sexp_digest: int t];
@@ -152,7 +190,8 @@ module Stable = struct
       | Vertical_fixed of ('a t * Child_layout.V1.t) list
       | Horizontal_fixed of ('a t * Child_layout.V1.t) list
       | Tabbed of 'a t Tabbed.V1.t
-    [@@deriving sexp, compare, equal, bin_io, sexp_grammar, stable_witness]
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
 
     let rec of_V1 ?(random_state = Random.State.default) (t : 'a V1.t) : 'a t =
       let uuid = Uuid.create_random random_state in
@@ -185,6 +224,117 @@ module Stable = struct
     ;;
 
     let t_of_sexp sexp_of_a s = t_of_sexp_with_state sexp_of_a s
+
+    let rec map t ~f =
+      match t.config with
+      | Content c -> { t with config = Content (f c) }
+      | Horizontal_fixed children ->
+        { t with
+          config =
+            Horizontal_fixed (List.map children ~f:(fun (t, layout) -> map ~f t, layout))
+        }
+      | Vertical_fixed children ->
+        { t with
+          config =
+            Vertical_fixed (List.map children ~f:(fun (t, layout) -> map ~f t, layout))
+        }
+      | Vertical_variable children ->
+        { t with
+          config =
+            Vertical_variable (List.map children ~f:(fun (t, layout) -> map ~f t, layout))
+        }
+      | Tabbed { tabs; current_tab } ->
+        { t with
+          config =
+            Tabbed
+              { current_tab
+              ; tabs = Nonempty_list.map tabs ~f:(fun (t, name) -> map ~f t, name)
+              }
+        }
+    ;;
+
+    let rec to_V1 (t : 'a t) : 'a V1.t =
+      match t.config with
+      | Content c -> V1.Content c
+      | Vertical_variable children ->
+        V1.Vertical_variable
+          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
+      | Vertical_fixed children ->
+        V1.Vertical_fixed
+          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
+      | Horizontal_fixed children ->
+        V1.Horizontal_fixed
+          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
+      | Tabbed { tabs; current_tab } ->
+        V1.Tabbed
+          { tabs = Nonempty_list.map tabs ~f:(fun (child, name) -> to_V1 child, name)
+          ; current_tab
+          }
+    ;;
+
+    let%expect_test _ =
+      print_endline [%bin_and_sexp_digest: int t];
+      [%expect {| 89d04b66765d9f9e3cfe30c9164513ae |}]
+    ;;
+  end
+
+  module V3 = struct
+    type%delta 'a t = { config : 'a config [@modify] }
+
+    and 'a config =
+      | Vertical_variable of ('a t * Child_layout.V2.t) list [@modify]
+      | Vertical_fixed of ('a t * Child_layout.V2.t) list [@modify]
+      | Horizontal_fixed of ('a t * Child_layout.V2.t) list [@modify]
+    [@@deriving
+      sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, stable_witness]
+
+    let rec of_V2 (t : 'a V2.t) : 'a t =
+      let map_children children =
+        List.map children ~f:(fun (child, layout) ->
+          of_V2 child, Child_layout.V2.of_V1 layout)
+      in
+      let config =
+        match t.config with
+        | V2.Content content -> Content content
+        | V2.Vertical_variable children -> Vertical_variable (map_children children)
+        | V2.Vertical_fixed children -> Vertical_fixed (map_children children)
+        | V2.Horizontal_fixed children -> Horizontal_fixed (map_children children)
+        | V2.Tabbed { tabs; current_tab } ->
+          Tabbed
+            { tabs = Nonempty_list.map tabs ~f:(fun (child, label) -> of_V2 child, label)
+            ; current_tab
+            }
+      in
+      { panel_id = t.panel_id; config }
+    ;;
+
+    let t_of_sexp_with_state ?(random_state = Random.State.default) sexp_of_a s =
+      match Or_error.try_with (fun () -> t_of_sexp sexp_of_a s) with
+      | Ok result -> result
+      | Error _ -> V2.t_of_sexp_with_state ~random_state sexp_of_a s |> of_V2
+    ;;
+
+    let t_of_sexp sexp_of_a s = t_of_sexp_with_state sexp_of_a s
+
+    let rec to_V2 (t : 'a t) : 'a V2.t =
+      let map_children children =
+        List.map children ~f:(fun (child, layout) ->
+          to_V2 child, Child_layout.V2.to_V1 layout)
+      in
+      let config =
+        match t.config with
+        | Content content -> V2.Content content
+        | Vertical_variable children -> V2.Vertical_variable (map_children children)
+        | Vertical_fixed children -> V2.Vertical_fixed (map_children children)
+        | Horizontal_fixed children -> V2.Horizontal_fixed (map_children children)
+        | Tabbed { tabs; current_tab } ->
+          V2.Tabbed
+            { tabs = Nonempty_list.map tabs ~f:(fun (child, label) -> to_V2 child, label)
+            ; current_tab
+            }
+      in
+      { V2.panel_id = t.panel_id; config }
+    ;;
 
     let rec map t ~f =
       match t.config with
@@ -309,39 +459,20 @@ module Stable = struct
          | None -> Or_error.error_s [%message "Tabbed panel has no tabs"])
     ;;
 
-    let rec to_V1 (t : 'a t) : 'a V1.t =
-      match t.config with
-      | Content c -> V1.Content c
-      | Vertical_variable children ->
-        V1.Vertical_variable
-          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
-      | Vertical_fixed children ->
-        V1.Vertical_fixed
-          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
-      | Horizontal_fixed children ->
-        V1.Horizontal_fixed
-          (List.map children ~f:(fun (child, layout) -> to_V1 child, layout))
-      | Tabbed { tabs; current_tab } ->
-        V1.Tabbed
-          { tabs = Nonempty_list.map tabs ~f:(fun (child, name) -> to_V1 child, name)
-          ; current_tab
-          }
-    ;;
-
     let%expect_test _ =
       print_endline [%bin_and_sexp_digest: int t];
-      [%expect {| 89d04b66765d9f9e3cfe30c9164513ae |}]
+      [%expect {| 4aeb4285d8cd83d9fc19f90e57440ff2 |}]
     ;;
   end
 
-  module Latest = V2
+  module Latest = V3
 end
 
 module Size = struct
   type t = Stable.Size.Latest.t =
     | Px of int
     | Percent of Percent.t
-  [@@deriving sexp, compare, equal, bin_io, sexp_grammar]
+  [@@deriving sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar]
 
   let percent_of_float percent = Percent (Percent.of_mult percent)
 
@@ -432,13 +563,13 @@ module Child_layout = struct
   module Layout_type = struct
     module Accordion = struct
       type t = Stable.Child_layout.Layout_type.Accordion.Latest.t = { title : string }
-      [@@deriving sexp, compare, equal, bin_io, sexp_grammar]
+      [@@deriving sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar]
     end
 
     type t = Stable.Child_layout.Layout_type.Latest.t =
       | Accordion of Accordion.t
       | Raw
-    [@@deriving sexp, compare, equal, bin_io, sexp_grammar]
+    [@@deriving sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar]
   end
 
   type t = Stable.Child_layout.Latest.t =
@@ -447,10 +578,18 @@ module Child_layout = struct
     ; min_size : Size.t
     ; hidden : bool
     ; expanded : bool
+    ; collapsible : bool [@sexp.default true] [@sexp_drop_default.equal]
     }
-  [@@deriving fields ~getters ~setters, sexp, compare, equal, bin_io, sexp_grammar]
+  [@@deriving
+    fields ~getters ~setters
+    , sexp
+    , compare ~localize
+    , equal ~localize
+    , bin_io
+    , sexp_grammar]
 
   let create
+    ?(collapsible = true)
     ?(expanded = true)
     ?(hidden = false)
     ?title
@@ -465,11 +604,12 @@ module Child_layout = struct
     ; size
     ; min_size
     ; hidden
-    ; expanded
+    ; expanded = expanded || not collapsible
+    ; collapsible
     }
   ;;
 
-  let expanded { expanded; _ } = expanded
+  let expanded { expanded; collapsible; _ } = expanded || not collapsible
 
   let title { layout_type; _ } =
     match layout_type with
@@ -479,8 +619,12 @@ module Child_layout = struct
 
   let current_size t = if expanded t && not t.hidden then t.size else Px 0
   let set_size ~size t = { t with size }
-  let toggle t = { t with expanded = not t.expanded }
-  let set_expanded ~expanded t = { t with expanded }
+
+  let set_expanded ~expanded t =
+    { t with expanded = (if t.collapsible then expanded else true) }
+  ;;
+
+  let toggle t = set_expanded t ~expanded:(not (expanded t))
 end
 
 module Tabbed = struct
@@ -488,14 +632,16 @@ module Tabbed = struct
     { tabs : ('a * string) Nonempty_list.t
     ; current_tab : int
     }
-  [@@deriving sexp, compare, equal, bin_io, sexp_grammar, fields ~getters]
+  [@@deriving
+    sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, fields ~getters]
 end
 
 type 'a t = 'a Stable.Latest.t =
   { panel_id : Panel_id.t
   ; config : 'a config
   }
-[@@deriving sexp, compare, equal, bin_io, sexp_grammar, fields ~getters]
+[@@deriving
+  sexp, compare ~localize, equal ~localize, bin_io, sexp_grammar, fields ~getters]
 
 and 'a config = 'a Stable.Latest.config =
   | Content of 'a
@@ -503,7 +649,7 @@ and 'a config = 'a Stable.Latest.config =
   | Vertical_fixed of ('a t * Child_layout.t) list
   | Horizontal_fixed of ('a t * Child_layout.t) list
   | Tabbed of 'a t Tabbed.t
-[@@deriving sexp, equal, bin_io, sexp_grammar, compare]
+[@@deriving sexp, equal ~localize, bin_io, sexp_grammar, compare ~localize]
 
 let t_of_sexp = Stable.Latest.t_of_sexp
 let resolve_panel_id panel_id = Option.value ~default:(Panel_id.generate_id ()) panel_id

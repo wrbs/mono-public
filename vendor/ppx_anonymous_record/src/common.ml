@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 open! Ast_builder.Default
 
@@ -62,24 +62,19 @@ let ptyp_variant ?field_type ~loc ~name () =
 ;;
 
 let sort_by_field_name_exn fields =
-  List.sort
-    fields
-    ~compare:
-      (Comparable.lift String.ascending ~f:(fun ({ txt; loc }, (_ : _)) ->
-         lident_identifier_exn txt ~loc))
+  let field_name ({ txt; loc }, (_ : _)) = lident_identifier_exn txt ~loc in
+  List.sort fields ~compare:(fun a b -> String.compare (field_name a) (field_name b))
 ;;
 
 let contains_duplicates field_names =
   let rec check_duplicates set = function
     | [] -> None
     | hd :: tl ->
-      if Set.mem set hd
+      if String.Set.mem set hd
       then Some hd
-      else (
-        let new_set = Set.add set hd in
-        check_duplicates new_set tl)
+      else check_duplicates (String.Set.add set hd) tl
   in
-  check_duplicates (Set.empty (module String)) field_names
+  check_duplicates String.Set.empty field_names
 ;;
 
 let validate_unique_field_names fields ~loc =

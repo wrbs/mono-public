@@ -177,7 +177,7 @@ module Primitives = struct
     let key, id = shared_setup ~id in
     create ~init ~render:(fun ~inject ~value ->
       let%map value in
-      let on_input = Attr.on_input (fun _ev text -> inject text) in
+      let on_input = Attr.on_input_js_of_ocaml (fun _ev text -> inject text) in
       let attrs = Attr.id id :: on_input :: attrs in
       [ (match which_one with
          | `Text ->
@@ -212,7 +212,7 @@ module Primitives = struct
     let key, id = shared_setup ~id in
     create ~init ~render:(fun ~inject ~value:(_ : Button_state.t Incr.t) ->
       let on_click =
-        Attr.on_click (fun _ ->
+        Attr.on_click_js_of_ocaml (fun _ ->
           Effect.Many [ inject Button_state.Pressed; inject Button_state.Not_pressed ])
       in
       let attrs = Attr.id id :: Attr.type_ "button" :: on_click :: attrs in
@@ -245,7 +245,9 @@ module Primitives = struct
             let option_attr = selected_attr @ [ Attr.value_attr (Int.to_string idx) ] in
             Node.option ~attrs:[ Attr.many_without_merge option_attr ] [ Node.text text ])
         in
-        let on_input = Attr.on_input (fun _ev text -> inject (Int.of_string text)) in
+        let on_input =
+          Attr.on_input_js_of_ocaml (fun _ev text -> inject (Int.of_string text))
+        in
         let attrs = Attr.id id :: on_input :: attrs in
         [ Node.select ~key ~attrs:[ Attr.many_without_merge attrs ] select_options ])
     in
@@ -288,7 +290,7 @@ module Primitives = struct
         inject checked
       in
       let attrs =
-        Attr.type_ "checkbox" :: Attr.id id :: Attr.on_click on_click :: attrs
+        Attr.type_ "checkbox" :: Attr.id id :: Attr.on_click_js_of_ocaml on_click :: attrs
       in
       [ Node.input ~key ~attrs:[ Attr.many_without_merge attrs ] () ])
   ;;

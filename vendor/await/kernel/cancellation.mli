@@ -17,6 +17,8 @@
     To implement a cancellable operation, one can poll the token or temporarily add
     triggers to the token using [add_trigger]. *)
 
+open! Base
+
 (** [t] is the type of cancellation tokens. Tokens become canceled by calls to
     [Source.cancel]. *)
 type t = Cancellation0.t

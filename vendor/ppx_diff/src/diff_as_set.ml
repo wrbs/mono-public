@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 
 let create kind ~elt ~context =
   let { Context.builder; stable_version; _ } = context in

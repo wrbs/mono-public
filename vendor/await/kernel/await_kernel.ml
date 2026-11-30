@@ -11,3 +11,7 @@ module Or_would_block = Or_would_block
 module Await = Await
 module Sync = Sync
 module Yield = Yield
+
+(** {1 Common utilities} *)
+
+module Capability = Capability

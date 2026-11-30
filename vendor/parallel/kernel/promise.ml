@@ -52,15 +52,17 @@ let[@inline] [@loop] rec continue
   fun a ~scheduler ~key ~cont ->
   let #(result, key) =
     Capsule.Key.access key ~f:(fun [@inline] access ->
-      let cont = Capsule.Data.unwrap_unique ~access cont in
+      let cont = (Capsule.Data.unwrap [@mode unique]) ~access cont in
       match Handled_effect.continue cont a [] with
       | Exception exn ->
         (* Cannot have come from the job; indicates a scheduler bug *)
         raise exn
       | Value () -> Done
-      | Operation (Promise t, cont) -> Promise (t, Capsule.Data.wrap_unique ~access cont)
-      | Operation (Await t, cont) -> Await (t, Capsule.Data.wrap_unique ~access cont)
-      | Operation (Yield, cont) -> Yield (Capsule.Data.wrap_unique ~access cont))
+      | Operation (Promise t, cont) ->
+        Promise (t, (Capsule.Data.wrap [@mode unique]) ~access cont)
+      | Operation (Await t, cont) ->
+        Await (t, (Capsule.Data.wrap [@mode unique]) ~access cont)
+      | Operation (Yield, cont) -> Yield ((Capsule.Data.wrap [@mode unique]) ~access cont))
   in
   let key = Capsule.Key.globalize_unique key in
   match result with
@@ -115,12 +117,12 @@ let[@inline] fill t a ~(scheduler : Parallel_kernel0.Scheduler.t) ~tokens =
     assert false
 ;;
 
-let[@inline] await_or_run t job parallel = exclave_
+let[@inline] await_or_run (type a) (t : a t) job parallel = exclave_
   match Unique.Atomic.compare_and_set t ~if_phys_equal_to:Start ~replace_with:Claimed with
-  | Set_here ->
+  | T #(Set_here, ()) ->
     (* If the job was not stolen, we don't reclaim its tokens. *)
     #(job parallel, ~tokens:0)
-  | Compare_failed ->
+  | T #(Compare_failed, _) ->
     (match Unique.Atomic.exchange t Claimed with
      | Claimed ->
        let result, ~tokens =
@@ -134,9 +136,9 @@ let[@inline] await_or_run t job parallel = exclave_
        assert false)
 ;;
 
-let[@inline] apply t job ~scheduler ~tokens ~handler =
+let[@inline] apply (type a) (t : a t) job ~scheduler ~tokens ~handler =
   match Unique.Atomic.compare_and_set t ~if_phys_equal_to:Start ~replace_with:Claimed with
-  | Set_here ->
+  | T #(Set_here, ()) ->
     let (P (type k) (key : k Capsule.Key.t)) = Capsule.create () in
     let #((), (_ : k Capsule.Key.t)) =
       Capsule.Key.with_password key ~f:(fun [@inline] password ->
@@ -146,7 +148,7 @@ let[@inline] apply t job ~scheduler ~tokens ~handler =
         fill t (Result.Capsule.globalize result) ~scheduler ~tokens)
     in
     ()
-  | Compare_failed -> ()
+  | T #(Compare_failed, _) -> ()
 ;;
 
 let[@inline] create_fiber t job ~scheduler ~tokens ~key =
@@ -155,7 +157,7 @@ let[@inline] create_fiber t job ~scheduler ~tokens ~key =
       let k =
         Wait.Contended.fiber (fun handler () -> apply t job ~scheduler ~tokens ~handler)
       in
-      { many = Capsule.Data.wrap_unique ~access k })
+      { many = (Capsule.Data.wrap [@mode unique]) ~access k })
   in
   #(cont, key)
 ;;

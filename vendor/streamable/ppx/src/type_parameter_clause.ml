@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 let maybe_match type_ (_ : Ctx.t) =

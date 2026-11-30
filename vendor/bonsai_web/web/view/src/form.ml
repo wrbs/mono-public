@@ -389,7 +389,8 @@ let to_vdom self ?on_submit ~eval_context view =
                          ])
                    in
                    Vdom.Node.button
-                     ~attrs:[ button_attr; Vdom.Attr.on_click (fun _ -> event) ]
+                     ~attrs:
+                       [ button_attr; Vdom.Attr.on_click_js_of_ocaml (fun _ -> event) ]
                      [ Vdom.Node.text button_text ])
               ]
           ]
@@ -423,7 +424,7 @@ let to_vdom self ?on_submit ~eval_context view =
       | Some event -> Vdom.Effect.Many (event :: always_use)
     in
     Vdom.Node.form
-      ~attrs:[ Vdom.Attr.on_submit (fun _ -> event) ]
+      ~attrs:[ Vdom.Attr.on_submit_js_of_ocaml (fun _ -> event) ]
       [ inner_table
       ; (if Option.is_none button_text
          then hidden_submit_input

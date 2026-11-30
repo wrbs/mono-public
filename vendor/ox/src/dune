@@ -1,0 +1,11 @@
+(library
+ (name ox)
+ (public_name ox)
+ (ocamlopt_flags :standard -O3 -flambda2-inline-max-depth 10)
+ (libraries base base_bigstring unboxed.float32_u unboxed.float_u
+   unboxed.int32_u unboxed.int64_u int_repr native_witness
+   native_witness.kernel unboxed.nativeint_u ox_kernel ppx_box.lib
+   ppx_size.lib stdlib_stable unboxed_datatypes)
+ (preprocess
+  (pps ppx_box ppx_compare ppx_globalize ppx_sexp_conv ppx_shorthand
+    ppx_template -compare-require-explicit-locality)))

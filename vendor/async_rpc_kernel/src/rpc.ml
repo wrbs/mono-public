@@ -7,6 +7,7 @@ module Description = Description
 module On_exception = On_exception
 module Implementation = Implementation
 module Implementations = Implementations
+module Expert_query_info = Implementation.Expert.Query_info
 module Transport = Transport
 module Connection = Connection
 module How_to_recognize_errors = How_to_recognize_errors
@@ -15,6 +16,7 @@ module How_to_recognize_errors = How_to_recognize_errors
 let ( >>=~ ) = Result.( >>= )
 let ( >>|~ ) = Result.( >>| )
 let and_digest shapes = shapes, Rpc_shapes.eval_to_digest shapes
+let drop_query_info f state ~query_info:_ = f state
 let default_max_message_size = 1024 * 1024 * 1024
 
 let message_too_big_message message_too_big ~connection =
@@ -329,19 +331,21 @@ module Rpc = struct
       | Replied
       | Delayed_response of unit Deferred.t
 
-    let deferred_no_authorization f state responder buf ~pos ~len =
-      Eager_deferred.map (f state responder buf ~pos ~len) ~f:(fun a ->
+    module Query_info = Expert_query_info
+
+    let deferred_no_authorization f state ~query_info responder buf ~pos ~len =
+      Eager_deferred.map (f state ~query_info responder buf ~pos ~len) ~f:(fun a ->
         Ok (Or_not_authorized.Authorized a))
     ;;
 
-    let blocking_no_authorization f state responder buf ~pos ~len =
-      Ok (Or_not_authorized.Authorized (f state responder buf ~pos ~len))
+    let blocking_no_authorization f state ~query_info responder buf ~pos ~len =
+      Ok (Or_not_authorized.Authorized (f state ~query_info responder buf ~pos ~len))
     ;;
 
     let implement ?on_exception t f =
       { Implementation.tag = t.tag
       ; version = t.version
-      ; f = Rpc_expert (deferred_no_authorization f, Deferred)
+      ; f = Rpc_expert (deferred_no_authorization (drop_query_info f), Deferred)
       ; shapes = lazy (shapes_and_digest t)
       ; on_exception
       }
@@ -350,7 +354,7 @@ module Rpc = struct
     let implement' ?on_exception t f =
       { Implementation.tag = t.tag
       ; version = t.version
-      ; f = Rpc_expert (blocking_no_authorization f, Blocking)
+      ; f = Rpc_expert (blocking_no_authorization (drop_query_info f), Blocking)
       ; shapes = lazy (shapes_and_digest t)
       ; on_exception
       }
@@ -359,7 +363,7 @@ module Rpc = struct
     let implement_for_tag_and_version ?on_exception ~rpc_tag ~version f =
       { Implementation.tag = P.Rpc_tag.of_string rpc_tag
       ; version
-      ; f = Rpc_expert (deferred_no_authorization f, Deferred)
+      ; f = Rpc_expert (deferred_no_authorization (drop_query_info f), Deferred)
       ; shapes = lazy (Unknown, Unknown)
       ; on_exception
       }
@@ -368,7 +372,16 @@ module Rpc = struct
     let implement_for_tag_and_version' ?on_exception ~rpc_tag ~version f =
       { Implementation.tag = P.Rpc_tag.of_string rpc_tag
       ; version
-      ; f = Rpc_expert (blocking_no_authorization f, Blocking)
+      ; f = Rpc_expert (blocking_no_authorization (drop_query_info f), Blocking)
+      ; shapes = lazy (Unknown, Unknown)
+      ; on_exception
+      }
+    ;;
+
+    let implement_for_tag_and_version_with_query_info ?on_exception ~rpc_tag ~version f =
+      { Implementation.tag = P.Rpc_tag.of_string rpc_tag
+      ; version
+      ; f = Rpc_expert (deferred_no_authorization f, Deferred)
       ; shapes = lazy (Unknown, Unknown)
       ; on_exception
       }
@@ -436,25 +449,37 @@ module One_way = struct
   let dispatch_exn t conn query = Or_error.ok_exn (dispatch t conn query)
 
   module Expert = struct
-    let no_authorization f state buf ~pos ~len =
-      Eager_deferred.return (Ok (Or_not_authorized.Authorized (f state buf ~pos ~len)))
+    module Query_info = Expert_query_info
+
+    let no_authorization f state ~query_info buf ~pos ~len =
+      Eager_deferred.return
+        (Ok (Or_not_authorized.Authorized (f state ~query_info buf ~pos ~len)))
     ;;
 
     let implement ?on_exception t f =
       { Implementation.tag = t.tag
       ; version = t.version
-      ; f = One_way_expert (no_authorization f)
+      ; f = One_way_expert (no_authorization (drop_query_info f))
       ; shapes = lazy (shapes_and_digest t)
+      ; on_exception
+      }
+    ;;
+
+    let implement_for_tag_and_version ?on_exception ~rpc_tag ~version f =
+      { Implementation.tag = P.Rpc_tag.of_string rpc_tag
+      ; version
+      ; f = One_way_expert (no_authorization f)
+      ; shapes = lazy (Unknown, Unknown)
       ; on_exception
       }
     ;;
 
     let dispatch_bin_prot_with_metadata' = dispatch_with_metadata'
 
-    let dispatch { tag; version; bin_msg = _; msg_type_id = _ } conn buf ~pos ~len =
+    let dispatch conn ~rpc_tag ~version buf ~pos ~len =
       Connection.dispatch_bigstring
         conn
-        ~tag
+        ~tag:(P.Rpc_tag.of_string rpc_tag)
         ~version
         ~metadata:()
         buf
@@ -464,18 +489,25 @@ module One_way = struct
       |> handle_dispatch_bigstring_result_exn ~connection:conn
     ;;
 
-    let schedule_dispatch
-      { tag; version; bin_msg = _; msg_type_id = _ }
-      conn
-      buf
-      ~pos
-      ~len
-      =
+    let schedule_dispatch conn ~rpc_tag ~version buf ~pos ~len =
       Connection.schedule_dispatch_bigstring
         conn
-        ~tag
+        ~tag:(P.Rpc_tag.of_string rpc_tag)
         ~version
         ~metadata:()
+        buf
+        ~pos
+        ~len
+        ~response_handler:None
+      |> handle_schedule_dispatch_bigstring_result_exn ~connection:conn
+    ;;
+
+    let schedule_dispatch_with_metadata conn ~rpc_tag ~version ~metadata buf ~pos ~len =
+      Connection.schedule_dispatch_bigstring_with_metadata
+        conn
+        ~tag:(P.Rpc_tag.of_string rpc_tag)
+        ~version
+        ~metadata
         buf
         ~pos
         ~len
@@ -674,15 +706,8 @@ module Streaming_rpc = struct
     implement_gen ~here ?on_exception ?leave_open_on_exception t (Direct f)
   ;;
 
-  let abort t conn id =
-    let query =
-      { P.Query.Validated.tag = t.tag
-      ; version = t.version
-      ; id
-      ; metadata = Null
-      ; data = `Abort
-      }
-    in
+  let abort_for_tag_and_version conn id ~tag ~version =
+    let query = { P.Query.Validated.tag; version; id; metadata = Null; data = `Abort } in
     ignore
       (Connection.dispatch
          conn
@@ -692,6 +717,8 @@ module Streaming_rpc = struct
          ~response_handler:None
        : (unit, Connection.Dispatch_error.t) Result.t)
   ;;
+
+  let abort t conn id = abort_for_tag_and_version conn id ~tag:t.tag ~version:t.version
 
   module Closed_by = struct
     type t =
@@ -722,18 +749,43 @@ module Streaming_rpc = struct
     let close_reason t = t.close_reason
   end
 
+  (* Writes already-serialized bytes verbatim. Payloads are only written so no reader is
+     defined. *)
+  module Preserialized_payload = struct
+    type t = Bigsubstring.t
+
+    let create = Bigsubstring.create
+    let bin_size_t = Bigsubstring.length
+
+    let bin_write_t dst ~pos t =
+      Bigsubstring.blit_to_bigstring t ~dst ~dst_pos:pos;
+      pos + Bigsubstring.length t
+    ;;
+
+    let bin_writer_t : t Bin_prot.Type_class.writer =
+      { size = bin_size_t; write = bin_write_t }
+    ;;
+  end
+
   module Response_state = struct
+    module Expert_update_handler = struct
+      type t =
+        { on_update : Bigstring.t -> pos:int -> len:int -> Pipe_response.t
+        ; on_closed : Closed_by.t -> unit
+        }
+    end
+
     module Update_handler = struct
       type 'a t =
-        | Standard of ('a Pipe_message.t -> Pipe_response.t)
-        | Expert of
-            { on_update : Bigstring.t -> pos:int -> len:int -> Pipe_response.t
-            ; on_closed : Closed_by.t -> unit
+        | Standard of
+            { bin_reader_update : 'a Bin_prot.Type_class.reader
+            ; update_handler : 'a Pipe_message.t -> Pipe_response.t
             }
+        | Expert of Expert_update_handler.t
 
       let handle_closed (t : _ t) closed_by =
         match t with
-        | Standard update_handler ->
+        | Standard { bin_reader_update = _; update_handler } ->
           ignore (update_handler (Closed closed_by) : Pipe_response.t)
         | Expert { on_update = _; on_closed } -> on_closed closed_by
       ;;
@@ -746,24 +798,49 @@ module Streaming_rpc = struct
       end
 
       type ('init, 'init_response, 'update, 'error) t =
-        | Waiting_for_initial_response of
+        | Waiting_for_initial_response :
             { initial_handler : 'init -> 'init_response * 'update Update_handler.t
             ; response_ivar : ('init_response, 'error) Init_result.t Ivar.t
+            ; bin_reader_initial : 'init Bin_prot.Type_class.reader
+            ; bin_reader_error : 'error Bin_prot.Type_class.reader
             }
+            -> ('init, 'init_response, 'update, 'error) t
+        (* The expert dispatch path never deserializes the initial message or updates so
+           we can pin ['init] and ['update] to [Nothing.t]. *)
+        | Waiting_for_initial_response_expert :
+            { on_initial :
+                Streaming_initial_response.Kind.t
+                -> Bigstring.t
+                -> pos:int
+                -> len:int
+                -> unit
+            ; update_handler : Expert_update_handler.t
+            ; response_ivar : (unit, unit) Init_result.t Ivar.t
+            }
+            -> (Nothing.t, unit, Nothing.t, unit) t
         | Waiting_for_updates of 'update Update_handler.t
         | Waiting_for_induced_close of
             { original_result : ('init_response, 'error) Init_result.t }
     end
 
-    type nonrec ('query, 'init, 'update, 'error, 'init_response) t =
+    type ('init, 'update, 'error, 'init_response) t =
       { mutable state : ('init, 'init_response, 'update, 'error) State.t
-      ; rpc : ('query, 'init, 'update, 'error) t
+      ; tag : P.Rpc_tag.t
+      ; version : int
       ; query_id : P.Query_id.t
       ; connection : Connection.t
       ; get_connection_close_reason : unit -> Sexp.t
       }
 
-    let we_know_that_the_server_remains_open_on_error = function
+    module Is_server_pipe_open = struct
+      type t =
+        | Yes
+        | We_don't_know
+    end
+
+    let we_know_that_the_server_remains_open_on_error
+      : Rpc_error.t -> Is_server_pipe_open.t
+      = function
       | Rpc_error.Bin_io_exn (_ : Sexp.t)
       | Connection_closed
       | Uncaught_exn (_ : Sexp.t)
@@ -772,9 +849,42 @@ module Streaming_rpc = struct
       | Authorization_failure (_ : Sexp.t)
       | Message_too_big (_ : Transport_intf.Send_result.message_too_big)
       | Unknown (_ : Sexp.t)
-      | Lift_error (_ : Sexp.t) -> false
-      | Write_error (_ : Sexp.t) -> true
+      | Lift_error (_ : Sexp.t) -> We_don't_know
+      | Write_error (_ : Sexp.t) -> Yes
     ;;
+
+    (* Classifies the initial response of a stream by only reading the [Result.t] tag of
+       [Stream_initial_message.t]. Raises if the buffer does not start with a well-formed
+       [Stream_initial_message.t] prefix. *)
+    let peek_initial_response_classification read_buffer ~pos
+      : Streaming_initial_response.Kind.t
+      =
+      let no_op_bin_read (_ : Bigstring.t) ~pos_ref:(_ : int ref) = () in
+      let pos_ref = ref pos in
+      let (_ : P.Unused_query_id.t) = P.Unused_query_id.bin_read_t read_buffer ~pos_ref in
+      match Result.bin_read_t no_op_bin_read no_op_bin_read read_buffer ~pos_ref with
+      | Ok () -> Initial_ok
+      | Error () -> Initial_error
+    ;;
+
+    (* Why we are terminating the stream. Determines whether the server's side of the pipe
+       is still open.
+    *)
+    module Error_cause = struct
+      type t =
+        | Rpc_error of Rpc_error.t
+        | Local_decode_failure
+          (* We failed to decode a message after consuming bytes of it, reporting a
+             [Bin_io_exn]. The server doesn't know we failed to deserialize so its side of
+             the pipe remains open. *)
+        | Update_handler_raised
+
+      let server_pipe_remains_open = function
+        | Rpc_error error -> we_know_that_the_server_remains_open_on_error error
+        | Local_decode_failure -> Yes
+        | Update_handler_raised -> We_don't_know
+      ;;
+    end
 
     (* Error handling is a bit complicated here so I'll attempt to explain it in words
        instead.
@@ -812,7 +922,11 @@ module Streaming_rpc = struct
        field or message indicating that the server has closed the pipe, and then we could
        always send [abort] unless we've already received that message.
     *)
-    let response_handler t : Connection.Response_handler.t =
+    let response_handler
+      (type init update error init_response)
+      (t : (init, update, error, init_response) t)
+      : Connection.Response_handler.t
+      =
       fun ~data ~read_buffer ~read_buffer_pos_ref -> exclave_
       let bin_read_from_bigstring ?add_len reader ~len ~location =
         bin_read_from_bigstring
@@ -832,19 +946,49 @@ module Streaming_rpc = struct
           | `Eof -> 0
           | `Ok (len : Nat0.t) -> (len :> int))
       in
-      let on_error result ~we_know_the_server_pipe_is_open
-        : Connection.Response_handler_action.t
-        =
-        t.state <- Waiting_for_induced_close { original_result = result };
-        if we_know_the_server_pipe_is_open
-        then (
-          abort t.rpc t.connection t.query_id;
-          Keep)
-        else Remove (Ok (Determinable (result, Using_result)))
+      (* Terminates the stream with [result]. we use [because] to derive whether the
+         server's side of the pipe is still open to know if we should abort and wait for
+         the server to ack or if we should just remove the response handler. *)
+      let close_stream_on_error result ~because : Connection.Response_handler_action.t =
+        match Error_cause.server_pipe_remains_open because with
+        | Yes ->
+          t.state <- Waiting_for_induced_close { original_result = result };
+          abort_for_tag_and_version t.connection t.query_id ~tag:t.tag ~version:t.version;
+          Keep
+        | We_don't_know -> Remove (Ok (Determinable (result, Using_result)))
+        (* After returning [Remove], the response handler is synchronously removed from
+           [open_queries] in [Connection.handle_response]. If there were a yield between
+           returning [Remove] and the handler being removed, it would be possible for the
+           response handler to be invoked again in which case it will observe the state
+           that it was previously in and that could be dangerous (it could fill
+           [response_ivar] or call [Update_handler.handle_closed] twice).
+        *)
+      in
+      (* In both [Waiting_for_initial_response*] states, the caller's dispatch is still
+         blocked on [response_ivar] so any outcome that ends the stream at this stage must
+         fill [response_ivar] to make the dispatch return in addition to transitioning the
+         state. Errors here are classified using [Error_cause].
+
+         Note that the initial response can also decode successfully but carry a
+         user-level error, in which case we end the stream by filling [response_ivar]
+         directly.
+      *)
+      let with_initial_response_error_handling data ~response_ivar ~f =
+        let fill_and_close result ~because =
+          Ivar.fill_exn response_ivar result;
+          close_stream_on_error result ~because
+        in
+        match data with
+        | Error error -> fill_and_close (Error error) ~because:(Rpc_error error)
+        | Ok len -> f ~len ~on_error:fill_and_close
+      in
+      let establish_stream ~response_ivar initial_response handler =
+        Ivar.fill_exn response_ivar (Ok (Ok (t.query_id, initial_response)));
+        t.state <- Waiting_for_updates handler
       in
       match t.state with
       | Waiting_for_updates handler ->
-        let on_error error ~we_know_the_server_pipe_is_open =
+        let close_handler_and_stream error ~because =
           let core_error =
             Error.create_s
               (Rpc_error.sexp_of_t_with_reason
@@ -855,29 +999,23 @@ module Streaming_rpc = struct
              always close the connection handler for this [Query_id.t] since more messages
              might be on the way. *)
           Update_handler.handle_closed handler (`Error core_error);
-          on_error (Error error) ~we_know_the_server_pipe_is_open
+          close_stream_on_error (Error error) ~because
         in
         (match data with
-         | Error error ->
-           (* We know that the server will have closed it's pipe after these errors so
-              let's not bother with waiting for an ack on [abort]. *)
-           on_error
-             error
-             ~we_know_the_server_pipe_is_open:
-               (we_know_that_the_server_remains_open_on_error error)
+         | Error error -> close_handler_and_stream error ~because:(Rpc_error error)
          | Ok len ->
            (match read_stream_response_header ~len with
-            | Error error -> on_error error ~we_know_the_server_pipe_is_open:true
+            | Error error -> close_handler_and_stream error ~because:Local_decode_failure
             | Ok `Eof ->
               (* Always safe to close on an [Eof]. *)
               Update_handler.handle_closed handler `By_remote_side;
               Remove (Ok Pipe_eof)
             | Ok (`Ok len) ->
               (match handler with
-               | Standard update_handler ->
+               | Standard { bin_reader_update; update_handler } ->
                  let data =
                    bin_read_from_bigstring
-                     t.rpc.bin_update_response.reader
+                     bin_reader_update
                      ~len
                      ~location:
                        "client-side streaming_rpc response un-bin-io'ing to \
@@ -886,9 +1024,8 @@ module Streaming_rpc = struct
                  (match data with
                   | Error error ->
                     (* Similarly to the above case, this always implies a [Bin_io_exn]
-                       when we fail to deseralize ['update]. Server won't know that we
-                       failed to deserialize so let's wait for their ack to close. *)
-                    on_error error ~we_know_the_server_pipe_is_open:true
+                       when we fail to deseralize ['update]. *)
+                    close_handler_and_stream error ~because:Local_decode_failure
                   | Ok data ->
                     (match update_handler (Update data) with
                      | Continue -> Keep
@@ -908,7 +1045,7 @@ module Streaming_rpc = struct
                         [%message
                           "Uncaught exception in expert update handler" (exn : Exn.t)]
                     in
-                    on_error error ~we_know_the_server_pipe_is_open:false))))
+                    close_handler_and_stream error ~because:Update_handler_raised))))
       | Waiting_for_induced_close { original_result } ->
         (* We are waiting for an ack on close from the peer but have already closed our
            side. When transitioning to this state there might be other messages already on
@@ -916,9 +1053,9 @@ module Streaming_rpc = struct
            run into another message which is fine. *)
         (match data with
          | Error error ->
-           if we_know_that_the_server_remains_open_on_error error
-           then Keep
-           else Remove (Ok (Determinable (Error error, Using_result)))
+           (match we_know_that_the_server_remains_open_on_error error with
+            | Yes -> Keep
+            | We_don't_know -> Remove (Ok (Determinable (Error error, Using_result))))
          | Ok len ->
            (match read_stream_response_header ~len with
             | Ok `Eof -> Remove (Ok (Determinable (original_result, Using_result)))
@@ -927,71 +1064,96 @@ module Streaming_rpc = struct
                  be sending data after. Let's drop this while waiting for the error ack
                  since the handler is already cleaned up. *)
               Keep))
-      | Waiting_for_initial_response { initial_handler; response_ivar } ->
-        let on_error result ~we_know_the_server_pipe_is_open =
-          Ivar.fill_exn response_ivar result;
-          on_error result ~we_know_the_server_pipe_is_open
-        in
-        (* Error cases in [Waiting_for_initial_response] match [Waiting_for_updates]
-           except we need to fill the [response_ivar] so that our dispatch determines. *)
-        (match data with
-         | Error error ->
-           on_error
-             (Error error)
-             ~we_know_the_server_pipe_is_open:
-               (we_know_that_the_server_remains_open_on_error error)
-         | Ok len ->
-           let initial =
-             bin_read_from_bigstring
-               (Initial_message.bin_reader_t
-                  t.rpc.bin_initial_response.reader
-                  t.rpc.bin_error_response.reader)
-               ~len
-               ~location:"client-side streaming_rpc initial_response un-bin-io'ing"
-           in
-           (match initial with
-            | Error _ as result ->
-              (* [Bin_io_exn] on failure to deserialize the initial response. Let's wait
-                 for the peer to [Eof] since they likely don't know that an error occured
-                 on our end. *)
-              on_error result ~we_know_the_server_pipe_is_open:true
-            | Ok initial_msg ->
-              (match initial_msg.initial with
-               | Error _ as result ->
-                 let (_ : Connection.Response_handler_action.t) =
-                   on_error (Ok result) ~we_know_the_server_pipe_is_open:false
-                 in
-                 (* If the peer sent an [Error] as the initial message that serialized
-                    properly then they will have already closed the pipe on their end so
-                    we can immediately exit. *)
-                 Remove (Ok (Determinable (initial, Streaming_initial_message)))
-               | Ok initial ->
-                 let initial_response, handler = initial_handler initial in
-                 Ivar.fill_exn response_ivar (Ok (Ok (t.query_id, initial_response)));
-                 t.state <- Waiting_for_updates handler;
-                 Keep)))
+      | Waiting_for_initial_response
+          { initial_handler; response_ivar; bin_reader_initial; bin_reader_error } ->
+        with_initial_response_error_handling data ~response_ivar ~f:(fun ~len ~on_error ->
+          let initial =
+            bin_read_from_bigstring
+              (Initial_message.bin_reader_t bin_reader_initial bin_reader_error)
+              ~len
+              ~location:"client-side streaming_rpc initial_response un-bin-io'ing"
+          in
+          match initial with
+          | Error _ as result ->
+            (* [Bin_io_exn] on failure to deserialize the initial response. *)
+            on_error result ~because:Local_decode_failure
+          | Ok initial_msg ->
+            (match initial_msg.initial with
+             | Error _ as result ->
+               Ivar.fill_exn response_ivar (Ok result);
+               (* If the peer sent an [Error] as the initial message that serialized
+                  properly then they will have already closed the pipe on their end so we
+                  can immediately exit. Since the handler is removed synchronously after
+                  returning [Remove], we don't need to transition the state. *)
+               Remove (Ok (Determinable (initial, Streaming_initial_message)))
+             | Ok initial ->
+               let initial_response, handler = initial_handler initial in
+               establish_stream ~response_ivar initial_response handler;
+               Keep))
+      | Waiting_for_initial_response_expert { on_initial; update_handler; response_ivar }
+        ->
+        (* Similar logic to [Waiting_for_initial_response] but instead of deserializing
+           the initial message we only peek at the protocol-level prefix to classify it
+           and then hand the raw bytes of the whole payload to [on_initial]. *)
+        with_initial_response_error_handling data ~response_ivar ~f:(fun ~len ~on_error ->
+          let payload_pos = !read_buffer_pos_ref in
+          let len = (len :> int) in
+          match peek_initial_response_classification read_buffer ~pos:payload_pos with
+          | exception exn ->
+            (* [Bin_io_exn] can be thrown on malformed initial response prefix *)
+            let error =
+              Rpc_error.Bin_io_exn
+                [%sexp
+                  { location =
+                      "client-side raw streaming_rpc initial_response un-bin-io'ing"
+                  ; exn : Exn.t
+                  }]
+            in
+            on_error (Error error) ~because:Local_decode_failure
+          | Initial_ok ->
+            read_buffer_pos_ref := payload_pos + len;
+            on_initial Initial_ok read_buffer ~pos:payload_pos ~len;
+            establish_stream ~response_ivar () (Expert update_handler);
+            Keep
+          | Initial_error ->
+            (* Similar to [Waiting_for_initial_response] arm, the server has already
+               closed the stream on its end after sending a user-level initial error so we
+               can immediately exit here. *)
+            read_buffer_pos_ref := payload_pos + len;
+            on_initial Initial_error read_buffer ~pos:payload_pos ~len;
+            Ivar.fill_exn response_ivar (Ok (Error ()));
+            Remove (Ok Expert_indeterminate))
     ;;
   end
 
-  let dispatch_gen t connection query ~metadata ~initial_handler =
+  let dispatch_with_response_state
+    connection
+    query
+    ~tag
+    ~version
+    ~bin_writer_query
+    ~metadata
+    ~make_state
+    =
     let bin_writer_query =
       P.Stream_query.bin_writer_needs_length
-        (Writer_with_length.of_type_class t.bin_query)
+        (Writer_with_length.of_writer bin_writer_query)
     in
     let query = `Query query in
     let query_id = P.Query_id.create () in
     Raw_rpc.dispatch
       connection
       ~query_id
-      ~tag:t.tag
-      ~version:t.version
+      ~tag
+      ~version
       ~bin_writer_query
       ~query
       ~metadata
       ~f:(fun response_ivar ->
         Response_state.response_handler
-          { state = Waiting_for_initial_response { initial_handler; response_ivar }
-          ; rpc = t
+          { state = make_state response_ivar
+          ; tag
+          ; version
           ; query_id
           ; connection
           ; get_connection_close_reason =
@@ -1003,6 +1165,47 @@ module Streaming_rpc = struct
           })
   ;;
 
+  let dispatch_gen t connection query ~metadata ~initial_handler =
+    dispatch_with_response_state
+      connection
+      query
+      ~tag:t.tag
+      ~version:t.version
+      ~bin_writer_query:t.bin_query.writer
+      ~metadata
+      ~make_state:(fun response_ivar ->
+        Waiting_for_initial_response
+          { initial_handler
+          ; response_ivar
+          ; bin_reader_initial = t.bin_initial_response.reader
+          ; bin_reader_error = t.bin_error_response.reader
+          })
+  ;;
+
+  let dispatch_raw
+    conn
+    ~rpc_tag
+    ~version
+    ~metadata
+    buf
+    ~pos
+    ~len
+    ~on_initial
+    ~on_update
+    ~on_closed
+    =
+    dispatch_with_response_state
+      conn
+      (Preserialized_payload.create buf ~pos ~len)
+      ~tag:(P.Rpc_tag.of_string rpc_tag)
+      ~version
+      ~bin_writer_query:Preserialized_payload.bin_writer_t
+      ~metadata
+      ~make_state:(fun response_ivar ->
+        Waiting_for_initial_response_expert
+          { on_initial; update_handler = { on_update; on_closed }; response_ivar })
+  ;;
+
   let dispatch_fold t conn query ~init ~f ~closed ~metadata =
     let result = Ivar.create () in
     match%map
@@ -1010,14 +1213,17 @@ module Streaming_rpc = struct
         let acc = ref (init state) in
         ( ()
         , Standard
-            (function
-              | Update update ->
-                let new_acc, response = f !acc update in
-                acc := new_acc;
-                response
-              | Closed reason ->
-                Ivar.fill_exn result (closed !acc reason);
-                Continue) ))
+            { bin_reader_update = t.bin_update_response.reader
+            ; update_handler =
+                (function
+                  | Update update ->
+                    let new_acc, response = f !acc update in
+                    acc := new_acc;
+                    response
+                  | Closed reason ->
+                    Ivar.fill_exn result (closed !acc reason);
+                    Continue)
+            } ))
     with
     | (Error _ | Ok (Error _)) as e -> rpc_result_to_or_error (description t) conn e
     | Ok (Ok (id, ())) -> Ok (Ok (id, Ivar.read result))
@@ -1055,7 +1261,7 @@ module Streaming_rpc = struct
             cached_flush_deferred := This d;
             d
         in
-        let f : _ Pipe_message.t -> Pipe_response.t = function
+        let update_handler : _ Pipe_message.t -> Pipe_response.t = function
           | Update data ->
             if not (Pipe.is_closed pipe_w)
             then (
@@ -1073,7 +1279,8 @@ module Streaming_rpc = struct
             Pipe.close pipe_w;
             Continue
         in
-        (init, pipe_r, close_reason), Standard f)
+        ( (init, pipe_r, close_reason)
+        , Standard { bin_reader_update = t.bin_update_response.reader; update_handler } ))
     with
     | (Error _ | Ok (Error _)) as e -> e
     | Ok (Ok (id, (init, pipe_r, close_reason))) ->
@@ -1418,7 +1625,11 @@ module Pipe_rpc = struct
   let dispatch_iter_with_metadata t conn query ~f ~metadata =
     match%map
       Streaming_rpc.dispatch_gen t conn query ~metadata ~initial_handler:(fun () ->
-        (), Standard f)
+        ( ()
+        , Standard
+            { bin_reader_update = t.Streaming_rpc.bin_update_response.reader
+            ; update_handler = f
+            } ))
     with
     | (Error _ | Ok (Error _)) as e ->
       rpc_result_to_or_error (Streaming_rpc.description t) conn e
@@ -1556,6 +1767,74 @@ module State_rpc = struct
   module Expert = struct
     let dispatch_fold_bin_prot_with_metadata = dispatch_fold_with_metadata
     let dispatch_bin_prot_with_metadata' = dispatch_with_metadata'
+
+    (* Raw-byte streaming functions live here rather than in [Pipe_rpc.Expert] because
+       this API exposes raw initial response payload and on the wire a pipe rpc is a state
+       rpc whose state is [unit]. Placing these under [State_rpc] makes it clear that the
+       initial payload may be [unit] or anything else. *)
+    module Streaming_initial_response = Streaming_initial_response
+    module Query_info = Expert_query_info
+
+    let implement_direct_for_tag_and_version
+      ~(here : [%call_pos])
+      ?on_exception
+      ~rpc_tag
+      ~version
+      f
+      =
+      { Implementation.tag = P.Rpc_tag.of_string rpc_tag
+      ; version
+      ; f =
+          Streaming_rpc_expert
+            { impl =
+                (fun state ~query_info writer buf ~pos ~len ->
+                  Eager_deferred.map
+                    (f state ~query_info writer buf ~pos ~len)
+                    ~f:(fun r -> Ok (Or_not_authorized.Authorized r)))
+            ; here
+            }
+      ; shapes = lazy (Unknown, Unknown)
+      ; on_exception
+      }
+    ;;
+
+    let dispatch_iter_for_tag_and_version
+      conn
+      ~rpc_tag
+      ~version
+      ~metadata
+      buf
+      ~pos
+      ~len
+      ~on_initial
+      ~f
+      ~closed
+      =
+      match%map
+        Streaming_rpc.dispatch_raw
+          conn
+          ~rpc_tag
+          ~version
+          ~metadata
+          buf
+          ~pos
+          ~len
+          ~on_initial
+          ~on_update:f
+          ~on_closed:closed
+      with
+      | (Error _ | Ok (Error _)) as e ->
+        rpc_result_to_or_error { Description.name = rpc_tag; version } conn e
+      | Ok (Ok (id, ())) -> Ok (Ok id)
+    ;;
+
+    let abort_for_tag_and_version conn ~rpc_tag ~version id =
+      Streaming_rpc.abort_for_tag_and_version
+        conn
+        ~tag:(P.Rpc_tag.of_string rpc_tag)
+        ~version
+        id
+    ;;
   end
 
   let abort = Streaming_rpc.abort

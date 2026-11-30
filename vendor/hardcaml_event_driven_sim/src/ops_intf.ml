@@ -23,15 +23,22 @@ module type S = sig
       a mapping from Hardcaml signals into Event_driven_sim signals.
 
       For every signal, [delay] should return the simulation time it takes to compute
-      value for a given signal. Default is to have no delay. *)
+      value for a given signal. Default is to have no delay.
+
+      Signals start at the default initial value of the logic type - zero for two-state
+      logic, all X for four-state logic (like a default mode RTL simulator).
+
+      The start up value of Registers and Memories is configurable - initialize_to if
+      provided or as specified in [config] by [register_start_at] and [memory_start_at]. *)
+
   val circuit_to_processes
     :  ?delay:(Hardcaml.Signal.t -> int)
     -> ?external_insts:
          (Hardcaml.Signal.t
           -> inputs:comb Event_driven_sim.Simulator.Signal.t list
           -> comb Event_driven_sim.Simulator.Signal.t)
+    -> config:Config.t
     -> Hardcaml.Circuit.t
-    -> combine_wires:bool
     -> t
 
   (** Splits the circuit into clock domains and uses cyclesim to simulate all non-floating

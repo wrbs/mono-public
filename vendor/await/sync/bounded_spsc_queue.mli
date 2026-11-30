@@ -11,8 +11,8 @@
 open! Base
 open! Import
 
-type ('a : value mod non_float, 'phantom) t : value mod non_float portable
-type ('a : value mod non_float, 'phantom) queue = ('a, 'phantom) t
+type ('a : value non_float, 'phantom) t : value mod non_float portable
+type ('a : value non_float, 'phantom) queue = ('a, 'phantom) t
 
 (** {2 Producer and Consumer} *)
 
@@ -36,40 +36,79 @@ val create
   :  capacity:int
   -> #('a Producer.t Capsule.Owned.t * 'a Consumer.t Capsule.Owned.t) @ unique
 
+[%%template:
+[@@@kind_set.define supported = (value, value mod non_pointer)]
+
 (** {2 Writing} *)
+
+(** The functions in this module which modify the array backing the queue are templated
+    over two kinds: [value] (the default) and [value mod non_pointer]. It is recommended
+    to always use the [value mod non_pointer] variants of the functions when you can (eg
+    when the values you are storing in your queue are immediate), as they avoid calling
+    the write barrier. *)
 
 (** [push w producer v] pushes [v] to the write end of the queue backing [producer]. If
     the queue is at capacity, [push] will use [w] to block until [pop] is called on the
     corresponding consumer. *)
 val push
-  :  Await.t @ local
-  -> 'a Producer.t @ local
-  -> 'a @ contended once portable unique
-  -> unit
+  : ('a : k mod non_float).
+  Await.t @ local -> 'a Producer.t @ local -> 'a @ contended once portable unique -> unit
+[@@kind k = supported]
 
 (** [push_or_cancel w c producer v] is [Completed (push w producer v)] if [c] is not
     cancelled, or [Cancelled] otherwise. *)
 val push_or_cancel
-  :  Await.t @ local
+  : ('a : k mod non_float).
+  Await.t @ local
   -> Cancellation.t @ local
   -> 'a Producer.t @ local
   -> 'a @ contended once portable unique
   -> unit Or_canceled.t
+[@@kind k = supported]
+
+module Pushed_or_full : sig
+  type 'a t =
+    | Pushed
+    | Full of 'a
+  [@@or_null] [@@deriving sexp_of]
+end
+
+(** [try_push producer v] attempts to push [v] to the write end of the queue backing
+    [producer] without blocking. It returns [Pushed] if [v] was pushed, or [Full v] if the
+    queue was full. *)
+val try_push
+  : ('a : k mod non_float).
+  'a Producer.t @ local
+  -> 'a @ contended once portable unique
+  -> 'a Pushed_or_full.t @ contended once portable unique
+[@@kind k = supported]
 
 (** {2 Reading} *)
 
 (** [pop w consumer] removes and returns the {i oldest} [push]ed value from the queue
     backing [consumer]. If the queue is empty, [pop] will use [w] to block until [push] is
     called on the corresponding producer. *)
-val pop : Await.t @ local -> 'a Consumer.t @ local -> 'a @ contended once portable unique
+val pop
+  : ('a : k mod non_float).
+  Await.t @ local -> 'a Consumer.t @ local -> 'a @ contended once portable unique
+[@@kind k = supported]
 
 (** [pop_or_cancel w c consumer] is [Completed (pop w consumer)] if [c] is not cancelled,
     or [Cancelled] otherwise. *)
 val pop_or_cancel
-  :  Await.t @ local
+  : ('a : k mod non_float).
+  Await.t @ local
   -> Cancellation.t @ local
   -> 'a Consumer.t @ local
   -> 'a Or_canceled.t @ contended once portable unique
+[@@kind k = supported]
+
+(** [try_pop consumer] attempts to remove and return the {i oldest} pushed value from the
+    queue backing [consumer] without blocking. It returns [Null] if the queue is empty. *)
+val try_pop
+  : ('a : k mod non_float).
+  'a Consumer.t @ local -> 'a or_null @ contended once portable unique
+[@@kind k = supported]
 
 (** {2 Metadata on queues} *)
 
@@ -77,4 +116,11 @@ val pop_or_cancel
 val capacity : (_, _) t @ contended local -> int
 
 (** [equal t1 t2] is [true] if [t1] and [t2] refer to the same physical queue. *)
-val equal : ('a, _) t @ contended local -> ('a, _) t @ contended local -> bool
+val equal : ('a, _) t @ contended local -> ('a, _) t @ contended local -> bool]
+
+(** An O(1) snapshot of the number of queued elements.
+    - If called by producer it can overestimate, because consumer might pop elements
+      before function returns.
+    - If called by consumer it can underestimate because producer can add elements before
+      function returns *)
+val approximate_length : (_, _) t @ local -> int

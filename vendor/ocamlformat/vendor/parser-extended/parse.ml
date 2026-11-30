@@ -139,7 +139,6 @@ let type_ident = wrap Parser.Incremental.parse_mty_longident
 (* The code has been moved here so that one can reuse Pprintast.tyvar *)
 
 module Style = Misc.Style
-let inline_code = Format_doc.compat Style.inline_code
 
 let prepare_error err =
   let open Syntaxerr in
@@ -149,60 +148,66 @@ let prepare_error err =
         ~loc:closing_loc
         ~sub:[
           Location.msg ~loc:opening_loc
-            "This '%s' might be unmatched" opening
+            "This %a might be unmatched" Style.inline_code opening
         ]
-        "Syntax error: '%s' expected" closing
+        "Syntax error: %a expected" Style.inline_code closing
 
   | Expecting (loc, nonterm) ->
-      Location.errorf ~loc "Syntax error: %s expected." nonterm
+      Location.errorf ~loc "Syntax error: %a expected."
+        Style.inline_code nonterm
   | Not_expecting (loc, nonterm) ->
-      Location.errorf ~loc "Syntax error: %s not expected." nonterm
+      Location.errorf ~loc "Syntax error: %a not expected."
+        Style.inline_code nonterm
   | Applicative_path loc ->
       Location.errorf ~loc
-        "Syntax error: applicative paths of the form F(X).t \
-         are not supported when the option -no-app-func is set."
+        "Syntax error: applicative paths of the form %a \
+         are not supported when the option %a is set."
+        Style.inline_code "F(X).t"
+        Style.inline_code "-no-app-func"
   | Variable_in_scope (loc, var) ->
       Location.errorf ~loc
         "In this scoped type, variable %a \
-         is reserved for the local type %s."
-        Pprintast.tyvar var var
+         is reserved for the local type %a."
+        (Style.as_inline_code Pprintast.Doc.tyvar) var
+        Style.inline_code var
   | Other loc ->
       Location.errorf ~loc "Syntax error"
   | Ill_formed_ast (loc, s) ->
       Location.errorf ~loc
         "broken invariant in parsetree: %s" s
   | Invalid_package_type (loc, ipt) ->
-    let invalid ppf ipt = match ipt with
-      | Syntaxerr.Parameterized_types ->
-        Format.fprintf ppf "parametrized types are not supported"
-      | Constrained_types ->
-        Format.fprintf ppf "constrained types are not supported"
-      | Private_types ->
-        Format.fprintf ppf  "private types are not supported"
-      | Not_with_type ->
-        Format.fprintf ppf "only %a constraints are supported"
-          inline_code "with type t ="
-      | Neither_identifier_nor_with_type ->
-        Format.fprintf ppf
-          "only module type identifier and %a constraints are supported"
-          inline_code "with type"
-      | Misplaced_attribute ->
-        Format.fprintf ppf "an attribute cannot go here"
-    in
-    Location.errorf ~loc "invalid package type: %a" invalid ipt
+      let invalid ppf ipt = match ipt with
+        | Syntaxerr.Parameterized_types ->
+            Format_doc.fprintf ppf "parametrized types are not supported"
+        | Constrained_types ->
+            Format_doc.fprintf ppf "constrained types are not supported"
+        | Private_types ->
+            Format_doc.fprintf ppf  "private types are not supported"
+        | Not_with_type ->
+            Format_doc.fprintf ppf "only %a constraints are supported"
+              Style.inline_code "with type t ="
+        | Neither_identifier_nor_with_type ->
+            Format_doc.fprintf ppf
+              "only module type identifier and %a constraints are supported"
+              Style.inline_code "with type"
+        | Misplaced_attribute ->
+            Format_doc.fprintf ppf "an attribute cannot go here"
+      in
+      Location.errorf ~loc "invalid package type: %a" invalid ipt
   | Removed_string_set loc ->
       Location.errorf ~loc
         "Syntax error: strings are immutable, there is no assignment \
          syntax for them.\n\
          @{<hint>Hint@}: Mutable sequences of bytes are available in \
          the Bytes module.\n\
-         @{<hint>Hint@}: Did you mean to use 'Bytes.set'?"
+         @{<hint>Hint@}: Did you mean to use %a?"
+        Style.inline_code "Bytes.set"
   | Missing_unboxed_literal_suffix loc ->
       Location.errorf ~loc
         "Syntax error: Unboxed integer literals require width suffixes."
   | Malformed_instance_identifier loc ->
-    Location.errorf ~loc
-      "Syntax error: Unexpected in module instance"
+      Location.errorf ~loc
+        "Syntax error: Unexpected in module instance"
   | Unspliceable loc ->
       Location.errorf ~loc
         "Syntax error: expression cannot be spliced.\n\
@@ -221,15 +226,11 @@ let prepare_error err =
         "Syntax error: Mutable let is not allowed with function bindings.\n\
          @{<hint>Hint@}: If you really want a mutable function variable, \
          use the de-sugared syntax:\n  %a"
-         inline_code "let mutable f = fun x -> .."
+         Style.inline_code "let mutable f = fun x -> .."
   | Block_access_bad_paren loc ->
       Location.errorf ~loc
-        "Syntax error: A parenthesis here can only follow one of: \n  \
-         %a, %a, %a, %a, %a, %a, %a, %a, %a, %a."
-        inline_code "." inline_code ".L" inline_code ".l"
-        inline_code ".n" inline_code ".:" inline_code ".:L"
-        inline_code ".:l" inline_code ".:n"
-        inline_code ".idx_imm" inline_code ".idx_mut"
+        "Syntax error: A parenthesis here can only follow %a or %a."
+        Style.inline_code ".idx_imm" Style.inline_code ".idx_mut"
 
 let () =
   Location.register_error_of_exn

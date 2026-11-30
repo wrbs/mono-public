@@ -6,7 +6,7 @@
     value requires either [unique] access to the reference, or inserting another value
     into the reference to replace it. *)
 
-type (!'a : value_or_null) t : mutable_data with 'a
+type (!'a : value_or_null) t : mutable_data with 'a @@ many
 
 (** [make a] creates a new reference containing the given value [a]. *)
 external make
@@ -32,7 +32,7 @@ val exchange : ('a : value_or_null). 'a t @ local -> 'a @ once unique -> 'a @ on
 module Local : sig
   (** A reference to a local unique value. *)
 
-  type (!'a : value_or_null) t : mutable_data with 'a
+  type (!'a : value_or_null) t : mutable_data with 'a @@ many
 
   (** [make a] creates a new local reference to containing the local value [a] *)
   external make

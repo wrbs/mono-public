@@ -1,8 +1,12 @@
 open Import
 
 let dev_files =
-  [ Ml_kind.cmt_ext Impl; Ml_kind.cmt_ext Intf; Cm_kind.ext Cmi ]
-  |> List.map ~f:(String.drop_prefix_if_exists ~prefix:".")
+  [ Ml_kind.cmt_ext Impl
+  ; Ml_kind.cmt_ext Intf
+  ; Ml_kind.cms_ext Impl
+  ; Ml_kind.cms_ext Intf
+  ; Cm_kind.ext Cmi
+  ]
   |> Glob.matching_extensions
 ;;
 
@@ -13,8 +17,8 @@ let add_obj_dir sctx ~obj_dir mode =
       let dir =
         Path.build
           (match mode with
-           | Lib_mode.Melange -> Obj_dir.melange_dir obj_dir
-           | Ocaml _ -> Obj_dir.byte_dir obj_dir)
+           | Compilation_mode.Melange -> Obj_dir.melange_dir obj_dir
+           | Ocaml -> Obj_dir.byte_dir obj_dir)
       in
       File_selector.of_glob ~dir dev_files
     in

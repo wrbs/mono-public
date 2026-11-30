@@ -1,0 +1,6 @@
+(library
+ (name concurrent_io)
+ (public_name concurrent.io)
+ (libraries await base concurrent_kernel io)
+ (preprocess
+  (pps ppx_jane)))

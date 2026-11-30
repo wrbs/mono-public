@@ -28,12 +28,15 @@ module%test _ = struct
 
   let test_find t key =
     let f1 = find t key in
-    let f2 = Option.try_with (fun () -> find_exn t key) in
-    match f1, f2 with
-    | None, None -> ()
-    | Some v1, Some v2 -> assert (phys_equal v1 v2)
-    | Some _, None -> assert false
-    | None, Some _ -> assert false
+    let f2 = find_or_null t key in
+    let f3 = Option.try_with (fun () -> find_exn t key) in
+    match f1, f2, f3 with
+    | None, Null, None -> ()
+    | Some v1, This v2, Some v3 ->
+      assert (phys_equal v1 v2);
+      assert (phys_equal v1 v3)
+    | Some _, Null, _ | None, This _, _ | Some _, This _, None | None, Null, Some _ ->
+      assert false
   ;;
 
   let test_change t ~key ~data =

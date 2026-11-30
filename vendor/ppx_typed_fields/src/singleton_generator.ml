@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type common_items =
@@ -59,13 +59,10 @@ let type_ids ~loc ~number_of_parameters ~unique_id =
       in
       pexp_newtype
         (Located.mk unique_id)
-        (Some
-           { pjka_loc = loc
-           ; pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, [])
-           })
+        (Some { pjka_loc = loc; pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc } })
         expression
     in
-    let vb = value_binding ~pat:pattern ~expr:expression ~modes:[] in
+    let vb = value_binding ~pat:pattern ~expr:expression ~constraint_:None ~modes:[] in
     pstr_value Nonrecursive [ vb ]
   in
   let initial_expr =
@@ -127,44 +124,30 @@ let packed_generic
     let td = Typed_deriver.generate_packed_t_type_declaration ~loc ~core_type_params in
     pstr_type Recursive [ td ]
   in
-  let compare = [%stri let compare _ _ = 0] in
-  let compare__local = [%stri let compare__local _ _ = 0] in
-  let equal = [%stri let equal _ _ = true] in
-  let equal__local = [%stri let equal__local _ _ = true] in
-  let hash_fold_t = [%stri let hash_fold_t state _ = Base.Int.hash_fold_t state 0] in
-  let hash = [%stri let hash t = Base.Hash.of_fold hash_fold_t t] in
-  let all = [%stri let all = [ { f = T T } ]] in
-  let globalize = [%stri let globalize _ = { f = T T }] in
-  let sexp_of_t = [%stri let sexp_of_t _ = Sexplib.Sexp.Atom "this"] in
-  let sexp_of_t__stack =
-    [%stri let sexp_of_t__stack _ = exclave_ Sexplib.Sexp.Atom "this"]
+  let default_items =
+    [%str
+      [%%i packed_field]
+      [%%i t_prime_type_declaration]
+      [%%i t_type_declaration]
+
+      let compare _ _ = 0
+      let compare__local _ _ = 0
+      let equal _ _ = true
+      let equal__local _ _ = true
+      let hash_fold_t state _ = Base.Int.hash_fold_t state 0
+      let hash t = Base.Hash.of_fold hash_fold_t t
+      let all = [ { f = T T } ]
+      let globalize _ = { f = T T }
+      let sexp_of_t _ = Sexplib.Sexp.Atom "this"
+      let sexp_of_t__stack _ = exclave_ Sexplib.Sexp.Atom "this"
+      let t_of_sexp _ = { f = T T }
+      let pack _ = { f = T T }
+      let pack__local _ = exclave_ { f = T T }]
   in
-  let t_of_sexp = [%stri let t_of_sexp _ = { f = T T }] in
-  let pack = [%stri let pack _ = { f = T T }] in
-  let pack__local = [%stri let pack__local _ = exclave_ { f = T T }] in
   pstr_module
     (module_binding
        ~name:(Some module_name |> Located.mk)
-       ~expr:
-         (pmod_structure
-            ([ packed_field
-             ; t_prime_type_declaration
-             ; t_type_declaration
-             ; compare
-             ; compare__local
-             ; equal
-             ; equal__local
-             ; hash_fold_t
-             ; hash
-             ; all
-             ; globalize
-             ; sexp_of_t
-             ; sexp_of_t__stack
-             ; t_of_sexp
-             ; pack
-             ; pack__local
-             ]
-             @ extra_items)))
+       ~expr:(pmod_structure (default_items @ extra_items)))
 ;;
 
 let packed ~loc ~core_type_params ~unique_id ~minimum_needed_parameters =

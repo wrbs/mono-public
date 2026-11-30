@@ -3,5 +3,10 @@
  (public_name skyline.private_segmented_input)
  (preprocess
   (pps ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai ppx_html))
- (libraries bonsai.extra bonsai_web browser.extra core js_of_ocaml
-   virtual_dom.keyboard))
+ (libraries bonsai.extra bonsai_web browser.expert browser.extra core
+   js_of_ocaml virtual_dom.keyboard))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

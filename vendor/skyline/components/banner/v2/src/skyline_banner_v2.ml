@@ -11,27 +11,27 @@ module Style = struct
     stylesheet
       {|
         .intent_primary {
-          --accent-fg: %{Colors.Text.primary#Css_gen.Color};
-          --accent-bg: %{Colors.Background.primary_alt#Css_gen.Color};
+          --accent-fg: #{Colors.Text.primary#Css_gen.Color};
+          --accent-bg: #{Colors.Background.primary_alt#Css_gen.Color};
         }
 
         .intent_secondary {
-          --accent-fg: %{Colors.Text.default#Css_gen.Color};
-          --accent-bg: %{Colors.Background.secondary_alt#Css_gen.Color};
+          --accent-fg: #{Colors.Text.default#Css_gen.Color};
+          --accent-bg: #{Colors.Background.secondary_alt#Css_gen.Color};
         }
 
         .intent_success {
-          --accent-fg: %{Colors.Text.success#Css_gen.Color};
-          --accent-bg: %{Colors.Background.success_alt#Css_gen.Color};
+          --accent-fg: #{Colors.Text.success#Css_gen.Color};
+          --accent-bg: #{Colors.Background.success_alt#Css_gen.Color};
         }
         .intent_danger {
-          --accent-fg: %{Colors.Text.danger#Css_gen.Color};
-          --accent-bg: %{Colors.Background.danger_alt#Css_gen.Color};
+          --accent-fg: #{Colors.Text.danger#Css_gen.Color};
+          --accent-bg: #{Colors.Background.danger_alt#Css_gen.Color};
         }
 
         .intent_warning {
-          --accent-fg: %{Colors.Text.warning#Css_gen.Color};
-          --accent-bg: %{Colors.Background.warning_alt#Css_gen.Color};
+          --accent-fg: #{Colors.Text.warning#Css_gen.Color};
+          --accent-bg: #{Colors.Background.warning_alt#Css_gen.Color};
         }
 
         .header-container {
@@ -41,7 +41,7 @@ module Style = struct
           display: flex;
         }
         .header-container:has(+ .body) {
-          border-bottom: 1px solid %{Colors.Background.one#Css_gen.Color};
+          border-bottom: 1px solid %{Colors.Css_values.Background.one};
         }
 
         .header-icon {
@@ -52,31 +52,31 @@ module Style = struct
 
         .padding_xs {
           padding-block: 3px;
-          padding-inline: %{Classes.spacing 1.#Css_gen.Length};
+          padding-inline: #{Classes.spacing 1.#Css_gen.Length};
         }
         .padding_sm {
-          padding-block: %{Classes.spacing 1.#Css_gen.Length};
-          padding-inline: %{Classes.spacing 2.#Css_gen.Length};
+          padding-block: #{Classes.spacing 1.#Css_gen.Length};
+          padding-inline: #{Classes.spacing 2.#Css_gen.Length};
         }
         .padding_md {
-          padding-block: %{Classes.spacing 2.#Css_gen.Length};
-          padding-inline: %{Classes.spacing 2.#Css_gen.Length};
+          padding-block: #{Classes.spacing 2.#Css_gen.Length};
+          padding-inline: #{Classes.spacing 2.#Css_gen.Length};
         }
         .padding_lg {
-          padding-block: %{Classes.spacing 3.#Css_gen.Length};
-          padding-inline: %{Classes.spacing 4.#Css_gen.Length};
+          padding-block: #{Classes.spacing 3.#Css_gen.Length};
+          padding-inline: #{Classes.spacing 4.#Css_gen.Length};
         }
 
         .header_gap_xs {
-          gap: %{Classes.spacing 1.#Css_gen.Length};
+          gap: #{Classes.spacing 1.#Css_gen.Length};
         }
         .header_gap_rest {
-          gap: %{Classes.spacing 2.#Css_gen.Length};
+          gap: #{Classes.spacing 2.#Css_gen.Length};
         }
 
         .inner-border {
           /* We use [outline] instead of [border] because [Colors.Border.default] has an alpha channel and we want it to composite with the background. */
-          outline: 1px solid %{Colors.Border.default#Css_gen.Color};
+          outline: 1px solid %{Colors.Css_values.Border.default};
           outline-offset: -1px;
         }
 
@@ -142,10 +142,10 @@ let loading_bar ~intent =
     | `Danger -> Classes.text_on_filled_alt_danger
     | `Warning -> Classes.text_on_filled_alt_warning
   in
-  [%html {|<div %{Style.loading_bar} style="pointer-events: none" %{color}></div>|}]
+  [%html {|<div %{Style.loading_bar} css="pointer-events: none" %{color}></div>|}]
 ;;
 
-let view ?test_selector ?(attrs = []) ?(size = `Md) ?(intent = `Primary) ?loading children
+let view ?test_selector ?(attrs = []) ?(size = `Sm) ?(intent = `Primary) ?loading children
   =
   let loading_node =
     let%bind.Option loading in
@@ -156,8 +156,11 @@ let view ?test_selector ?(attrs = []) ?(size = `Md) ?(intent = `Primary) ?loadin
   [%html
     {|
       <div
-        style="position: relative; overflow: hidden"
-        *{Classes.[flex; flex_col; bg_one; rounded_md]}
+        css="
+          position: relative;
+          overflow: hidden;
+        "
+        *{Classes.[ flex; flex_col; bg_one; rounded_md ]}
         %{Style.container_attrs intent}
         %{Style.inner_border}
         %{Bonsai.Test_selector.attr_of_opt test_selector}
@@ -181,8 +184,8 @@ module Header = struct
         {|
           <div
             %{Bonsai.Test_selector.attr_of_opt test_selector}
-            *{Style.[header_container; header_contents]}
-            *{Classes.[flex; flex_row; items_center]}
+            *{Style.[ header_container; header_contents ]}
+            *{Classes.[ flex; flex_row; items_center ]}
             *{attrs}
           >
             *{children}
@@ -217,9 +220,9 @@ module Header = struct
           *{attrs}
         >
           <Skyline_text_v2.view
-            style="flex: 1"
-            *{Classes.[flex; flex_row; items_center]}
-            *{Style.[header_contents]}
+            css="flex: 1"
+            *{Classes.[ flex; flex_row; items_center ]}
+            *{Style.[ header_contents ]}
             %{Style.header_gap size}
             ~size:%{text_size size}
           >
@@ -242,7 +245,7 @@ module Header = struct
       |}]
   ;;
 
-  let spacer () = [%html {|<div style="flex: 1"></div>|}]
+  let spacer () = [%html {|<div css="flex: 1"></div>|}]
 end
 
 module Section = struct
@@ -251,8 +254,11 @@ module Section = struct
       [%html
         {|
           <section
-            *{Style.[body]}
-            style="flex: 1; overflow: auto"
+            *{Style.[ body ]}
+            css="
+              flex: 1;
+              overflow: auto;
+            "
             %{Bonsai.Test_selector.attr_of_opt test_selector}
             *{attrs}
           >
@@ -277,7 +283,7 @@ module Section = struct
     [%html
       {|
         <T.view' ?test_selector %{Style.padding size} *{attrs}>
-          <Skyline_text_v2.view style="display: contents" ~size:%{text_size size}>
+          <Skyline_text_v2.view css="display: contents" ~size:%{text_size size}>
             *{contents}
           </>
         </>

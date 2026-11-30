@@ -3,4 +3,4 @@
  (public_name parallel.capsule)
  (libraries await await.capsule base parallel_kernel portable.kernel)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

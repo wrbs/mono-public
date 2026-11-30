@@ -29,7 +29,7 @@ val start
   -> ?simulate_body_focus_on_root_element:bool
   -> ?time_source:Bonsai.Time_source.t
   -> ?optimize:bool
-  -> (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+  -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> unit
 
 (** {2 Starting with a Handle} *)
@@ -135,7 +135,7 @@ val start_and_get_handle
   -> ?simulate_body_focus_on_root_element:bool
   -> ?time_source:Bonsai.Time_source.t
   -> bind_to_element_with_id:string
-  -> (local_ Bonsai.graph -> 'result Bonsai.t)
+  -> (Bonsai.graph @ local -> 'result Bonsai.t)
   -> ('extra, 'incoming) Handle.t
 
 module For_arrow_deprecated : sig
@@ -177,7 +177,7 @@ module For_arrow_deprecated : sig
     -> ?time_source:Bonsai.Time_source.t
     -> initial_input:'input
     -> bind_to_element_with_id:string
-    -> ('input Bonsai.t -> local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+    -> ('input Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
     -> ('input, unit, Nothing.t, Nothing.t) Handle.t
 
   val start
@@ -188,7 +188,7 @@ module For_arrow_deprecated : sig
     -> initial_input:'input
     -> bind_to_element_with_id:string
     -> (('input, 'outgoing) App_input.t Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> ('extra, 'incoming) App_result.t Bonsai.t)
     -> ('input, 'extra, 'incoming, 'outgoing) Handle.t
 end

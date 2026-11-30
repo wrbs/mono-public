@@ -34,7 +34,9 @@ let interpret_destdir ~destdir path =
 let get_dirs context ~prefix_from_command_line ~from_command_line =
   let open Fiber.O in
   let module Roots = Install.Roots in
-  let prefix_from_command_line = Option.map ~f:Path.of_string prefix_from_command_line in
+  let prefix_from_command_line =
+    Option.map ~f:Path.of_string_allow_outside_workspace prefix_from_command_line
+  in
   let+ roots =
     match prefix_from_command_line with
     | None -> Memo.run (Context.roots context)
@@ -328,10 +330,10 @@ module File_ops_real (W : sig
   ;;
 
   let remove_file_if_exists dst =
-    if Path.exists dst
+    if Fpath.exists (Path.to_string dst)
     then (
       print_line "Deleting %s" (Path.to_string_maybe_quoted dst);
-      print_unix_error (fun () -> Path.unlink_exn dst))
+      print_unix_error (fun () -> Fpath.unlink_exn (Path.to_string dst)))
   ;;
 
   let remove_dir_if_exists ~if_non_empty dir =
@@ -339,7 +341,7 @@ module File_ops_real (W : sig
     | Error (Unix.ENOENT, _, _) -> ()
     | Ok [] ->
       print_line "Deleting empty directory %s" (Path.to_string_maybe_quoted dir);
-      print_unix_error (fun () -> Path.rmdir dir)
+      print_unix_error (fun () -> Unix.rmdir (Path.to_string dir))
     | Error (e, _, _) ->
       User_message.prerr (User_error.make [ Pp.text (Unix.error_message e) ])
     | _ ->
@@ -355,17 +357,11 @@ module File_ops_real (W : sig
   ;;
 
   let mkdir_p p =
-    (* CR-someday amokhov: We should really change [Path.mkdir_p dir] to fail if
-       it turns out that [dir] exists and is not a directory. Even better, make
-       [Path.mkdir_p] return an explicit variant to deal with. *)
-    match Fpath.mkdir_p (Path.to_string p) with
-    | Created -> ()
-    | Already_exists ->
-      (match Path.is_directory p with
-       | true -> ()
-       | false ->
-         User_error.raise
-           [ Pp.textf "Please delete file %s manually." (Path.to_string_maybe_quoted p) ])
+    match Fpath.mkdir_p_strict (Path.to_string p) with
+    | `Created | `Already_exists -> ()
+    | `Not_a_dir ->
+      User_error.raise
+        [ Pp.textf "Please delete file %s manually." (Path.to_string_maybe_quoted p) ]
   ;;
 end
 
@@ -437,7 +433,7 @@ let install_entry
       ~package
       ~dir
       ~create_install_files
-      (entry : Path.t Install.Entry.t)
+      (entry : Path.t Install.Entry.Expanded.t)
       ~dst
       ~verbosity
   =
@@ -456,7 +452,7 @@ let install_entry
   | false -> Fiber.return entry
   | true ->
     let+ () =
-      (match Path.is_directory dst with
+      (match Fpath.is_directory (Path.to_string dst) with
        | true -> Ops.remove_dir_if_exists ~if_non_empty:Fail dst
        | false -> Ops.remove_file_if_exists dst);
       print_line
@@ -478,7 +474,7 @@ let install_entry
       in
       Ops.copy_file ~src:entry.src ~dst ~executable ~kind ~package ~conf
     in
-    Install.Entry.set_src entry dst
+    Install.Entry.Expanded.set_src entry dst
 ;;
 
 let run
@@ -545,7 +541,7 @@ let run
           in
           Path.append_source (Path.build (Context.build_dir ctx)) fn
         in
-        if Path.exists fn then Left (ctx, (pkg, fn)) else Right fn))
+        if Fpath.exists (Path.to_string fn) then Left (ctx, (pkg, fn)) else Right fn))
     |> List.partition_map ~f:Fun.id
   in
   if missing_install_files <> []
@@ -582,14 +578,14 @@ let run
       let entries_per_package =
         List.map install_files ~f:(fun (package, install_file) ->
           let entries =
-            Install.Entry.load_install_file install_file Path.of_local
-            |> List.filter ~f:(fun (entry : Path.t Install.Entry.t) ->
+            Install.Entry.Expanded.load_install_file install_file Path.of_local
+            |> List.filter ~f:(fun (entry : Path.t Install.Entry.Expanded.t) ->
               Sections.should_install sections entry.section)
           in
           match
             List.filter_map entries ~f:(fun entry ->
               (* CR rgrinberg: this is ignoring optional entries *)
-              Option.some_if (not (Path.exists entry.src)) entry.src)
+              Option.some_if (not (Fpath.exists (Path.to_string entry.src))) entry.src)
           with
           | [] -> package, entries
           | missing_files ->
@@ -680,7 +676,8 @@ let run
                 ~findlib_toolchain:(Context.findlib_toolchain context)
                 package
             in
-            Install.Entry.gen_install_file entries |> Io.write_file (Path.source fn))))
+            Install.Entry.Expanded.gen_install_file entries
+            |> Io.write_file (Path.source fn))))
   in
   Path.Set.to_list !files_deleted_in
   (* This [List.rev] is to ensure we process children directories before
@@ -691,7 +688,8 @@ let run
 
 let make ~what =
   let doc = Format.asprintf "%a packages defined in the workspace." pp_what what in
-  let name_ = Arg.info [] ~docv:"PACKAGE" in
+  (* CR-someday Alizter: document this option *)
+  let name_ = Arg.info [] ~docv:"PACKAGE" ~doc:None in
   let absolute_path =
     Arg.conv'
       ( (fun path ->
@@ -711,8 +709,9 @@ let make ~what =
             ~env:(Cmd.Env.info "DUNE_INSTALL_PREFIX")
             ~docv:"PREFIX"
             ~doc:
-              "Directory where files are copied. For instance binaries are copied into \
-               $(i,\\$prefix/bin), library files into $(i,\\$prefix/lib), etc...")
+              (Some
+                 "Directory where files are copied. For instance binaries are copied \
+                  into $(i,\\$prefix/bin), library files into $(i,\\$prefix/lib), etc..."))
     and+ destdir =
       Arg.(
         value
@@ -721,7 +720,7 @@ let make ~what =
             [ "destdir" ]
             ~env:(Cmd.Env.info "DESTDIR")
             ~docv:"PATH"
-            ~doc:"This directory is prepended to all installed paths.")
+            ~doc:(Some "This directory is prepended to all installed paths."))
     and+ libdir_from_command_line =
       Arg.(
         value
@@ -730,59 +729,80 @@ let make ~what =
             [ "libdir" ]
             ~docv:"PATH"
             ~doc:
-              "Directory where library files are copied, relative to $(b,prefix) or \
-               absolute. If $(b,--prefix) is specified the default is \
-               $(i,\\$prefix/lib). Only absolute path accepted.")
+              (Some
+                 "Directory where library files are copied, relative to $(b,prefix) or \
+                  absolute. If $(b,--prefix) is specified the default is \
+                  $(i,\\$prefix/lib). Only absolute path accepted."))
     and+ mandir_from_command_line =
       let doc =
         "Manually override the directory to install man pages. Only absolute path \
          accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "mandir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "mandir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ docdir_from_command_line =
       let doc =
         "Manually override the directory to install documentation files. Only absolute \
          path accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "docdir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "docdir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ etcdir_from_command_line =
       let doc =
         "Manually override the directory to install configuration files. Only absolute \
          path accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "etcdir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "etcdir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ bindir_from_command_line =
       let doc =
         "Manually override the directory to install public binaries. Only absolute path \
          accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "bindir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "bindir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ sbindir_from_command_line =
       let doc =
         "Manually override the directory to install files from sbin section. Only \
          absolute path accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "sbindir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "sbindir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ datadir_from_command_line =
       let doc =
         "Manually override the directory to install files from share section. Only \
          absolute path accepted."
       in
-      Arg.(value & opt (some absolute_path) None & info [ "datadir" ] ~docv:"PATH" ~doc)
+      Arg.(
+        value
+        & opt (some absolute_path) None
+        & info [ "datadir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ libexecdir_from_command_line =
       let doc =
         "Manually override the directory to install executable library files. Only \
          absolute path accepted."
       in
       Arg.(
-        value & opt (some absolute_path) None & info [ "libexecdir" ] ~docv:"PATH" ~doc)
+        value
+        & opt (some absolute_path) None
+        & info [ "libexecdir" ] ~docv:"PATH" ~doc:(Some doc))
     and+ dry_run =
       Arg.(
         value
         & flag
         & info
             [ "dry-run" ]
-            ~doc:"Only display the file operations that would be performed.")
+            ~doc:(Some "Only display the file operations that would be performed."))
     and+ relocatable =
       Arg.(
         value
@@ -790,8 +810,9 @@ let make ~what =
         & info
             [ "relocatable" ]
             ~doc:
-              "Make the binaries relocatable (the installation directory can be moved). \
-               The installation directory must be specified with --prefix")
+              (Some
+                 "Make the binaries relocatable (the installation directory can be \
+                  moved). The installation directory must be specified with --prefix"))
     and+ create_install_files =
       Arg.(
         value
@@ -799,8 +820,10 @@ let make ~what =
         & info
             [ "create-install-files" ]
             ~doc:
-              "Do not directly install, but create install files in the root directory \
-               and create substituted files if needed in destdir (_destdir by default).")
+              (Some
+                 "Do not directly install, but create install files in the root \
+                  directory and create substituted files if needed in destdir (_destdir \
+                  by default)."))
     and+ pkgs = Arg.(value & pos_all package_name [] name_)
     and+ context =
       Arg.(
@@ -810,13 +833,15 @@ let make ~what =
             [ "context" ]
             ~docv:"CONTEXT"
             ~doc:
-              "Select context to install from. By default, install files from all \
-               defined contexts.")
+              (Some
+                 "Select context to install from. By default, install files from all \
+                  defined contexts."))
     and+ sections = Sections.term in
     let builder = Common.Builder.forbid_builds builder in
     let builder = Common.Builder.disable_log_file builder in
+    (* CR-soon rgrinberg: stop taking pointless args *)
     let common, config = Common.init builder in
-    Scheduler.go_with_rpc_server ~common ~config (fun () ->
+    Scheduler_setup.no_build_no_rpc ~config (fun () ->
       let from_command_line =
         { Install.Roots.lib_root = libdir_from_command_line
         ; etc_root = etcdir_from_command_line

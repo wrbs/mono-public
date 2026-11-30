@@ -11,6 +11,21 @@ end
 include T
 include Comparable.Make (T)
 
+let hash t =
+  Package_variable_name.Map.foldi t ~init:0 ~f:(fun key value running_hash ->
+    Tuple.T3.hash
+      Package_variable_name.hash
+      Variable_value.hash
+      Int.hash
+      (key, value, running_hash))
+;;
+
+let digest_feed hasher t =
+  Package_variable_name.Map.iteri t ~f:(fun key value ->
+    Package_variable_name.digest_feed hasher key;
+    Variable_value.digest_feed hasher value)
+;;
+
 let empty = Package_variable_name.Map.empty
 let is_empty = Package_variable_name.Map.is_empty
 
@@ -20,16 +35,21 @@ let is_subset =
 ;;
 
 let validate t ~loc =
-  if Package_variable_name.Map.mem t Package_variable_name.with_test
-  then
-    User_error.raise
-      ?loc
-      [ Pp.textf
-          "Setting the %S solver variable is not permitted as it would conflict with \
-           dune's internal use of %S while solving opam packages."
-          Package_variable_name.(to_string with_test)
-          Package_variable_name.(to_string with_test)
-      ]
+  match Package_variable_name.Map.find t Package_variable_name.with_test with
+  | Some v ->
+    if Variable_value.equal v Variable_value.true_
+    then
+      User_error.raise
+        ?loc
+        [ Pp.textf
+            "Setting the %S solver variable to 'true' is not currently supported. Dune \
+             already uses %S for local packages, but it cannot be applied to transitive \
+             dependencies."
+            Package_variable_name.(to_string with_test)
+            Package_variable_name.(to_string with_test)
+        ]
+    else ()
+  | None -> ()
 ;;
 
 let encode t =
@@ -87,6 +107,19 @@ let pp t =
         "%s = %s"
         (Package_variable_name.to_string variable)
         (String.maybe_quoted (Variable_value.to_string value)))
+;;
+
+let pp_oneline t =
+  if Package_variable_name.Map.is_empty t
+  then Pp.text "(empty)"
+  else
+    Pp.concat
+      ~sep:(Pp.text "; ")
+      (List.map (Package_variable_name.Map.to_list t) ~f:(fun (variable, value) ->
+         Pp.textf
+           "%s = %s"
+           (Package_variable_name.to_string variable)
+           (String.maybe_quoted (Variable_value.to_string value))))
 ;;
 
 let unset = Package_variable_name.Map.remove
@@ -147,8 +180,6 @@ let popular_platform_envs =
   ; make ~os:"linux" ~arch:(Some "arm64") ~os_distribution:None ~os_family:None ()
   ; make ~os:"macos" ~arch:(Some "x86_64") ~os_distribution:None ~os_family:None ()
   ; make ~os:"macos" ~arch:(Some "arm64") ~os_distribution:None ~os_family:None ()
-  ; make ~os:"win32" ~arch:(Some "x86_64") ~os_distribution:None ~os_family:None ()
-  ; make ~os:"win32" ~arch:(Some "arm64") ~os_distribution:None ~os_family:None ()
   ]
 ;;
 

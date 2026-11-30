@@ -50,8 +50,9 @@ let style_config =
            let transition_duration = "0.15s" in
            [%css
              {|
-               transition: grid-template-rows %{transition_duration} ease-in-out,
-                 grid-template-columns %{transition_duration} ease-in-out;
+               transition:
+                 grid-template-rows #{transition_duration} ease-in-out,
+                 grid-template-columns #{transition_duration} ease-in-out;
              |}])
       ; [%css {|align-items: stretch;|}]
       ]
@@ -84,17 +85,16 @@ let style_config =
     Vdom.Attr.many
       [ [%css
           {|
-      transition: background-color 0.15s ease-in-out;
-      & svg {
-        opacity: 1;
-        width: %{width};
-        height: %{height};
-        &:hover rect {
-          fill: %{background_color_hover};
-        }
-      }
-
-;|}]
+            transition: background-color 0.15s ease-in-out;
+            & svg {
+              opacity: 1;
+              width: #{width};
+              height: #{height};
+              &:hover rect {
+                fill: #{background_color_hover};
+              }
+            }
+          |}]
       ]
   in
   let tab_attr ~active ~collapsed =
@@ -109,28 +109,28 @@ let style_config =
             &:hover {
               border-bottom: 2px solid var(--skyline-color-border);
             }
-        |}]
-      | _, `Collapsed_horizontal -> [%css {| padding: 0 0.2em; |}]
+          |}]
+      | _, `Collapsed_horizontal -> [%css {|padding: 0 0.2em;|}]
       | _, _ ->
         [%css
           {|
-          border-bottom: 2px solid transparent;
-          padding: 0 1.4em;
+            border-bottom: 2px solid transparent;
+            padding: 0 1.4em;
 
-          &:hover {
-            border-bottom: 2px solid var(--skyline-color-border);
-          }
-        |}]
+            &:hover {
+              border-bottom: 2px solid var(--skyline-color-border);
+            }
+          |}]
     in
     Vdom.Attr.many
       [ [%css
           {|
-          transition: border-color 0.1s ease-in-out;
+            transition: border-color 0.1s ease-in-out;
 
-          &:not(:first-of-type) {
-            align-self: stretch;
-          }
-        |}]
+            &:not(:first-of-type) {
+              align-self: stretch;
+            }
+          |}]
       ; active_attr
       ]
   in
@@ -145,9 +145,10 @@ let style_config =
   }
 ;;
 
-let component ~logic ~content (local_ graph) =
+let component ?collapse_control ~logic ~content (local_ graph) =
   Bonsai_web_panel.component
     ~style_config:(Bonsai.return style_config)
+    ?collapse_control
     ~logic
     ~content
     graph

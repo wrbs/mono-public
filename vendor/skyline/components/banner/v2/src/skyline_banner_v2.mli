@@ -48,7 +48,7 @@ end
     - [?test_selector] attaches an attribute to the container for testing
     - [?attrs] extra attributes applied to the banner container
     - [?size] controls padding, text, and icon size. Other [Banner.*] elements inherit
-      this size. (default [`Md])
+      this size. (default [`Sm])
     - [?intent] sets icon, background, and text colors. Other [Banner.*] elements inherit
       this. (default [`Primary])
     - [?loading] renders a loading indicator on the bottom edge if true. (default none)

@@ -4,7 +4,7 @@
   (names internalhash_stubs))
  (name base_internalhash_types)
  (public_name base_internalhash_types)
- (libraries)
+ (libraries basement)
  (preprocess no_preprocessing)
  (js_of_ocaml
   (javascript_files runtime.js))

@@ -14,9 +14,11 @@ depends: [
   "ocaml" {>= "5.1.0"}
   "core"
   "core_kernel"
+  "handled_effect"
   "hardcaml"
   "ppx_jane"
-  "dune"        {>= "3.17.0"}
+  "unique"
+  "dune"           {>= "3.17.0"}
 ]
 available: arch != "x86_32"
 conflicts: [

@@ -9,6 +9,7 @@ module Or_not_authorized = Or_not_authorized
 module Protocol = Protocol
 module Protocol_local_readers = Protocol_local_readers
 module Rpc_error = Rpc_error
+module Rpc_kind = Rpc_kind
 module Rpc_metadata = Rpc_metadata
 module Rpc_result = Rpc_result
 module Rpc_shapes = Rpc_shapes

@@ -1,0 +1,33 @@
+opam-version: "2.0"
+maintainer: "Jane Street developers"
+authors: ["Jane Street Group, LLC"]
+homepage: "https://github.com/janestreet/immediate"
+bug-reports: "https://github.com/janestreet/immediate/issues"
+dev-repo: "git+https://github.com/janestreet/immediate.git"
+doc: "https://ocaml.janestreet.com/ocaml-core/latest/doc/immediate/index.html"
+license: "MIT"
+x-maintenance-intent: ["(latest)"]
+build: [
+  ["dune" "build" "-p" name "-j" jobs]
+]
+depends: [
+  "ocaml" {>= "5.2.0"}
+  "core"
+  "core_extended"
+  "core_kernel"
+  "int_repr"
+  "ox"
+  "ppx_for_loop"
+  "ppx_jane"
+  "ppx_stable_witness"
+  "unboxed"
+  "dune"               {>= "3.17.0"}
+]
+available: arch != "x86_32"
+conflicts: [
+  "oxcaml-compiler" {< "5.2.0minus39"}
+]
+synopsis: "Strings and other values represented as immediates"
+description: "
+Immediate provides immediate (non-allocating) representations of strings and other values, including short strings packed into an int and interned strings.
+"

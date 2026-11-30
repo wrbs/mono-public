@@ -1,0 +1,10 @@
+(library
+ (name ox_test)
+ (public_name ox.test)
+ (libraries base base_bigstring base_quickcheck expect_test_helpers_base
+   unboxed.float32 native_witness ox ox_kernel ox_kernel_test stdio
+   stdlib_stable unboxed_indexing)
+ (preprocess
+  (pps ppx_box ppx_let ppx_assert ppx_compare base_quickcheck.ppx_quickcheck
+    ppx_expect ppx_for_loop ppx_here ppx_with ppx_globalize ppx_pipebang
+    ppx_sexp_conv ppx_sexp_value ppx_shorthand ppx_template)))

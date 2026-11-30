@@ -1,7 +1,5 @@
 It should be possible to include custom repos from the workspace:
 
-  $ . ../helpers.sh
-
   $ mkrepo
   $ add_mock_repo_if_needed
 
@@ -39,6 +37,6 @@ Note that sources in the projects are overriden by the workspace
   >  (depends foo))
   > EOF
 
-  $ dune pkg lock
+  $ dune_pkg_lock_normalized
   Solution for dune.lock:
   - foo.dev

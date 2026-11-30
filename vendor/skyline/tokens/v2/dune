@@ -1,6 +1,7 @@
 (library
  (name skyline_tokens_v2)
  (public_name skyline.tokens_v2)
- (libraries core virtual_dom.css_gen tailwind_colors)
+ (libraries core css_values.data_type virtual_dom.css_gen skyline_intent
+   tailwind_colors)
  (preprocess
   (pps ppx_jane ppx_css)))

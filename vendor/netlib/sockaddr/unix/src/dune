@@ -1,0 +1,6 @@
+(library
+ (name sockaddr_unix)
+ (public_name netlib.sockaddr.unix)
+ (libraries core core_unix sockaddr)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

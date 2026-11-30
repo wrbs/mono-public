@@ -170,7 +170,7 @@ module Mutex : sig
       -> 'k t @ local
       -> f:
            (Parallel_kernel.t @ local
-            -> 'k Capsule.Prim.Key.t @ unique
+            -> 'k Capsule.Prim.Key.t @ local unique
             -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
          @ local once unyielding
       -> 'a @ l once unique
@@ -182,7 +182,7 @@ module Mutex : sig
       -> 'k t @ local
       -> f:
            (Parallel_kernel.t @ local
-            -> 'k Capsule.Prim.Key.t @ unique
+            -> 'k Capsule.Prim.Key.t @ local unique
             -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
          @ local once unyielding
       -> 'a Or_canceled.t @ l once unique]

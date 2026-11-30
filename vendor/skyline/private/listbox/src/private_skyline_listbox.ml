@@ -5,7 +5,11 @@ module Container = struct
   let view ?(attrs = []) children =
     {%html|
       <Skyline_card_v2.view
-        style="overflow-x: hidden; overflow-y: auto; max-height: 240px"
+        css="
+          overflow-x: hidden;
+          overflow-y: auto;
+          max-height: 240px;
+        "
         *{attrs}
         ~elevation:%{Two}
         ~surface_color:%{One}
@@ -13,9 +17,11 @@ module Container = struct
       >
         <Skyline_card_v2.Section.content
           ~full_bleed:%{true}
-          style="background-color: inherit"
+          css="background-color: inherit"
         >
-          *{children}</></>
+          *{children}
+        </>
+      </>
     |}
   ;;
 end
@@ -32,7 +38,7 @@ module Item = struct
            ; Classes.text_default
            ; {%css|
                &:hover {
-                 background-color: %{Colors.Background.secondary#Css_gen.Color};
+                 background-color: #{Colors.Background.secondary#Css_gen.Color};
                }
              |}
            ])
@@ -48,23 +54,23 @@ module Item = struct
       match size with
       | `Xs ->
         {%css|
-          padding: %{Classes.spacing 0.25#Css_gen.Length}
-            %{Classes.spacing 0.5#Css_gen.Length};
+          padding: #{Classes.spacing 0.#Css_gen.Length}
+            #{Classes.spacing 0.25#Css_gen.Length};
         |}
       | `Sm ->
         {%css|
-          padding: %{Classes.spacing 0.5#Css_gen.Length}
-            %{Classes.spacing 1.#Css_gen.Length};
+          padding: #{Classes.spacing 0.25#Css_gen.Length}
+            #{Classes.spacing 0.5#Css_gen.Length};
         |}
       | `Md ->
         {%css|
-          padding: %{Classes.spacing 1.#Css_gen.Length}
-            %{Classes.spacing 2.#Css_gen.Length};
+          padding: #{Classes.spacing 0.5#Css_gen.Length}
+            #{Classes.spacing 1.#Css_gen.Length};
         |}
       | `Lg ->
         {%css|
-          padding: %{Classes.spacing 2.#Css_gen.Length}
-            %{Classes.spacing 4.#Css_gen.Length};
+          padding: #{Classes.spacing 1.#Css_gen.Length}
+            #{Classes.spacing 2.#Css_gen.Length};
         |}
     in
     let rounded =

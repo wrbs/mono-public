@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 val polymorphize : loc:location -> expr:expression -> expression

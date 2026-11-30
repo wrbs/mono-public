@@ -153,7 +153,7 @@ module%test [@tags "64-bits-only"] Arch64 = struct
   ;;
 end
 
-module%test [@tags "32-bits-only", "js-only"] Arch32 = struct
+module%test [@tags "32-bits-only"] Arch32 = struct
   let%expect_test "csel max nativeint unboxed" =
     let inputs = [ 0n, 1n; 4n, 5n; Nativeint.max_value, Nativeint.min_value ] in
     List.iter inputs ~f:(fun (a, b) ->

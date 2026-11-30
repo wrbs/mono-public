@@ -16,7 +16,11 @@ let apply_patch_for_browser portal vdom =
     let patch = Vdom.Node.Patch.create ~previous:portal.vdom ~current:vdom in
     (match Vdom.Node.Patch.is_empty patch with
      | true -> portal
-     | false -> { portal with element = Vdom.Node.Patch.apply patch portal.element; vdom })
+     | false ->
+       { portal with
+         element = Vdom.Node.Patch.apply_js_of_ocaml patch portal.element
+       ; vdom
+       })
 ;;
 
 let apply_patch_for_test portal vdom =

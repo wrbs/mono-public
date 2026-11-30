@@ -19,7 +19,7 @@ See `src/unstring.mli` for the full API documentation and usage examples.
 
 # ppx_unstring
 
-A PPX for building Unstring parsers from format strings and type definitions.
+A PPX for building Unstring parsers from format expressions and type definitions.
 
 ## Quick examples
 
@@ -64,7 +64,7 @@ end
 Ad-hoc parsing without type definitions:
 
 ```ocaml
-let parser = [%unstring ("name:%{name}, age:%{age}" : name:string * age:int)]
+let parser = [%unstring ("name:%{name}, age:%{age}" : name:(string[@pattern.any]) * age:int)]
 ```
 
 ```ocaml
@@ -103,22 +103,49 @@ let of_string =
 The result is `(string -> t) Staged.t` — it is staged so that parser compilation can be
 deferred to first use.
 
-## Format string syntax
+## Format expression syntax
 
-Format strings use `%{...}` for interpolation holes:
+A format expression describes how literal text and parsed values are arranged. Its grammar
+is:
 
-| Placeholder | Usage |
-|-------------|-------|
-| `%{_}` | Single value |
-| `%{1}`, `%{2}`, ... | Tuple elements by position (1-indexed) |
-| `%{name}` | Named field (records or labeled tuples) |
+```text
+format ::= atom | format atom
+atom   ::= string
+         | _ | positive-integer | identifier
+         | [%plain format]
+         | [%pcre format [~caseless] [~dotall]]
+         | [%embed expression]
+```
 
-Double `%%` are translated into singular `%`, so that the literal `%{` can be represented
-by writing `%%{`
+Juxtaposition concatenates atoms. This resembles OCaml function application, but it is a
+small syntax interpreted by the PPX, not an arbitrary OCaml expression. For example, these
+two parsers are equivalent:
+
+```ocaml
+let from_string = [%unstring ("(%{1}, %{2})" : int * (string[@pattern.any]))]
+let from_expression = [%unstring ("(" 1 ", " 2 ")" : int * (string[@pattern.any]))]
+```
+
+### Holes
+
+Holes identify the values parsed by the surrounding type:
+
+| String form | Expression form | Meaning |
+|---|---|---|
+| `%{_}` | `_` | The only positional value |
+| `%{1}`, `%{2}`, ... | `1`, `2`, ... | Tuple elements, numbered from 1 |
+| `%{name}` | `name` | A record field or labeled-tuple element |
+
+Numbered holes must be consecutive, and each numbered or named hole must occur exactly
+once. `_` aliases hole `1` when the format has exactly one positional hole; named holes may
+also be present. Hole keys determine the result order, not their order in the format.
+
+Plain string literals recognize `%{...}` interpolation. Within a plain string, `%%`
+produces one literal `%`, so `%%{` starts literal text rather than a hole:
 
 ```ocaml
 module Hole = struct
-  type t = { content : string }
+  type t = { content : (string[@pattern.any]) }
   [@@deriving unstring] [@@format "%%{%{content}}"]
 end
 ```
@@ -129,11 +156,67 @@ end
 - : unit = ()
 ```
 
+### Plain and PCRE scopes
+
+String literals are plain by default. `[%pcre ...]` interprets strings in its body as PCRE
+patterns; `[%plain ...]` switches a nested body back to plain literals. Holes keep their
+usual meaning in either scope, but `%{...}` interpolation is recognized only inside plain
+strings.
+
+```ocaml
+let assignment =
+  [%unstring
+    ([%pcre "[a-zA-Z_]+" [%plain " = "] _]
+     : int)]
+```
+
+A PCRE scope accepts `~caseless` and `~dotall`. The flags apply to unannotated strings in
+that scope. A nested `[%pcre ...]` starts a new scope with its own flags rather than
+inheriting flags from an enclosing scope.
+
+Only PCRE patterns that can be represented by `Unstring` are supported. Invalid or
+unrepresentable patterns produce a compile-time error. When generating a restring, the
+first alternative and minimum repetition count provide a canonical match; character sets
+are not yet supported.
+
+### Embedded parsers
+
+`[%embed expression]` inserts an existing `unit Unstring.t`. It consumes input but does not
+produce a field in the result:
+
+```ocaml
+let identifier = [%unstring [%pcre "[a-zA-Z_]+"]]
+let assignment = [%unstring ([%embed identifier] " = " _ : int)]
+```
+
+Arbitrary OCaml expressions are accepted only inside `[%embed ...]`. Embedded parsers have
+no canonical inverse, so they cannot be used when generating a restring.
+
+The same format-expression language is accepted by format-valued attributes, such as
+`[@@format "prefix:" field]`.
+
+### Format attribute aliases
+
+The format-valued attributes `[@format]`, `[@none]`, `[@unit]`, and `[@stringable]` have
+aliases for common payloads:
+
+| Alias | Example | Equivalent form |
+|---|---|---|
+| `.pcre` | `[@format.pcre "x+" _]` | `[@format [%pcre "x+" _]]` |
+| `.embed` | `[@format.embed parser]` | `[@format [%embed parser]]` |
+| `.any` | `[@format.any]` | A format that matches any text, including the empty string |
+
+The same suffixes can be used with `none`, `unit`, and `stringable`, for example
+`[@none.pcre "n/a"]`, `[@unit.embed parser]`, and `[@stringable.any]`. The aliases apply
+only to attributes; inside `[%unstring ...]` and `[%unstring.with_restring ...]`, use the
+nested `[%pcre ...]` and `[%embed ...]` forms described above.
+
 ## The extension: `[%unstring ...]`
 
-### Format string with type: `[%unstring ("format" : type)]`
+### Format expression with type: `[%unstring (format : type)]`
 
-For ad-hoc parsing. The format string determines the shape; the type annotation determines the result type.
+For ad-hoc parsing. The format expression determines the shape; the type annotation
+determines the result type.
 
 ```ocaml
 let run unstring s =
@@ -146,9 +229,9 @@ Staged.unstage
 ```ocaml
 # run [%unstring ("x=%{_}" : int)] "x=42"
 - : int = 42
-# run [%unstring ("(%{1},%{2})" : int * string)] "(42,hello)"
+# run [%unstring ("(%{1},%{2})" : int * (string[@pattern.any]))] "(42,hello)"
 - : int * string = (42, "hello")
-# run [%unstring ("name:%{name}, age:%{age}" : name:string * age:int)] "name:Alice, age:30"
+# run [%unstring ("name:%{name}, age:%{age}" : name:(string[@pattern.any]) * age:int)] "name:Alice, age:30"
 - : name:string * age:int = (~name:"Alice", ~age:30)
 # run [%unstring "hello world"] "hello world"
 - : unit = ()
@@ -156,7 +239,7 @@ Staged.unstage
 
 Tuple arguments are accepted out of order too:
 ```ocaml
-# run [%unstring ("%{2} then %{1}" : int * string)] "hello then 42"
+# run [%unstring ("%{2} then %{1}" : int * (string[@pattern.any]))] "hello then 42"
 - : int * string = (42, "hello")
 ```
 
@@ -172,7 +255,7 @@ open Unstring.Export  (* brings unstring_int, unstring_string, etc. into scope *
 ```
 
 ```ocaml
-# [%unstring: int], [%unstring: string], [%unstring: float], [%unstring: bool]
+# [%unstring: int], [%unstring: (string[@pattern.any])], [%unstring: float], [%unstring: bool]
 - : int Unstring.t * string Unstring.t * float Unstring.t * bool Unstring.t =
 (<abstr>, <abstr>, <abstr>, <abstr>)
 ```
@@ -180,7 +263,10 @@ open Unstring.Export  (* brings unstring_int, unstring_string, etc. into scope *
 expands to
 
 ```ocaml
-# unstring_int, unstring_string, unstring_float, unstring_bool
+# unstring_int,
+  unstring_string ~pattern:Unstring.(multiple (char Char_filter.Any)),
+  unstring_float,
+  unstring_bool
 - : int Unstring.t * string Unstring.t * float Unstring.t * bool Unstring.t =
 (<abstr>, <abstr>, <abstr>, <abstr>)
 ```
@@ -228,25 +314,77 @@ wrapped< (false ‖ true) >
 
 ### Attributes on types
 
-#### `[@chars]` on strings
+#### `[@pattern]` on strings
 
-Restrict which characters a string can match:
+Use a pattern to determine what a string may consume. The attribute is required and
+accepts the same format syntax as `[%unstring ...]`; use `[@pattern.any]` to accept any
+text:
 
 ```ocaml
-let digit_str = [%unstring: (string [@chars Digit])];; (* only digits *)
-let letter_str = [%unstring: (string [@chars Alpha])];; (* only letters *)
-let not_ws_str = [%unstring: (string [@chars Not Whitespace])];;  (* no whitespace *)
-let hyphen_only_str = [%unstring: (string [@chars Char '-'])];;  (* only hyphens *)
+let digits = [%unstring: (string[@pattern.pcre "[0-9]*"])];;
+let identifier = [%unstring: (string[@pattern.pcre "[A-Za-z_][A-Za-z0-9_]*"])];;
+let anything = [%unstring: (string[@pattern.any])];;
 ```
 
-The full specification is at `Unstring.Char_filter.t`.
-
-#### `[@some]` and `[@none]` on options
-
-Both are required:
+Use `[@pattern.embed parser]` to capture the input consumed by an existing
+`unit Unstring.t`:
 
 ```ocaml
-let option_example = [%unstring: (int option [@some "(%{_})"] [@none "none"])];;
+let identifier_pattern = [%unstring [%pcre "[A-Za-z_][A-Za-z0-9_]*"]];;
+let identifier = [%unstring: (string[@pattern.embed identifier_pattern])];;
+```
+
+#### `[@stringable]` on stringable types
+
+Use `[@stringable format]` for a type with `of_string : string -> t` and
+`to_string : t -> string`. The type must be named `t`, either locally or at the end of a
+module path. During unstringing, the format controls the text that is captured and passed
+to `of_string`. During restringing, the ppx calls `to_string`.
+
+```ocaml
+module Id = struct
+  type t = int
+
+  let of_string string =
+    string |> String.chop_prefix_exn ~prefix:"id-" |> Int.of_string
+
+  let to_string id = [%string "id-%{id#Int}"]
+end
+
+let id = [%unstring: (Id.t[@stringable.pcre "id-[0-9]+"])]
+let _, restring_id =
+  [%unstring.with_restring: (Id.t[@stringable.pcre "id-[0-9]+"])]
+```
+
+```ocaml
+# run id "id-42"
+- : int = 42
+# restring_id 42
+- : string = "id-42"
+```
+
+The format constrains only unstringing. For round trips, `to_string` must produce text that
+matches it.
+
+#### `[@char]` on characters
+
+A character requires a `Unstring.Char_filter.t`; use `[@char Any]` to accept any
+character:
+
+```ocaml
+let digit = [%unstring: (char[@char Digit])];;
+let letter = [%unstring: (char[@char Alpha])];;
+let not_whitespace = [%unstring: (char[@char Not Whitespace])];;
+let hyphen = [%unstring: (char[@char Char '-'])];;
+```
+
+#### `[@format]` and `[@none]` on options
+
+Use `[@none]` to specify the format for the `None` case. To wrap the `Some` case in
+additional syntax, put `[@format]` on the inner type:
+
+```ocaml
+let option_example = [%unstring: ((int [@format "(%{_})"]) option [@none "none"])];;
 ```
 
 ```ocaml
@@ -272,7 +410,7 @@ let unit_example = [%unstring: (unit [@unit "()"])];;
 It is especially useful when parsing nested types such as `unit option`:
 
 ```ocaml
-let unit_option_example = [%unstring: ((unit [@unit "()"]) option [@some "Some %{_}"] [@none "None"])];;
+let unit_option_example = [%unstring: ((unit [@unit "Some ()"]) option [@none "None"])];;
 ```
 
 ```ocaml
@@ -282,13 +420,29 @@ let unit_option_example = [%unstring: ((unit [@unit "()"]) option [@some "Some %
 - : unit option = None
 ```
 
-#### `[@sep]` on lists
+#### `[@repeated]` on lists
 
-Specifies the separator between elements:
+Specifies repetition bounds (inclusive) and the separator between elements. `_` means unbounded:
 
 ```ocaml
-# run [%unstring: (int list [@sep ","])] "1,2,3";;
+# run [%unstring: (int list[@repeated _ ~sep:","])] "1,2,3";;
 - : int list = [1; 2; 3]
+# run [%unstring: (int list[@repeated 2 3 ~sep:","])] "1,2";;
+- : int list = [1; 2]
+```
+
+Use `2 _` for a lower bound only, or `_ 3` for an upper bound only. Nonempty lists are
+supported too, though they require opening `Unstring.Export_extra` first:
+
+```ocaml
+open Unstring.Export_extra
+```
+
+```ocaml
+# run [%unstring: (int Nonempty_list.t [@repeated _ ~sep:","])] "1,2,3";;
+- : int Nonempty_list.t = Core.Nonempty_list.(::) (1, [2; 3])
+# run [%unstring: (int Nonempty_list.t [@repeated _ ~sep:","])] "";;
+Exception: "Unstring: no parse found"
 ```
 
 #### `[@format]` on tuples
@@ -344,7 +498,7 @@ attribute for the restring function:
 Returns a pair `('a Unstring.t * ('a -> string))` — the parser and the corresponding
 restring function — in a single expression.
 
-Works with both type-directed lookup and format strings:
+Works with both type-directed lookup and format expressions:
 
 ```ocaml
 # let unstring, restring = [%unstring.with_restring: int] in
@@ -357,7 +511,7 @@ Works with both type-directed lookup and format strings:
 ```
 
 ```ocaml
-# let unstring, restring = [%unstring.with_restring ("(%{1},%{2})" : int * string)] in
+# let unstring, restring = [%unstring.with_restring ("(%{1},%{2})" : int * (string[@pattern.any]))] in
   let parsed = Staged.unstage (Unstring.make_of_string unstring ~compile_when:`Now ~on_ambiguity:(`Raise [%sexp_of: _])) "(42,hello)" in
   print_s [%sexp (parsed : int * string)];
   print_endline (restring (42, "hello"))
@@ -366,9 +520,9 @@ Works with both type-directed lookup and format strings:
 - : unit = ()
 ```
 
-Attributes like `[@some]`, `[@none]`, `[@sep]`, and `[@unit]` are supported on both forms,
-just as with `[%unstring ...]`. The only exception is `[@custom ..]`, for restring, you
-should provide `[@custom_restring ..]`.
+Attributes like `[@format]`, `[@none]`, `[@repeated]`, `[@unit]`, and `[@stringable]` are
+supported on both forms, just as with `[%unstring ...]`. The only exception is
+`[@custom ..]`; for restringing, provide `[@custom_restring ..]`.
 
 ## The deriver: `[@@deriving unstring]`
 
@@ -386,7 +540,7 @@ val unstring_point : point Unstring.t = <abstr>
 Field types accept and require attributes the same way as in the extension:
 
 ```ocaml
-type entry = { label : (string [@chars Alpha]); values : (int list[@sep ","]) }
+type entry = { label : (string[@pattern.embed Unstring.multiple (Unstring.char (Alpha))]); values : (int list[@repeated _ ~sep:","]) }
 [@@deriving unstring] [@@format "%{label}:%{values}"]
 ```
 
@@ -530,7 +684,10 @@ For fields using `[@custom]` to override the parser, provide a corresponding
 
 <!-- $MDX skip -->
 ```ocaml
-type t = { flag : (bool [@custom my_bool_parser] [@custom_restring my_bool_restring]); label : string }
+type t =
+  { flag : (bool [@custom my_bool_parser] [@custom_restring my_bool_restring])
+  ; label : (string[@pattern.any])
+  }
 [@@deriving unstring ~restring] [@@format "%{flag}:%{label}"]
 ```
 
@@ -568,13 +725,14 @@ on ‖ off
 
 | Attribute | Context | Purpose |
 |-----------|---------|---------|
-| `[@format "..."]` | Variant constructors, polymorphic variant rows, tuples | Format string for this case |
-| `[@@format "..."]` | Type declarations (records) | Format string for the whole type |
+| `[@format ...]` | Variant constructors, polymorphic variant rows, tuples | Format expression for this case |
+| `[@@format ...]` | Type declarations (records) | Format expression for the whole type |
 | `[@unit "..."]` | Unit types | Expected literal for unit |
-| `[@some "..."]` | Option types | Format for the Some case |
 | `[@none "..."]` | Option types | Format for the None case |
-| `[@sep "..."]` | List types | Separator between elements |
-| `[@chars expr]` | String types | Restrict allowed characters via `Char_filter.t` |
+| `[@repeated bounds ~sep:"..."]` | List types | Repetition bounds and separator |
+| `[@pattern ...]` | String types | Pattern whose matched input is captured |
+| `[@stringable ...]` | Types named `t` | Pattern captured for `of_string`; restring with `to_string` |
+| `[@char expr]` | Character types | Accepted characters as a `Char_filter.t` |
 | `[@custom expr]` | Any type | Override with a custom parser |
 | `[@custom_restring expr]` | Any type | Override with a custom restring function |
 

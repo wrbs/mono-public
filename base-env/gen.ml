@@ -3,7 +3,6 @@ open! Core
 let same_name_tools =
   [ "ocamlformat-rpc"
   ; "patdiff-git-wrapper"
-  ; "sexp-group"
   ; "ocamllsp"
   ; "menhir"
   ; "ocp-indent"
@@ -16,13 +15,15 @@ let same_name_tools =
 
 let renamed_tools = [ "csv", "janestreet_csv" ]
 
+(* not linked into the switch, whose own dune (from opam) bootstraps this one *)
+let unlinked_tools = [ "dune" ]
+
 module Repo_entry = struct
   type data = { full_repo : string } [@@sexp.allow_extra_fields] [@@deriving sexp]
   type t = string * data [@@deriving of_sexp]
 end
 
-(* [packages.sexp] nests package entries as [(name version)] or
-   [(name version dir)] *)
+(* [packages.sexp] nests package entries as [(name version)] or [(name version dir)] *)
 let rec find_package_version (sexp : Sexp.t) ~name =
   match sexp with
   | Atom _ -> None
@@ -30,7 +31,7 @@ let rec find_package_version (sexp : Sexp.t) ~name =
   | List sexps -> List.find_map sexps ~f:(find_package_version ~name)
 ;;
 
-let switch_template ~repo_arg ~compiler_version =
+let switch_template ~repo_arg ~compiler_version ~dune_version =
   [%string
     {|#!/bin/bash
 
@@ -43,9 +44,9 @@ if [[ -e "_opam" ]]; then
 	exit 1
 fi
 
-if [[ ! -e "_opam.bak" ]]; then
-	echo "_opam.bak not present, refusing to proceed"
-	exit
+if ! compgen -G "_opam.bak*" > /dev/null; then
+	echo "no _opam.bak* backup present, refusing to proceed"
+	exit 1
 fi
 
 opam switch create . \
@@ -55,8 +56,8 @@ opam switch create . \
 eval $(opam env --switch .)
 
 # optimized dune
-OCAMLPARAM="_,O3=1" opam install dune
-opam install ocamlfind
+OCAMLPARAM="_,O3=1" opam install -y dune.%{dune_version}
+opam install -y ocamlfind
 |}]
 ;;
 
@@ -67,11 +68,13 @@ let make_switch =
   and packages_sexp_path = anon ("PACKAGES_SEXP_PATH" %: string) in
   fun () ->
     let repos = Sexp.load_sexps_conv_exn sexp_path [%of_sexp: Repo_entry.t] in
-    let compiler_version =
-      Sexp.load_sexps packages_sexp_path
-      |> List.find_map ~f:(find_package_version ~name:"oxcaml-compiler")
-      |> Option.value_exn ~message:"oxcaml-compiler not found in packages.sexp"
+    let packages = Sexp.load_sexps packages_sexp_path in
+    let version name =
+      List.find_map packages ~f:(find_package_version ~name)
+      |> Option.value_exn ~message:[%string "%{name} not found in packages.sexp"]
     in
+    let compiler_version = version "oxcaml-compiler" in
+    let dune_version = version "dune" in
     let repo_arg =
       [ "ox"; "opam" ]
       |> List.map ~f:(fun name ->
@@ -82,7 +85,7 @@ let make_switch =
           [%string "%{name}-%{short_hash}=%{full_repo}"]))
       |> String.concat ~sep:","
     in
-    print_string (switch_template ~repo_arg ~compiler_version)
+    print_string (switch_template ~repo_arg ~compiler_version ~dune_version)
 ;;
 
 let install_tools_template ~install_commands ~ensure_link_commands =
@@ -97,6 +100,12 @@ cd ..
 eval $(opam env --switch . --set-switch)
 
 context="${CONTEXT:-opt}"
+
+# the build would wait on the watcher's lock without saying so
+if tmux has-session -t =mono-build 2>/dev/null; then
+	echo "the mono-build watcher is running: stop it first (tmux kill-session -t mono-build)"
+	exit 1
+fi
 
 set -x
 dune build @_build/$context/tooling
@@ -132,10 +141,12 @@ let install_tools =
   let%map_open.Command () = return () in
   fun () ->
     let install_commands =
-      List.map tools ~f:(fun (target_name, built_name) ->
-        [%string
-          "install -m 755 _build/install/${context}/bin/%{built_name} \
-           _tools/%{target_name}"])
+      List.map
+        (tools @ List.map unlinked_tools ~f:(fun n -> n, n))
+        ~f:(fun (target_name, built_name) ->
+          [%string
+            "install -m 755 _build/install/${context}/bin/%{built_name} \
+             _tools/%{target_name}"])
       |> String.concat_lines
     in
     let ensure_link_commands =

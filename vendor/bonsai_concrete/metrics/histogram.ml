@@ -26,10 +26,10 @@ type 'a t =
   ; mutable min : 'a option
   ; mutable max : 'a option
   }
-[@@deriving equal]
+[@@deriving equal ~localize]
 
 module type S = sig
-  type t [@@deriving compare, equal, sexp_of, quickcheck]
+  type t [@@deriving compare ~localize, equal ~localize, sexp_of, quickcheck]
 
   val zero : t
   val ( + ) : t -> t -> t

@@ -53,7 +53,7 @@ module For_bonsai_internal = struct
           in
           sprintf
             {|%s
-<truncated stack to preserve determinism between fast-build and fast-exe>|}
+<truncated stack to preserve determinism between BUILD_PROFILE=dev and BUILD_PROFILE=release>|}
             first_line
     in
     Bonsai_private_base.Debug_node_output.set_output (fun s -> Core.print_endline s);

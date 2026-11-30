@@ -29,8 +29,7 @@ let declare_extension name constructor =
          let node_loc = Ppx_expect.compact_loc_of_ppxlib_location node_loc in
          constructor
            ~formatting_flexibility:Expect_node_formatting.Flexibility.Exactly_formatted
-           ~node_loc
-           ~located_payload
+           ~expect_node_info:{ Expect_node_info.node_loc; located_payload }
        in
        { part; phrases; test_node; node_loc; phrases_loc })
 ;;

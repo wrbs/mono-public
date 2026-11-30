@@ -4,4 +4,4 @@
    ocaml_intrinsics_kernel ppx_bench.runtime-lib ppx_expect.runtime
    ppx_module_timer.runtime stdio)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

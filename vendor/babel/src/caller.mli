@@ -46,6 +46,16 @@ module Rpc : sig
 
   (** A specialization of [map] for the response type of a protocol. *)
   val map_response : ('q, 'r1) dispatch t -> f:('r1 -> 'r2) -> ('q, 'r2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -73,6 +83,16 @@ module Rpc_exn : sig
 
   (** A specialization of [map] for the response type of a protocol. *)
   val map_response : ('q, 'r1) dispatch t -> f:('r1 -> 'r2) -> ('q, 'r2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -158,6 +178,16 @@ module Pipe_rpc : sig
 
   (** A specialization of [map] for the error type of a protocol. *)
   val map_error : ('q, 'r, 'e1) dispatch t -> f:('e1 -> 'e2) -> ('q, 'r, 'e2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r, 'e) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r, 'e) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -259,6 +289,16 @@ module Pipe_rpc_exn : sig
     :  ('q, 'r1) dispatch t
     -> f:('r1 -> 'r2 option)
     -> ('q, 'r2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -300,6 +340,16 @@ module Pipe_rpc_iter : sig
 
   (** A specialization of [map] for the error type of a protocol. *)
   val map_error : ('q, 'r, 'e1) dispatch t -> f:('e1 -> 'e2) -> ('q, 'r, 'e2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r, 'e) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r, 'e) dispatch
+  end
 
   (** Given the [Id.t] returned from [dispatch_multi], cancel the subscription. *)
   val abort : Id.t -> unit
@@ -377,6 +427,16 @@ module State_rpc : sig
     :  ('q, 's, 'u, 'e1) dispatch t
     -> f:('e1 -> 'e2)
     -> ('q, 's, 'u, 'e2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 's, 'u, 'e) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 's, 'u, 'e) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -466,6 +526,17 @@ module One_way : sig
 
   (** A specialization of [map] for the query type of a protocol. *)
   val map_query : 'msg1 dispatch t -> f:('msg2 -> 'msg1) -> 'msg2 dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. See the docs for
+        {!Async_rpc_kernel.Rpc.One_way.Expert.dispatch_bin_prot_with_metadata'}. *)
+    val dispatch_multi_with_metadata
+      :  'msg dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> 'msg dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -490,6 +561,16 @@ module One_way_exn : sig
 
   (** A specialization of [map] for the query type of a protocol. *)
   val map_query : 'msg1 dispatch t -> f:('msg2 -> 'msg1) -> 'msg2 dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  'msg dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> 'msg dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -537,6 +618,16 @@ module Streamable_plain_rpc : sig
 
   (** A specialization of [map] for the response type of a protocol. *)
   val map_response : ('q, 'r1) dispatch t -> f:('r1 -> 'r2) -> ('q, 'r2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 'r) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 'r) dispatch
+  end
 end
 
 (** High level functions for working with callers in the style of
@@ -659,6 +750,16 @@ module Streamable_state_rpc : sig
     :  ('q, 's, 'u1) dispatch t
     -> f:('u1 -> 'u2 option)
     -> ('q, 's, 'u2) dispatch t
+
+  module Expert : sig
+    (** [dispatch_multi_with_metadata] is like {!dispatch_multi}, except it allows passing
+        custom [metadata]. *)
+    val dispatch_multi_with_metadata
+      :  ('q, 's, 'u) dispatch t
+      -> Versioned_rpc.Connection_with_menu.t
+      -> metadata:Rpc_metadata.V2.t
+      -> ('q, 's, 'u) dispatch
+  end
 end
 
 (** Produce a dispatch function that is compatible with the given version menu. You should

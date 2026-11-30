@@ -1,12 +1,13 @@
 open! Core
-module Config = With_interface.Config
+module Config = Config
 module Four_state_logic = Four_state_logic
 module Logic = Logic
 module Mini_async = Event_driven_sim.Mini_async
 module Ops = Ops
 module Port = Port
-module Sim_mode = With_interface.Sim_mode
+module Sim_mode = Config.Sim_mode
 module Simulator = Event_driven_sim.Simulator
+module Start_at = Start_at
 module Two_state_logic = Two_state_logic
 module Vcd = Vcd
 module Waveterm = Waveterm
@@ -25,6 +26,7 @@ module type S = sig
   module Port = Port
   module Sim_mode = Sim_mode
   module Simulator = Simulator
+  module Start_at = Start_at
   module Vcd : module type of Vcd.Make (Logic)
   module Waveterm : Waveterm.M(Logic).S
   module With_interface : module type of With_interface (Logic)
@@ -38,6 +40,7 @@ module Make (Logic : Logic.S) = struct
   module Port = Port
   module Sim_mode = Sim_mode
   module Simulator = Simulator
+  module Start_at = Start_at
   module Vcd = Vcd.Make (Logic)
   module Waveterm = Waveterm.Make (Logic)
   module With_interface = With_interface (Logic)

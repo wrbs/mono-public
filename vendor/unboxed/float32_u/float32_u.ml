@@ -9,8 +9,8 @@ open Ocaml_intrinsics_kernel.Conditional
 module F = Float32
 module Boxed = Float32
 
-external to_float32 : float32# -> (float32[@local_opt]) @@ portable = "%box_float32"
-external of_float32 : (float32[@local_opt]) -> float32# @@ portable = "%unbox_float32"
+external to_float32 : float32_u -> (float32[@local_opt]) @@ portable = "%box_float32"
+external of_float32 : (float32[@local_opt]) -> float32_u @@ portable = "%unbox_float32"
 
 module Stable = struct
   module V1 = struct
@@ -18,7 +18,7 @@ module Stable = struct
       module F = F.Stable.V1
     end
 
-    type t = float32#
+    type t = float32_u
 
     let globalize (local_ t) : t = t
 
@@ -38,14 +38,15 @@ module Stable = struct
 
     let[@inline always] bin_write_t buf ~pos t =
       (Bin_prot_unboxed_numbers.Float32_u.bin_write_t [@mode m] [@inlined]) buf ~pos t
-    ;;]
+    ;;
+
+    let bin_writer_t = (Bin_prot_unboxed_numbers.Float32_u.bin_writer_t [@mode m])]
 
     let[@inline always] bin_read_t buf ~pos_ref =
       (Bin_prot_unboxed_numbers.Float32_u.bin_read_t [@inlined]) buf ~pos_ref
     ;;
 
     let __bin_read_t__ = Bin_prot_unboxed_numbers.Float32_u.__bin_read_t__
-    let bin_writer_t = Bin_prot_unboxed_numbers.Float32_u.bin_writer_t
     let bin_reader_t = Bin_prot_unboxed_numbers.Float32_u.bin_reader_t
     let bin_t = Bin_prot_unboxed_numbers.Float32_u.bin_t
     let[@inline] to_string t : string = (F.to_string [@inlined hint]) (to_float32 t)
@@ -119,8 +120,8 @@ let[@inline] of_int32_preserve_order i : t =
   of_float32 ((F.of_int32_preserve_order [@inlined hint]) i)
 ;;
 
-external box_int64 : int64# -> (int64[@local_opt]) @@ portable = "%box_int64"
-external unbox_int64 : (int64[@local_opt]) -> int64# @@ portable = "%unbox_int64"
+external box_int64 : int64_u -> (int64[@local_opt]) @@ portable = "%box_int64"
+external unbox_int64 : (int64[@local_opt]) -> int64_u @@ portable = "%unbox_int64"
 
 let[@inline] one_ulp ud t : t = of_float32 ((F.one_ulp [@inlined hint]) ud (to_float32 t))
 let[@inline] of_int i : t = of_float32 (F.of_int i)
@@ -129,7 +130,7 @@ let[@inline] of_int64 i : t = of_float32 ((F.of_int64 [@inlined hint]) i)
 let[@inline] to_int64 t : int64 = (F.to_int64 [@inlined hint]) (to_float32 t)
 let[@inline] of_int64_u x : t = of_float32 ((F.of_int64 [@inlined hint]) (box_int64 x))
 
-let[@inline] to_int64_u x : int64# =
+let[@inline] to_int64_u x : int64_u =
   unbox_int64 ((F.to_int64 [@inlined hint]) (to_float32 x))
 ;;
 
@@ -216,8 +217,8 @@ let[@inline] mul t1 t2 : t = of_float32 (F.mul (to_float32 t1) (to_float32 t2))
 let[@inline] div t1 t2 : t = of_float32 (F.div (to_float32 t1) (to_float32 t2))
 
 module O = struct
-  external box : float32# -> (float32[@local_opt]) @@ portable = "%box_float32"
-  external unbox : (float32[@local_opt]) -> float32# @@ portable = "%unbox_float32"
+  external box : float32_u -> (float32[@local_opt]) @@ portable = "%box_float32"
+  external unbox : (float32[@local_opt]) -> float32_u @@ portable = "%unbox_float32"
 
   let[@inline] ( + ) t1 t2 : t = of_float32 (F.O.( + ) (to_float32 t1) (to_float32 t2))
   let[@inline] ( - ) t1 t2 : t = of_float32 (F.O.( - ) (to_float32 t1) (to_float32 t2))
@@ -342,8 +343,8 @@ let[@inline] ieee_negative t : bool = (F.ieee_negative [@inlined hint]) (to_floa
 let[@inline] ieee_exponent t : int = (F.ieee_exponent [@inlined hint]) (to_float32 t)
 let[@inline] ieee_mantissa t : int = (F.ieee_mantissa [@inlined hint]) (to_float32 t)
 
-external box_int32 : int32# -> (int32[@local_opt]) @@ portable = "%box_int32"
-external unbox_int32 : (int32[@local_opt]) -> int32# @@ portable = "%unbox_int32"
+external box_int32 : int32_u -> (int32[@local_opt]) @@ portable = "%box_int32"
+external unbox_int32 : (int32[@local_opt]) -> int32_u @@ portable = "%unbox_int32"
 
 let[@inline] to_bits x = F.to_bits (to_float32 x) |> unbox_int32
 let[@inline] of_bits x = F.of_bits (box_int32 x) |> of_float32
@@ -413,11 +414,18 @@ end
 module Array = struct
   type ('a : float32) t = 'a builtin_array
 
-  external length : local_ 'a t -> int @@ portable = "%array_length"
-  external get : local_ 'a t -> int -> 'a @@ portable = "%array_safe_get"
-  external set : local_ 'a t -> int -> 'a -> unit @@ portable = "%array_safe_set"
-  external unsafe_get : local_ 'a t -> int -> 'a @@ portable = "%array_unsafe_get"
-  external unsafe_set : local_ 'a t -> int -> 'a -> unit @@ portable = "%array_unsafe_set"
+  external length : 'a t @ local -> int @@ portable = "%array_length"
+  external get : 'a t @ local -> int -> 'a @@ portable = "%array_safe_get"
+  external set : 'a t @ local -> int -> 'a -> unit @@ portable = "%array_safe_set"
+  external unsafe_get : 'a t @ local -> int -> 'a @@ portable = "%array_unsafe_get"
+
+  external unsafe_set
+    :  'a t @ local
+    -> int
+    -> 'a
+    -> unit
+    @@ portable
+    = "%array_unsafe_set"
 
   (* Unsafe because this function may be used to create values of type ['a], which may
      have user-defined invariants beyond the float32 layout. *)
@@ -429,27 +437,27 @@ module Array = struct
 
   external create_uninitialized
     :  len:int
-    -> float32# t
+    -> float32_u t
     @@ portable
     = "caml_make_unboxed_float32_vect_bytecode" "caml_make_unboxed_float32_vect"
 
   external create_local_uninitialized
     :  len:int
-    -> float32# t @ local
+    -> float32_u t @ local
     @@ portable
     = "caml_make_unboxed_float32_vect_bytecode" "caml_make_local_unboxed_float32_vect"
 
   external unsafe_blit
-    :  src:local_ 'a t
+    :  src:'a t @ local
     -> src_pos:int
-    -> dst:local_ 'a t
+    -> dst:'a t @ local
     -> dst_pos:int
     -> len:int
     -> unit
     @@ portable
     = "caml_array_blit" "caml_unboxed_float32_vect_blit"
 
-  external globalize' : local_ 'a t -> 'a t @@ portable = "%obj_dup"
+  external globalize' : 'a t @ local -> 'a t @@ portable = "%obj_dup"
 
   let globalize _ t = globalize' t
 

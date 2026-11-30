@@ -1,8 +1,8 @@
 //Provides: await_blocking_futex
 let await_blocking_futex = 0
 
-//Provides: await_blocking_futex_get
-function await_blocking_futex_get() {
+//Provides: await_blocking_futex_create
+function await_blocking_futex_create() {
   return 0;
 }
 

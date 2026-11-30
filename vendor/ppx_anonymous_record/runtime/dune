@@ -1,6 +1,6 @@
 (library
  (name ppx_anonymous_record_runtime)
  (public_name ppx_anonymous_record.runtime)
- (libraries base)
- (preprocess
-  (pps ppx_jane -compare-require-explicit-locality)))
+ (preprocess no_preprocessing)
+ (lint
+  (pps ppx_js_style)))

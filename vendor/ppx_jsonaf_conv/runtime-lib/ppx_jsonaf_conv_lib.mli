@@ -1,3 +1,5 @@
+@@ portable
+
 module Jsonaf_conv_error = Jsonaf_conv_error
 module Jsonaf_conv = Jsonaf_kernel.Conv
 module Jsonafable = Jsonaf_kernel.Jsonafable

@@ -9,7 +9,7 @@ let%expect_test "many_to_list_field" =
             (Accessor.List.eachi
              @> Accessor.filter_map_index (fun [ i ] ->
                if when_index i then Some [] else None)))
-         ~f:(List.sort ~compare:[%compare: int])
+         ~f:(List.sort ~compare:([%compare: int] [@mode local]))
     |> [%sexp_of: int list]
     |> print_s
   in

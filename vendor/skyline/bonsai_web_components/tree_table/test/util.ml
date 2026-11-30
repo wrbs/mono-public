@@ -2,7 +2,7 @@ open! Core
 module Incr = Incremental.Make ()
 
 module Nonempty_string_list = struct
-  type t = string Nonempty_list.t [@@deriving quickcheck, sexp, compare, hash]
+  type t = string Nonempty_list.t [@@deriving quickcheck, sexp, compare ~localize, hash]
 
   include functor Comparable.Make
 end
@@ -11,7 +11,7 @@ type t =
   { path : Nonempty_string_list.t
   ; review : int
   }
-[@@deriving quickcheck, sexp, compare]
+[@@deriving quickcheck, sexp, compare ~localize]
 
 let nonincremental feature_map =
   let has_all_ancestors key =

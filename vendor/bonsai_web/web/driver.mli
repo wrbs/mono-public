@@ -34,7 +34,7 @@ val create
         -> (Timeable_event.t, _) Bonsai.Private.Instrumentation.Config.t)
   -> time_source:Bonsai.Time_source.t
   -> bind_to_element_with_id:string
-  -> (local_ Bonsai.graph -> 'r Bonsai.t)
+  -> (Bonsai.graph @ local -> 'r Bonsai.t)
   -> 'r unstarted
 
 (** Mounts the initial DOM from the first stabilization.

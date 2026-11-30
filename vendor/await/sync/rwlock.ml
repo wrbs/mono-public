@@ -1,6 +1,5 @@
-open! Base
-open! Import
-module Capsule = Capsule.Prim
+open Base
+open Import
 
 (** See [Adaptive_backoff.once] *)
 let log_scale = 10
@@ -465,16 +464,16 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     let create : 'k rwlock -> 'k t @ unique =
       fun rwlock ->
       let t = { rwlock; should_freeze = true } in
-      Stdlib.Gc.Safe.finalise freeze_if_locked t;
+      Basement.Stdlib_shim.Gc.Safe.finalise freeze_if_locked t;
       { inner = t }
     ;;
 
     let with_key
-      :  'k t @ unique -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      :  'k t @ unique -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a * 'k t @ once unique
       =
       fun t ~f ->
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | res -> res, t
       | exception exn ->
         let bt = Backtrace.Exn.most_recent () in
@@ -485,7 +484,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     let with_password t ~f =
       let { many = a }, t =
         with_key t ~f:(fun key ->
-          Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+          (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+            { many = f password })
           [@nontail])
       in
       a, t
@@ -495,7 +495,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       let { contended = { portable = a } }, t =
         with_key t ~f:(fun key ->
           { contended =
-              Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+              Capsule.Prim.Key.access_shared key ~f:(fun access ->
+                { portable = f access })
           })
       in
       a, t
@@ -509,14 +510,14 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       Prim.release_shared rwlock
     ;;
 
-    let freeze : 'k t @ unique -> 'k Capsule.Key.t =
+    let freeze : 'k t @ unique -> 'k Capsule.Prim.Key.t =
       fun { inner = { rwlock; _ } as inner } ->
       (* Not technically releasing, but setting this value to [false] prevents calling
          [freeze] again in the finalizer, which is moderately more efficient. *)
       Atomic.Loc.set [%atomic.loc inner.should_freeze] false;
       Prim.freeze rwlock;
       Prim.release_shared rwlock;
-      Capsule.Key.unsafe_mk ()
+      Capsule.Prim.Key.unsafe_mk ()
     ;;
   end
 
@@ -537,24 +538,25 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     let create : 'k rwlock -> 'k t @ unique =
       fun rwlock ->
       let t = { rwlock; should_poison = true } in
-      Stdlib.Gc.Safe.finalise poison_if_locked t;
+      Basement.Stdlib_shim.Gc.Safe.finalise poison_if_locked t;
       { inner = t }
     ;;
 
     let with_key
       :  'k t @ unique
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
+      -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ once unique)
          @ local once
       -> 'a * 'k t @ once unique
       =
       fun t ~f ->
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | #(res, _key) -> res, t
       | exception exn -> Prim.poison_and_reraise exn t.inner.rwlock
     ;;
 
     let with_password
-      :  'k t @ unique -> f:('k Capsule.Password.t @ local -> 'a @ unique) @ local once
+      :  'k t @ unique
+      -> f:('k Capsule.Prim.Password.t @ local -> 'a @ unique) @ local once
       -> 'a * 'k t @ unique
       =
       fun t ~f ->
@@ -562,7 +564,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
         with_key
           t
           ~f:
-            (Capsule.Key.with_password ~f:(fun password -> { many = f password })
+            (Capsule.Prim.Key.with_password ~f:(fun password -> { many = f password })
             [@nontail])
       in
       a, t
@@ -572,7 +574,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       let { contended = { portable = a } }, t =
         with_key t ~f:(fun key ->
           let #(a, key) =
-            Capsule.Key.access key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
           in
           #({ contended = a }, key))
       in
@@ -592,7 +594,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
          [poison] again in the finalizer, which is moderately more efficient. *)
       Atomic.Loc.set [%atomic.loc inner.should_poison] false;
       Prim.poison rwlock;
-      Capsule.Key.unsafe_mk ()
+      Capsule.Prim.Key.unsafe_mk ()
     ;;
 
     let downgrade { inner = { rwlock; _ } as inner } : _ Shared_guard.t =
@@ -619,13 +621,13 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       : ('a : value_or_null) 'k.
       C.t @ local
       -> 'k t @ local
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
+      -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ once unique)
          @ local once
       -> 'a @ once unique
       =
       fun w t ~f ->
       Prim.acquire (C.unsafe_to_await w) t;
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | #(res, _key) ->
         Prim.release t;
         res
@@ -635,7 +637,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     let[@inline] try_with_key
       : ('a : value_or_null) 'k.
       'k t @ local
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
+      -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ once unique)
          @ local once
       -> 'a Or_would_block.t @ once unique
       =
@@ -643,7 +645,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       match Prim.try_acquire t with
       | Would_block -> Would_block
       | Acquired () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | #(res, _key) ->
            Prim.release t;
            Acquired res
@@ -655,7 +657,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       C.t @ local
       -> Cancellation.t @ local
       -> 'k t @ local
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
+      -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ once unique)
          @ local once
       -> 'a Or_canceled.t @ once unique
       =
@@ -663,7 +665,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       match Prim.acquire_or_cancel (C.unsafe_to_await w) c t with
       | Canceled -> Canceled
       | Completed () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | #(res, _key) ->
            Prim.release t;
            Completed res
@@ -674,12 +676,12 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       : ('a : value_or_null) 'k.
       C.t @ local
       -> 'k t @ local
-      -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a @ once unique
       =
       fun w t ~f ->
       Prim.acquire_shared (C.unsafe_to_await w) t;
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | res ->
         Prim.release_shared t;
         res
@@ -690,12 +692,12 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       : ('a : value_or_null) 'k.
       C.t @ local
       -> 'k t @ local
-      -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a @ once unique
       =
       fun w t ~f ->
       Prim.acquire_shared (C.unsafe_to_await w) t;
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | res ->
         Prim.release_shared t;
         res
@@ -705,14 +707,14 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     let[@inline] try_with_key_shared
       : ('a : value_or_null) 'k.
       'k t @ local
-      -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a Or_would_block.t @ once unique
       =
       fun t ~f ->
       match Prim.try_acquire_shared t with
       | Would_block -> Would_block
       | Acquired () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | res ->
            Prim.release_shared t;
            Acquired res
@@ -720,14 +722,14 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     ;;
 
     let[@inline] try_with_key_shared_freezing
-      :  'k t @ local -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      :  'k t @ local -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a Or_would_block.t @ once unique
       =
       fun t ~f ->
       match Prim.try_acquire_shared t with
       | Would_block -> Would_block
       | Acquired () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | res ->
            Prim.release_shared t;
            Acquired res
@@ -739,14 +741,14 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       C.t @ local
       -> Cancellation.t @ local
       -> 'k t @ local
-      -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a Or_canceled.t @ once unique
       =
       fun w c t ~f ->
       match Prim.acquire_shared_or_cancel (C.unsafe_to_await w) c t with
       | Canceled -> Canceled
       | Completed () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | res ->
            Prim.release_shared t;
            Completed res
@@ -755,14 +757,14 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
 
     let[@inline] with_key_shared_or_cancel_freezing
       :  C.t @ local -> Cancellation.t @ local -> 'k t @ local
-      -> f:('k Capsule.Key.t -> 'a @ once unique) @ local once
+      -> f:('k Capsule.Prim.Key.t -> 'a @ once unique) @ local once
       -> 'a Or_canceled.t @ once unique
       =
       fun w c t ~f ->
       match Prim.acquire_shared_or_cancel (C.unsafe_to_await w) c t with
       | Canceled -> Canceled
       | Completed () ->
-        (match f (Capsule.Key.unsafe_mk ()) with
+        (match f (Capsule.Prim.Key.unsafe_mk ()) with
          | res ->
            Prim.release_shared t;
            Completed res
@@ -777,13 +779,13 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     : ('a : value_or_null) 'k.
     C.t @ local
     -> 'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a @ l once unique
     =
     fun w t ~f ->
     (Prim.acquire (C.unsafe_to_await w) t;
-     match f (Capsule.Key.unsafe_mk ()) with
+     match f (Capsule.Prim.Key.unsafe_mk ()) with
      | #(res, _key) ->
        Prim.release t;
        res
@@ -796,7 +798,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     C.t @ local
     -> Cancellation.t @ local
     -> 'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a Or_canceled.t @ l once unique
     =
@@ -806,7 +808,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     with
     | Canceled -> Canceled
     | Completed () ->
-      (match f (Capsule.Key.unsafe_mk ()) with
+      (match f (Capsule.Prim.Key.unsafe_mk ()) with
        | #(res, _key) ->
          Prim.release t;
          Completed res
@@ -816,7 +818,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let[@inline] try_with_key_poisoning
     : ('a : value_or_null) 'k.
     'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a Or_would_block.t @ l once unique
     =
@@ -824,7 +826,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match[@exclave_if_local l ~reasons:[ May_return_local ]] Prim.try_acquire t with
     | Would_block -> Would_block
     | Acquired () ->
-      (match f (Capsule.Key.unsafe_mk ()) with
+      (match f (Capsule.Prim.Key.unsafe_mk ()) with
        | #(res, _key) ->
          Prim.release t;
          Acquired res
@@ -868,7 +870,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_access w t ~f =
     (Unsafe.with_key w t ~f:(fun key ->
        let #(a, key) =
-         Capsule.Key.access key ~f:(fun access -> { portable = f access })
+         Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
        in
        #({ contended = a }, key)))
       .contended
@@ -878,7 +880,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_access_poisoning w t ~f =
     (with_key_poisoning w t ~f:(fun key ->
        let #(a, key) =
-         Capsule.Key.access key ~f:(fun access -> { portable = f access })
+         Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
        in
        #({ contended = a }, key)))
       .contended
@@ -889,7 +891,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.try_with_key t ~f:(fun key ->
         let #(a, key) =
-          Capsule.Key.access key ~f:(fun access -> { portable = f access })
+          Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
         in
         #({ contended = a }, key))
     with
@@ -901,7 +903,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       try_with_key_poisoning t ~f:(fun key ->
         let #(a, key) =
-          Capsule.Key.access key ~f:(fun access -> { portable = f access })
+          Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
         in
         #({ contended = a }, key))
     with
@@ -913,7 +915,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.with_key_or_cancel w c t ~f:(fun key ->
         let #(a, key) =
-          Capsule.Key.access key ~f:(fun access -> { portable = f access })
+          Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
         in
         #({ contended = a }, key))
     with
@@ -925,7 +927,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       with_key_or_cancel_poisoning w c t ~f:(fun key ->
         let #(a, key) =
-          Capsule.Key.access key ~f:(fun access -> { portable = f access })
+          Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
         in
         #({ contended = a }, key))
     with
@@ -936,7 +938,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_access_shared w t ~f =
     (Unsafe.with_key_shared w t ~f:(fun key ->
        { contended =
-           Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+           Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
        }))
       .contended
       .portable
@@ -945,7 +947,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_access_shared_freezing w t ~f =
     (Unsafe.with_key_shared_freezing w t ~f:(fun key ->
        { contended =
-           Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+           Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
        }))
       .contended
       .portable
@@ -955,7 +957,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.try_with_key_shared t ~f:(fun key ->
         { contended =
-            Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
         })
     with
     | Would_block -> Would_block
@@ -966,7 +968,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.try_with_key_shared_freezing t ~f:(fun key ->
         { contended =
-            Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
         })
     with
     | Would_block -> Would_block
@@ -977,7 +979,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.with_key_shared_or_cancel w c t ~f:(fun key ->
         { contended =
-            Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
         })
     with
     | Canceled -> Canceled
@@ -988,7 +990,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
     match
       Unsafe.with_key_shared_or_cancel_freezing w c t ~f:(fun key ->
         { contended =
-            Capsule.Key.access_shared key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access_shared key ~f:(fun access -> { portable = f access })
         })
     with
     | Canceled -> Canceled
@@ -997,20 +999,22 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
 
   let with_password w t ~f =
     (Unsafe.with_key w t ~f:(fun key ->
-       Capsule.Key.with_password key ~f:(fun password -> { many = f password }) [@nontail]))
+       Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
+       [@nontail]))
       .many
   ;;
 
   let with_password_poisoning w t ~f =
     (with_key_poisoning w t ~f:(fun key ->
-       Capsule.Key.with_password key ~f:(fun password -> { many = f password }) [@nontail]))
+       Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
+       [@nontail]))
       .many
   ;;
 
   let try_with_password t ~f : _ Or_would_block.t =
     match
       Unsafe.try_with_key t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -1020,7 +1024,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let try_with_password_poisoning t ~f : _ Or_would_block.t =
     match
       try_with_key_poisoning t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -1030,7 +1034,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_password_or_cancel w c t ~f : _ Or_canceled.t =
     match
       Unsafe.with_key_or_cancel w c t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
@@ -1040,7 +1044,7 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_password_or_cancel_poisoning w c t ~f : _ Or_canceled.t =
     match
       with_key_or_cancel_poisoning w c t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
@@ -1049,14 +1053,16 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
 
   let with_password_shared w t ~f =
     (Unsafe.with_key_shared w t ~f:(fun key ->
-       Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+       (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+         { many = f password })
        [@nontail]))
       .many
   ;;
 
   let with_password_shared_freezing w t ~f =
     (Unsafe.with_key_shared_freezing w t ~f:(fun key ->
-       Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+       (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+         { many = f password })
        [@nontail]))
       .many
   ;;
@@ -1064,7 +1070,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let try_with_password_shared t ~f : _ Or_would_block.t =
     match
       Unsafe.try_with_key_shared t ~f:(fun key ->
-        Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+        (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+          { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -1074,7 +1081,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let try_with_password_shared_freezing t ~f : _ Or_would_block.t =
     match
       Unsafe.try_with_key_shared_freezing t ~f:(fun key ->
-        Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+        (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+          { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -1084,7 +1092,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_password_shared_or_cancel w c t ~f : _ Or_canceled.t =
     match
       Unsafe.with_key_shared_or_cancel w c t ~f:(fun key ->
-        Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+        (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+          { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
@@ -1094,7 +1103,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
   let with_password_shared_or_cancel_freezing w c t ~f : _ Or_canceled.t =
     match
       Unsafe.with_key_shared_or_cancel_freezing w c t ~f:(fun key ->
-        Capsule.Key.with_password_shared key ~f:(fun password -> { many = f password })
+        (Capsule.Prim.Key.with_password_shared [@mode unique]) key ~f:(fun password ->
+          { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
@@ -1124,9 +1134,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       Await.t @ local
       -> k t @ local
       -> f:
-           (k Condition.Wait.t @ local
-            -> k Capsule.Key.t @ unique
-            -> #(a * k Capsule.Key.t) @ l once unique)
+           (#(k Condition.Wait.t * k Capsule.Prim.Key.t) @ local unique
+            -> #(a * k Capsule.Prim.Key.t) @ l once unique)
          @ local once
       -> a @ l once unique
     =
@@ -1135,9 +1144,9 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
      (Condition.with_wait [@mode l])
        w
        t
-       (Capsule.Key.unsafe_mk () : k Capsule.Key.t)
+       (Capsule.Prim.Key.unsafe_mk () : k Capsule.Prim.Key.t)
        (fun cw key ->
-         match[@exclave_if_local l ~reasons:[ May_return_local ]] f cw key with
+         match[@exclave_if_local l ~reasons:[ May_return_local ]] f #(cw, key) with
          | #(res, _key) ->
            (* If the caller has been able to give a key back to us, the lock must be held *)
            assert%debug (Condition.lock_is_held cw);
@@ -1158,9 +1167,8 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       -> Cancellation.t @ local
       -> k t @ local
       -> f:
-           (k Condition.Wait.t @ local
-            -> k Capsule.Key.t @ unique
-            -> #(a * k Capsule.Key.t) @ l once unique)
+           (#(k Condition.Wait.t * k Capsule.Prim.Key.t) @ local unique
+            -> #(a * k Capsule.Prim.Key.t) @ l once unique)
          @ local once
       -> a Or_canceled.t @ l once unique
     =
@@ -1173,9 +1181,9 @@ module [@inline] Make (C : Lock_common.Capability_with_of_await) = struct
       (Condition.with_wait [@mode l])
         w
         t
-        (Capsule.Key.unsafe_mk () : k Capsule.Key.t)
+        (Capsule.Prim.Key.unsafe_mk () : k Capsule.Prim.Key.t)
         (fun cw key ->
-          match[@exclave_if_local l ~reasons:[ May_return_local ]] f cw key with
+          match[@exclave_if_local l ~reasons:[ May_return_local ]] f #(cw, key) with
           | #(res, _key) ->
             (* If the caller has been able to give a key back to us, the lock must be held *)
             assert%debug (Condition.lock_is_held cw);
@@ -1205,73 +1213,91 @@ module Sync = struct
   include Make (Lock_common.Sync)
 
   let[@inline] with_access s t ~f =
-    with_access s t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access s t ~f:(fun access -> f #(s, access) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_access_poisoning s t ~f =
-    with_access_poisoning s t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access_poisoning s t ~f:(fun access -> f #(s, access) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_access_or_cancel s c t ~f =
-    with_access_or_cancel s c t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access_or_cancel s c t ~f:(fun access -> f #(s, access) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_access_or_cancel_poisoning s c t ~f =
-    with_access_or_cancel_poisoning s c t ~f:(fun access -> f s access [@nontail])
+    with_access_or_cancel_poisoning s c t ~f:(fun access -> f #(s, access) [@nontail])
     [@nontail]
   ;;
 
   let[@inline] with_access_shared s t ~f =
-    with_access_shared s t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access_shared s t ~f:(fun access -> f #(s, access) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_access_shared_freezing s t ~f =
-    with_access_shared_freezing s t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access_shared_freezing s t ~f:(fun access -> f #(s, access) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_access_shared_or_cancel s c t ~f =
-    with_access_shared_or_cancel s c t ~f:(fun access -> f s access [@nontail]) [@nontail]
+    with_access_shared_or_cancel s c t ~f:(fun access -> f #(s, access) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_access_shared_or_cancel_freezing s c t ~f =
-    with_access_shared_or_cancel_freezing s c t ~f:(fun access -> f s access [@nontail])
+    with_access_shared_or_cancel_freezing s c t ~f:(fun access ->
+      f #(s, access) [@nontail])
     [@nontail]
   ;;
 
   let[@inline] with_password s t ~f =
-    with_password s t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password s t ~f:(fun password -> f #(s, password) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_password_poisoning s t ~f =
-    with_password_poisoning s t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password_poisoning s t ~f:(fun password -> f #(s, password) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_password_or_cancel s c t ~f =
-    with_password_or_cancel s c t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password_or_cancel s c t ~f:(fun password -> f #(s, password) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_password_or_cancel_poisoning s c t ~f =
-    with_password_or_cancel_poisoning s c t ~f:(fun password -> f s password [@nontail])
+    with_password_or_cancel_poisoning s c t ~f:(fun password ->
+      f #(s, password) [@nontail])
     [@nontail]
   ;;
 
   let[@inline] with_password_shared s t ~f =
-    with_password_shared s t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password_shared s t ~f:(fun password ->
+      f
+        #(s, ({ modal = password } : (_ Modes.t[@kind void] [@modality forkable])))
+      [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_password_shared_freezing s t ~f =
-    with_password_shared_freezing s t ~f:(fun password -> f s password [@nontail])
+    with_password_shared_freezing s t ~f:(fun password ->
+      f
+        #(s, ({ modal = password } : (_ Modes.t[@kind void] [@modality forkable])))
+      [@nontail])
     [@nontail]
   ;;
 
   let[@inline] with_password_shared_or_cancel s c t ~f =
-    with_password_shared_or_cancel s c t ~f:(fun password -> f s password [@nontail])
+    with_password_shared_or_cancel s c t ~f:(fun password ->
+      f
+        #(s, ({ modal = password } : (_ Modes.t[@kind void] [@modality forkable])))
+      [@nontail])
     [@nontail]
   ;;
 
   let[@inline] with_password_shared_or_cancel_freezing s c t ~f =
     with_password_shared_or_cancel_freezing s c t ~f:(fun password ->
-      f s password [@nontail])
+      f
+        #(s, ({ modal = password } : (_ Modes.t[@kind void] [@modality forkable])))
+      [@nontail])
     [@nontail]
   ;;
 
@@ -1280,7 +1306,9 @@ module Sync = struct
 
   let[@inline] with_key_poisoning s t ~f =
     (with_key_poisoning [@mode l]) s t ~f:(fun key ->
-      f s key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+      f
+        #((s : Sync.t @ local), key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
@@ -1292,25 +1320,29 @@ module Sync = struct
 
   let[@inline] with_key_or_cancel_poisoning s c t ~f =
     (with_key_or_cancel_poisoning [@mode l]) s c t ~f:(fun key ->
-      f s key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+      f
+        #((s : Sync.t @ local), key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_key_and_condition_wait_poisoning w t ~f =
-    (with_key_and_condition_wait_poisoning [@mode l]) w t ~f:(fun cw key ->
+    (with_key_and_condition_wait_poisoning [@mode l]) w t ~f:(fun #(cw, key) ->
       f
-        (Await.sync w)
-        cw
-        key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+        #(Await.sync w, cw, key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_key_and_condition_wait_or_cancel_poisoning w c t ~f =
-    (with_key_and_condition_wait_or_cancel_poisoning [@mode l]) w c t ~f:(fun cw key ->
-      f
-        (Await.sync w)
-        cw
-        key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+    (with_key_and_condition_wait_or_cancel_poisoning [@mode l])
+      w
+      c
+      t
+      ~f:(fun #(cw, key) ->
+        f
+          #(Await.sync w, cw, key)
+        [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;]
 end

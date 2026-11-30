@@ -1,18 +1,20 @@
 open! Core
 
 let%expect_test "Shape" =
-  Wisc.Asm_ast.For_testing.print_shape ();
+  Wisc_asm.For_testing.print_parser_shape ();
   [%expect
     {|
     ((⟦\t ⟧⋆
-      ((: «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ . «⟦\d⟧ ⟦\d⟧⋆»)
+      (: «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+       ‖ . «⟦\d⟧ ⟦\d⟧⋆»
        ‖ «⟦A-Z_a-z⟧⋆ ⟦A-Z_a-z⟧»
          (⟦\t ⟧
           ⟦\t ⟧⋆
           ((«% ⟦0-9A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
-            ‖ («⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b))
+            ‖ «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+            ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b)
             ‖ «- ‖ ""»
-              ((«⟦0-9⟧» ("" ‖ _))⋆ «⟦0-9⟧»
+              ((«⟦\d⟧» ("" ‖ _))⋆ «⟦\d⟧»
                ‖ 0o («⟦0-7⟧» ("" ‖ _))⋆ «⟦0-7⟧»
                ‖ 0b («⟦01⟧» ("" ‖ _))⋆ «⟦01⟧»
                ‖ 0x («⟦0-9A-Fa-f⟧» ("" ‖ _))⋆ «⟦0-9A-Fa-f⟧»))
@@ -20,9 +22,10 @@ let%expect_test "Shape" =
            ,
            ⟦\t ⟧⋆)⋆
           («% ⟦0-9A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
-           ‖ («⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b))
+           ‖ «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+           ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b)
            ‖ «- ‖ ""»
-             ((«⟦0-9⟧» ("" ‖ _))⋆ «⟦0-9⟧»
+             ((«⟦\d⟧» ("" ‖ _))⋆ «⟦\d⟧»
               ‖ 0o («⟦0-7⟧» ("" ‖ _))⋆ «⟦0-7⟧»
               ‖ 0b («⟦01⟧» ("" ‖ _))⋆ «⟦01⟧»
               ‖ 0x («⟦0-9A-Fa-f⟧» ("" ‖ _))⋆ «⟦0-9A-Fa-f⟧»))
@@ -32,14 +35,16 @@ let%expect_test "Shape" =
      (";" ⟦^\n\r⟧⋆ ‖ "")
      ("\r\n" ‖ "\n"))⋆
     (⟦\t ⟧⋆
-     ((: «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ . «⟦\d⟧ ⟦\d⟧⋆»)
+     (: «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+      ‖ . «⟦\d⟧ ⟦\d⟧⋆»
       ‖ «⟦A-Z_a-z⟧⋆ ⟦A-Z_a-z⟧»
         (⟦\t ⟧
          ⟦\t ⟧⋆
          ((«% ⟦0-9A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
-           ‖ («⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b))
+           ‖ «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+           ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b)
            ‖ «- ‖ ""»
-             ((«⟦0-9⟧» ("" ‖ _))⋆ «⟦0-9⟧»
+             ((«⟦\d⟧» ("" ‖ _))⋆ «⟦\d⟧»
               ‖ 0o («⟦0-7⟧» ("" ‖ _))⋆ «⟦0-7⟧»
               ‖ 0b («⟦01⟧» ("" ‖ _))⋆ «⟦01⟧»
               ‖ 0x («⟦0-9A-Fa-f⟧» ("" ‖ _))⋆ «⟦0-9A-Fa-f⟧»))
@@ -47,9 +52,10 @@ let%expect_test "Shape" =
           ,
           ⟦\t ⟧⋆)⋆
          («% ⟦0-9A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
-          ‖ («⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆» ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b))
+          ‖ «⟦A-Z_a-z⟧ ⟦0-9A-Z_a-z⟧⋆»
+          ‖ «⟦\d⟧ ⟦\d⟧⋆» (f ‖ b)
           ‖ «- ‖ ""»
-            ((«⟦0-9⟧» ("" ‖ _))⋆ «⟦0-9⟧»
+            ((«⟦\d⟧» ("" ‖ _))⋆ «⟦\d⟧»
              ‖ 0o («⟦0-7⟧» ("" ‖ _))⋆ «⟦0-7⟧»
              ‖ 0b («⟦01⟧» ("" ‖ _))⋆ «⟦01⟧»
              ‖ 0x («⟦0-9A-Fa-f⟧» ("" ‖ _))⋆ «⟦0-9A-Fa-f⟧»))
@@ -62,8 +68,8 @@ let%expect_test "Shape" =
 
 let%expect_test "Parser test" =
   let case s =
-    Or_error.try_with (fun () -> Wisc.Asm_ast.parse s)
-    |> [%sexp_of: Wisc.Asm_ast.Statement.t list Or_error.t]
+    Wisc_asm.For_testing.run_parse s
+    |> [%sexp_of: Sexp.t Or_error.t]
     |> Expectree.sexp_to_string
     |> print_endline
   in

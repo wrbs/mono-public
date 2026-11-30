@@ -23,7 +23,6 @@ is on some iframe, `hasFocus` will return `true`, and `activeElement`
 will be the iframe. If your app is in an iframe, but focus is an
 ancestor page, then `hasFocus` will return `false` and `activeElement`
 will be `body`.
-````{=html}
 
 You should avoid programmatically setting focus if `document.hasFocus()`
 is false or `activeElement` is on some iframe, because that indicates
@@ -37,23 +36,23 @@ It is tempting to try and build a
 code can subscribe to the currently focused element. This is a bad idea!
 
 DOM nodes are mutable, and you [should not put mutable things in
-`Bonsai.t`s](./best_practices_pitfalls.md#no-mutable-models): if you
-were to `let%arr` on a `Dom_html.element Js.t`, your code would not
-re-run on changes to that DOM node. This is particularly important
+`Bonsai.t`s](/docs/bonsai_best_practices.md#avoid-mutable-values-in-bonsait-nodes):
+if you were to `let%arr` on a `Dom_html.element Js.t`, your code would
+not re-run on changes to that DOM node. This is particularly important
 because the vdom diff/patch algorithm might reuse a DOM node for
 something completely different.
 
-Separately, tracking the active element is finnicky; e.g. the `focus`
-and `blur` events don't bubble, and `blur` won't fire if the active
-element is removed from the DOM.
+Separately, tracking the active element is finicky; e.g. the `focus` and
+`blur` events don't bubble, and `blur` won't fire if the active element
+is removed from the DOM.
 
 It's ok to fetch the `Dom_html.document##activeElement` as part of an
 `Effect.t` / in event handlers, but don't try to store it anywhere.
 
 Some Bonsai components implement their own state machines simulating
 focus in terms of some OCaml key, rather than rely on DOM focus. The
-[PRT](./partial_render_table.md#focus) has a fairly advanced focus state
-machine.
+[PRT](/docs/how_to/partial_render_table.md#focus) has a fairly advanced
+focus state machine.
 
 ## Setting Focus
 
@@ -63,26 +62,20 @@ set and remove focus.
 Bonsai provides an effect-based wrapper via `Effect.Focus.on_effect`:
 
 ``` ocaml
-let effect_focus_demo (local_ graph) =
+let effect_focus_demo (graph @ local) =
   let focus = Effect.Focus.on_effect () graph in
   let%arr { attr; focus; blur } = focus in
-  Vdom.Node.div
-    [ Vdom.Node.button
-        ~attrs:[ Vdom.Attr.on_click (fun _ -> focus) ]
-        [ Vdom.Node.text "focus input" ]
-    ; Vdom.Node.button
-        ~attrs:[ Vdom.Attr.on_click (fun _ -> blur) ]
-        [ Vdom.Node.text "blur input" ]
-    ; Vdom.Node.input ~attrs:[ attr ] ()
-    ]
+  let input = Vdom.Node.input ~attrs:[ attr ] () in
+  {%html|<Focus_panel.view ~input ~focus ~blur />|}
 ;;
 ```
 
 You can also use `Effect.Focus.on_activate` to focus elements on the
-[on_activate lifecycle event](./lifecycles.md):
+[on_activate lifecycle
+event](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events):
 
 ``` ocaml
-let effect_focus_onactivate (local_ graph) =
+let effect_focus_onactivate (graph @ local) =
   let visible, set_visible = Bonsai.state false graph in
   let subview =
     match%sub visible with
@@ -93,12 +86,12 @@ let effect_focus_onactivate (local_ graph) =
       Vdom.Node.input ~attrs:[ autofocus ] ()
   in
   let%arr visible and set_visible and subview in
-  Vdom.Node.div
-    [ Vdom.Node.button
-        ~attrs:[ Vdom.Attr.on_click (fun _ -> set_visible (not visible)) ]
-        [ Vdom.Node.text "toggle" ]
-    ; subview
-    ]
+  {%html|
+   <Toggle_with_subview.view
+     ~toggle:%{set_visible (not visible)}
+     ~subview
+   />
+  |}
 ;;
 ```
 
@@ -109,8 +102,8 @@ outside the `match%sub`.
 
 `Effect.Focus.on_activate` might also fail if the DOM element you want
 to focus isn't created or made within the same frame that its Bonsai
-code becomes active. This probablt means there's a bug / delayed [state
-synchronization](./organizing_state.md) in your UI component.
+code becomes active. This probably means there's a bug / delayed [state
+synchronization](/docs/how_to/organizing_state.md) in your UI component.
 
 ### Focusable Elements
 
@@ -142,5 +135,6 @@ work. To counteract this, Bonsai runs a focus stealer on:
 -   Every frame
 -   Every `blur` event where `relatedTarget` is falsey
 
-, which will move focus to the app root if focus has been moved to
-`<body />` **AND** `document.hasFocus()` is `true`.
+The focus stealer will move focus to the app root if focus has been
+moved to `<body />` **AND** `document.hasFocus()` is `true`.
+

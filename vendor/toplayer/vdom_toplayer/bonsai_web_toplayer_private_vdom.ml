@@ -7,6 +7,7 @@ module Restore_focus_on_close = Popover_dom.Restore_focus_on_close
 
 let tooltip = Tooltip.attr
 let popover = Popover.attr
+let popover_css = Popover.attr_css
 
 module For_bonsai_web_toplayer = struct
   let show_popover = Popover_dom.show_popover

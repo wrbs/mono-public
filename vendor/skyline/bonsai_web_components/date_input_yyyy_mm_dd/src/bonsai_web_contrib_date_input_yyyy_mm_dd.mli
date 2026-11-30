@@ -25,7 +25,7 @@ module State : sig
 
   val create
     :  ?state:Date.t option Bonsai.t * (Date.t option -> unit Effect.t) Bonsai.t
-    -> local_ Bonsai.graph
+    -> Bonsai.graph @ local
     -> t Bonsai.t
 end
 

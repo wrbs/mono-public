@@ -77,11 +77,11 @@ let set_scope t ~dir ~project ~scope ~scope_host =
 let set_artifacts t ~artifacts_host = { t with artifacts_host }
 let set_expanding_what t x = { t with expanding_what = x }
 
-let map_exe t p =
+let map_exe ~force_host t prog args =
   match t.expanding_what with
-  | Deps_like_field -> p
+  | Deps_like_field -> prog, prog, args
   | Nothing_special | User_action _ | User_action_without_targets _ ->
-    Context.map_exe t.context p
+    Context.map_exe ~force_host t.context prog args
 ;;
 
 let extend_env t ~env =
@@ -187,11 +187,17 @@ let expand_artifact ~source t artifact arg =
   | Pform.Artifact.Mod kind ->
     let name =
       Module_name.of_string_allow_invalid (Dune_lang.Template.Pform.loc source, name)
+      |> Module_name.Unchecked.allow_invalid
     in
     (match Artifacts_obj.lookup_module artifacts name with
      | None -> does_not_exist ~what:"Module" (Module_name.to_string name)
      | Some (t, m) ->
-       (match Obj_dir.Module.cm_file t m ~kind:(Ocaml kind) with
+       (match
+          match kind with
+          | Cm_kind kind -> Obj_dir.Module.cm_file t m ~kind:(Ocaml kind)
+          | Cmt -> Obj_dir.Module.cmt_file t m ~cm_kind:(Ocaml Cmi) ~ml_kind:Impl
+          | Cmti -> Some (Obj_dir.Module.cmti_file t m ~cm_kind:(Ocaml Cmi))
+        with
         | None -> Action_builder.return [ Value.String "" ]
         | Some path -> dep (Path.build path)))
   | Lib mode ->
@@ -392,7 +398,11 @@ let expand_lib_variable t source ~lib ~file ~lib_exec ~lib_private =
                      (Lib_name.to_string lib))
               ]
       | _ ->
-        if (not lib_exec) || (not Sys.win32) || Filename.extension file = ".exe"
+        let has_exe_ext =
+          let extension = Filename.extension file in
+          Filename.Extension.Or_empty.check extension Filename.Extension.exe
+        in
+        if (not lib_exec) || (not Sys.win32) || has_exe_ext
         then dep p
         else (
           let p_exe = Path.extend_basename p ~suffix:".exe" in
@@ -432,9 +442,9 @@ let make loc context =
 let lib_config_var (var : Pform.Var.t) (lib_config : Lib_config.t) =
   [ (match var with
      | Ocaml_stdlib_dir -> Value.Dir lib_config.stdlib_dir
-     | Ext_obj -> String lib_config.ext_obj
-     | Ext_lib -> String lib_config.ext_lib
-     | Ext_dll -> String lib_config.ext_dll
+     | Ext_obj -> String (Filename.Extension.to_string lib_config.ext_obj)
+     | Ext_lib -> String (Filename.Extension.to_string lib_config.ext_lib)
+     | Ext_dll -> String (Filename.Extension.to_string lib_config.ext_dll)
      | Ccomp_type -> String (Ocaml_config.Ccomp_type.to_string lib_config.ccomp_type)
      | _ -> Code_error.raise "not a Lib_config.t variable" [ "var", Pform.Var.to_dyn var ])
   ]
@@ -452,6 +462,7 @@ let ocaml_config_var (var : Pform.Var.t) (ocaml_config : Ocaml_config.t) =
   | Ext_plugin ->
     (if Ocaml_config.natdynlink_supported ocaml_config then Mode.Native else Byte)
     |> Mode.plugin_ext
+    |> Filename.Extension.to_string
     |> string
   | Os_type ->
     Ocaml_config.os_type ocaml_config |> Ocaml_config.Os_type.to_string |> string
@@ -516,10 +527,7 @@ let expand_pform_var (context : Context.t) ~dir ~source (var : Pform.Var.t) =
     (let+ ocaml = ocaml in
      lib_config_var var ocaml.lib_config)
     |> static
-  | Os v ->
-    static
-      (let+ v = Lock_dir.Sys_vars.(os poll v) in
-       [ Value.String (Option.value v ~default:"") ])
+  | Os v -> static Lock_dir.Sys_vars.(os_values poll v)
   | Ext_exe
   | Cpp
   | Pa_cpp
@@ -567,6 +575,14 @@ let expand_pform_var (context : Context.t) ~dir ~source (var : Pform.Var.t) =
      let ocaml_version = Ocaml_config.version_string ocaml.ocaml_config in
      [ Value.of_bool (Ocaml.Version.supports_oxcaml ocaml_version) ])
     |> static
+  | Dune_warnings ->
+    Need_full_expander
+      (fun { scope; _ } ->
+        Deps.Without
+          (let open Memo.O in
+           let+ scope = scope in
+           let dune_version = Dune_project.dune_version (Scope.project scope) in
+           Value.L.strings (Ocaml_flags.dune_warnings ~dune_version ~profile:Dev)))
 ;;
 
 let ocaml_config_macro source macro_invocation context =
@@ -630,7 +646,13 @@ let expand_pform_macro
     (* This case is for %{path-no-dep:...} which was only allowed inside
            jbuild files *)
     assert false
-  | Exe -> Need_full_expander (fun t -> With (dep (map_exe t (relative ~source t.dir s))))
+  | Exe ->
+    Need_full_expander
+      (fun t ->
+        With
+          (dep
+             (match map_exe ~force_host:false t (relative ~source t.dir s) [] with
+              | dep, _, _ -> dep)))
   | Dep -> Need_full_expander (fun t -> With (dep (relative ~source t.dir s)))
   | Bin ->
     Need_full_expander
@@ -642,6 +664,7 @@ let expand_pform_macro
                 let* artifacts_host = t.artifacts_host in
                 Artifacts.binary
                   ~loc:(Some (Dune_lang.Template.Pform.loc source))
+                  ~dir:t.dir
                   artifacts_host
                   s)
            in
@@ -670,7 +693,7 @@ let expand_pform_macro
         Without
           (let open Memo.O in
            let* artifacts_host = t.artifacts_host in
-           let+ b = Artifacts.binary_available artifacts_host s in
+           let+ b = Artifacts.binary_available artifacts_host ~dir:t.dir s in
            b |> string_of_bool |> string))
   | File_available ->
     Direct
@@ -701,7 +724,31 @@ let expand_pform_macro
         Without
           (let open Memo.O in
            let* artifacts_host = t.artifacts_host in
-           Coq_config.expand source macro_invocation artifacts_host))
+           Coq_config.expand source macro_invocation ~dir:t.dir artifacts_host))
+  | Ppx ->
+    Need_full_expander
+      (fun t ->
+        With
+          (let open Action_builder.O in
+           let+ exe =
+             let* scope = Action_builder.of_memo t.scope in
+             Pform.Macro_invocation.Args.whole macro_invocation
+             |> String.split ~on:'+'
+             |> List.map ~f:(fun name ->
+               let loc = Dune_lang.Template.Pform.loc source in
+               let name = Lib_name.parse_string_exn (loc, name) in
+               loc, name)
+             |> Ppx_exe.get_ppx_exe context ~scope
+             |> Resolve.Memo.read
+           in
+           [ Value.Path (Path.build exe) ]))
+  | Rocq_config ->
+    Need_full_expander
+      (fun t ->
+        Without
+          (let open Memo.O in
+           let* artifacts_host = t.artifacts_host in
+           Rocq_config.expand source macro_invocation ~dir:t.dir artifacts_host))
 ;;
 
 let expand_pform_gen ~(context : Context.t) ~bindings ~dir ~source (pform : Pform.t)

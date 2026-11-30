@@ -1,4 +1,18 @@
-open! Stdune
+open Stdune
+
+module Name = struct
+  include String
+
+  let parse x =
+    if String.contains x '.'
+    then User_error.raise [ Pp.textf "syntax name %s may not contain '.'" x ];
+    x
+  ;;
+
+  let dune = "dune"
+  let encode t = Encoder.string (to_string t)
+  let decode = Decoder.string
+end
 
 module Version = struct
   module T = struct
@@ -41,7 +55,10 @@ module Version = struct
            ; Pp.textf "This version is parsed as just %d.%d." a b
            ];
          v
-       | Error () -> User_error.raise ~loc [ Pp.text "Atom of the form NNN.NNN expected" ])
+       | Error () ->
+         User_error.raise
+           ~loc
+           [ Pp.text "Invalid version. Version must be two numbers separated by a dot." ])
     | sexp -> User_error.raise ~loc:(Ast.loc sexp) [ Pp.text "Atom expected" ]
   ;;
 
@@ -316,8 +333,8 @@ module Error = struct
     User_error.raise
       ~loc
       ([ Pp.textf
-           "%s is available only when %s is enabled in the dune-project file. You must \
-            enable it using (using %s %s) in your dune-project file."
+           "%s is available only when %s is enabled in the dune-project or workspace \
+            file. You must enable it using (using %s %s) in the file."
            what
            t.name
            t.name

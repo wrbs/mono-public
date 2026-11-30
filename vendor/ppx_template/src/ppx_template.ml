@@ -9,7 +9,7 @@ let structure =
     Structure_item
     Ast_pattern.(pstr __)
     (fun ~loc:(_ : location) ~path:(_ : string) stris ->
-      Monomorphize.t#structure Monomorphize.Context.top stris)
+      Monomorphize.t#structure (Monomorphize.Context.top ()) stris)
 ;;
 
 let signature =
@@ -19,7 +19,7 @@ let signature =
     Ast_pattern.(psig __)
     (fun ~loc:(_ : location) ~path:(_ : string) sigis ->
       (Ppxlib_jane.Shim.Signature.of_parsetree
-         (Monomorphize.t#signature Monomorphize.Context.top sigis))
+         (Monomorphize.t#signature (Monomorphize.Context.top ()) sigis))
         .psg_items)
 ;;
 
@@ -29,7 +29,7 @@ let expression =
     Expression
     Ast_pattern.(pstr (pstr_eval __ drop ^:: nil))
     (fun ~loc:(_ : location) ~path:(_ : string) expr ->
-      Monomorphize.t#expression Monomorphize.Context.top expr)
+      Monomorphize.t#expression (Monomorphize.Context.top ()) expr)
 ;;
 
 let module_expr =
@@ -40,7 +40,7 @@ let module_expr =
     (fun ~loc ~path:(_ : string) stris ->
       Ast_builder.pmod_structure
         ~loc:{ loc with loc_ghost = true }
-        (Monomorphize.t#structure Monomorphize.Context.top stris))
+        (Monomorphize.t#structure (Monomorphize.Context.top ()) stris))
 ;;
 
 let module_type =
@@ -51,7 +51,7 @@ let module_type =
     (fun ~loc ~path:(_ : string) sigis ->
       Ppxlib_jane.Ast_builder.Default.pmty_signature
         ~loc:{ loc with loc_ghost = true }
-        (Monomorphize.t#signature Monomorphize.Context.top sigis))
+        (Monomorphize.t#signature (Monomorphize.Context.top ()) sigis))
 ;;
 
 let core_type =
@@ -60,7 +60,7 @@ let core_type =
     Core_type
     Ast_pattern.(ptyp __)
     (fun ~loc:(_ : location) ~path:(_ : string) typ ->
-      Monomorphize.t#core_type Monomorphize.Context.top typ)
+      Monomorphize.t#core_type (Monomorphize.Context.top ()) typ)
 ;;
 
 let require_template_extension = ref false
@@ -175,7 +175,7 @@ let mono_attrs =
         | Ok type_expr_alist ->
           type_expr_alist
           |> Language.Typed.Axis.Map.of_list
-          |> Mangle.mangle ctxt item ~env:Env.initial
+          |> Mangle.mangle ctxt item ~env:(Lazy.force Env.initial)
         | Error err ->
           Syntax_error_conversion.to_extension_node
             (Attribute_handler.Context.mono_to_any ctxt)
@@ -192,7 +192,7 @@ let with_attr =
          let open Result.Let_syntax in
          match
            with_
-           >>| Monomorphize.t#signature Monomorphize.Context.top
+           >>| Monomorphize.t#signature (Monomorphize.Context.top ())
            >>= With_constraint.convert mty
          with
          | Ok mty -> mty

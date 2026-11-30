@@ -14,11 +14,11 @@ val component
   -> ?sticky_title:bool Bonsai.t
   -> ?detail:
        (expanded:[ `Expanded | `Collapsed ] Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> Vdom.Node.t Bonsai.t)
   -> label:Vdom.Node.t Bonsai.t
-  -> (local_ Bonsai.graph -> [ `Value of Vdom.Node.t | `Loading ] Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> [ `Value of Vdom.Node.t | `Loading ] Bonsai.t)
+  -> Bonsai.graph @ local
   -> t Bonsai.t
 
 (** Combine a list of accordion rows into a complete accordion. *)

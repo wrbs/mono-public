@@ -34,6 +34,7 @@ let with_handle_with_exit
   ?(time_source : Async.Time_source.t = Time_source.create ~now:Time_ns.epoch ())
   ?optimize
   ?target_frames_per_second
+  ?instrumentation
   ?(cap = Bonsai_term_test.Capability.Ansi)
   ?(file_descriptors = File_descriptors.create_default_for_testing)
   ~(dimensions : Dimensions.t)
@@ -74,6 +75,7 @@ let with_handle_with_exit
          ~for_mocking:(Some for_mocking)
          ~optimize
          ~target_frames_per_second
+         ~instrumentation
          ~get_view_and_handler
          ~handle_incoming
          app
@@ -99,6 +101,7 @@ let with_handle
   ?time_source
   ?optimize
   ?target_frames_per_second
+  ?instrumentation
   ?cap
   ?file_descriptors
   ~dimensions
@@ -113,6 +116,7 @@ let with_handle
     ?time_source
     ?optimize
     ?target_frames_per_second
+    ?instrumentation
     ?cap
     ?file_descriptors
     ~dimensions

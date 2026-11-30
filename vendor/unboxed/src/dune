@@ -2,6 +2,7 @@
  (name unboxed)
  (public_name unboxed)
  (libraries float32_u float_u int32_u int64_u nativeint_u packed_float_option
-   percent_u typerep)
+   percent_u)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality))
+ (ocamlopt_flags :standard -O3))

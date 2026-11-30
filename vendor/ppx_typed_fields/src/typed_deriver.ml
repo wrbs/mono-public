@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 open Ppxlib_jane
 include Typed_deriver_intf.Definitions
@@ -30,9 +30,7 @@ let packed_t_prime_jkind_and_attrs ~loc =
     { pjka_loc = loc
     ; pjka_desc =
         Pjk_mod
-          ( { pjka_loc = loc
-            ; pjka_desc = Pjk_abbreviation ({ txt = Lident "value"; loc }, [])
-            }
+          ( { pjka_loc = loc; pjka_desc = Pjk_abbreviation { txt = Lident "value"; loc } }
           , [ Loc.make ~loc (Mode "contended")
             ; Loc.make ~loc (Mode "non_float")
             ; Loc.make ~loc (Mode "portable")
@@ -88,9 +86,7 @@ let generate_packed_any_t_prime_type_declaration
   in
   let existential_var =
     ( Located.mk unique_parameter_id
-    , Some
-        { pjka_loc = loc; pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, []) }
-    )
+    , Some { pjka_loc = loc; pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc } } )
   in
   let pcd_vars = param_vars @ [ existential_var ] in
   let constructor =
@@ -174,9 +170,7 @@ let generate_new_typed_function
   in
   let unique_param_jkind =
     if unique_param_is_any
-    then
-      Some
-        { pjka_loc = loc; pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, []) }
+    then Some { pjka_loc = loc; pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc } }
     else None
   in
   let t_type_parameters =
@@ -230,6 +224,7 @@ let generate_new_typed_function
         ~pat:
           (ppat_constraint (ppat_var (Located.mk function_name)) (Some function_type) [])
         ~expr:function_expression
+        ~constraint_:None
         ~modes:[]
     ]
 ;;

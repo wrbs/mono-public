@@ -483,19 +483,33 @@ let expression_or_instructions ctx st in_function =
             @ [ List (Atom "else" :: expression iff) ])
         ]
     | Try (ty, body, catches) ->
-        [ List
-            (Atom "try"
-            :: (block_type st ty
-               @ List (Atom "do" :: instructions body)
-                 :: List.map
-                      ~f:(fun (tag, i, ty) ->
-                        List
-                          (Atom "catch"
-                          :: index st.tag_names tag
-                          :: (instruction (Wasm_ast.Event Code_generation.hidden_location)
-                             @ instruction (Wasm_ast.Br (i + 1, Some (Pop ty))))))
-                      catches))
-        ]
+        if Config.Flag.wasi ()
+        then
+          [ List
+              (Atom "try_table"
+              :: (block_type st ty
+                 @ List.map
+                     ~f:(fun (tag, i, _ty) ->
+                       List
+                         [ Atom "catch"; index st.tag_names tag; Atom (string_of_int i) ])
+                     catches
+                 @ instructions body))
+          ]
+        else
+          [ List
+              (Atom "try"
+              :: (block_type st ty
+                 @ List (Atom "do" :: instructions body)
+                   :: List.map
+                        ~f:(fun (tag, i, ty) ->
+                          List
+                            (Atom "catch"
+                            :: index st.tag_names tag
+                            :: (instruction
+                                  (Wasm_ast.Event Code_generation.hidden_location)
+                               @ instruction (Wasm_ast.Br (i + 1, Some (Pop ty))))))
+                        catches))
+          ]
     | ExternConvertAny e' -> [ List (Atom "extern.convert_any" :: expression e') ]
     | AnyConvertExtern e' -> [ List (Atom "any.convert_extern" :: expression e') ]
   and instruction i =
@@ -648,7 +662,13 @@ let type_field st { name; typ; supertype; final } =
 let field ctx st f =
   match f with
   | Function { name; exported_name; typ; signature; param_names; locals; body } ->
-      [ funct ctx st name exported_name typ signature param_names locals body ]
+      (* Annotate the function with the location of its start, mirroring the
+         mapping emitted at the very start of the function by [Wasm_output]. *)
+      (match body with
+        | Event Parse_info.{ src = Some src; col; line; _ } :: _ ->
+            [ Comment (Format.sprintf "@ %s:%d:%d" src line col) ]
+        | _ -> [])
+      @ [ funct ctx st name exported_name typ signature param_names locals body ]
   | Global { name; exported_name; typ; init } ->
       [ List
           (Atom "global"

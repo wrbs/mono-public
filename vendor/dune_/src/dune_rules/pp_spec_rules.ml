@@ -48,16 +48,20 @@ let gen_rules sctx components =
   | _ -> Memo.return ()
 ;;
 
-let promote_correction fn build ~suffix =
+let promote_correction (m : Module.t) build ~suffix ~ml_kind =
   let open Action_builder.O in
+  let src = Module.source m ~ml_kind |> Option.value_exn |> Module.File.original_path in
+  let dst =
+    Module.source m ~ml_kind
+    |> Option.value_exn
+    |> Module.File.path
+    |> Path.as_in_build_dir_exn
+  in
   let+ act = build in
   Action.Full.reduce
     [ act
     ; Action.Full.make
-        (Promote.Diff_action.diff
-           ~optional:true
-           (Path.build fn)
-           (Path.Build.extend_basename fn ~suffix))
+        (Action.diff ~optional:true src (Path.Build.extend_basename dst ~suffix))
     ]
 ;;
 
@@ -67,7 +71,7 @@ let promote_correction_with_target fn build ~suffix =
     ; Action_builder.with_no_targets
         (Action_builder.return
            (Action.Full.make
-              (Promote.Diff_action.diff
+              (Action.diff
                  ~optional:true
                  (Path.build fn)
                  (Path.Build.extend_basename fn ~suffix))))
@@ -87,6 +91,7 @@ let action_for_pp ~sandbox ~loc ~expander ~action ~src =
   Action_builder.path (Path.build src)
   >>> Action_unexpanded.expand_no_targets
         action
+        Sandbox_config.no_special_requirements
         ~chdir:(Expander.context expander |> Context_name.build_dir)
         ~loc
         ~expander
@@ -187,8 +192,8 @@ let lint_module sctx ~sandbox ~dir ~expander ~lint ~lib_name ~scope =
               ~loc
               (promote_correction
                  ~suffix:corrected_suffix
-                 (Path.as_in_build_dir_exn
-                    (Option.value_exn (Module.file source ~ml_kind)))
+                 ~ml_kind
+                 source
                  (let* exe, flags, args = driver_and_flags in
                   let dir = ctx |> Context.build_dir |> Path.build in
                   Command.run'
@@ -276,7 +281,8 @@ let pp_one_module
              and* () = preprocessor_deps in
              Command.expand_no_targets
                ~dir:(Super_context.context sctx |> Context.build_dir |> Path.build)
-               (S [ Dep (Path.build exe); As driver_flags; As flags ]))
+               (S [ Dep (Path.build exe); As driver_flags; As flags ])
+             >>| Appendable_list.to_list)
         in
         [ "-ppx"; String.quote_list_for_shell args ]
       in
@@ -381,7 +387,12 @@ let make
     Module_name.Per_item.map preprocess ~f:(fun pp ->
       Preprocess.remove_future_syntax ~for_:Compiler pp ocaml.version)
   in
-  let preprocessor_deps, sandbox = Dep_conf_eval.unnamed preprocessor_deps ~expander in
+  let preprocessor_deps, sandbox =
+    Dep_conf_eval.unnamed
+      Sandbox_config.no_special_requirements
+      preprocessor_deps
+      ~expander
+  in
   let sandbox =
     match Sandbox_config.equal Sandbox_config.no_special_requirements sandbox with
     | false -> `Set_by_user sandbox

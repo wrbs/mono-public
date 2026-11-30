@@ -1,7 +1,7 @@
 open! Core
 
 module V1 = struct
-  type t = string [@@deriving bin_io ~localize, globalize, sexp_of, equal]
+  type t = string [@@deriving bin_io ~localize, globalize, sexp_of, equal ~localize]
 
   let of_string s = s
   let to_string s = s
@@ -23,18 +23,23 @@ module V2 = struct
     include%template Hashable.Make [@modality portable] (T)
 
     let of_int i = i
-    let default_for_legacy = 0
+
+    module Query = struct
+      let default_for_legacy = 0
+    end
+
+    module Connection = struct end
   end
 
   module Payload = struct
-    type t = string [@@deriving bin_io ~localize, globalize, sexp, equal]
+    type t = string [@@deriving bin_io ~localize, globalize, sexp, equal ~localize]
 
     let to_string s = s
     let of_string_maybe_truncate s = s
   end
 
   type t = (Key.t * Payload.t) list
-  [@@deriving bin_io ~localize, globalize, sexp_of, equal]
+  [@@deriving bin_io ~localize, globalize, sexp_of, equal ~localize]
 
   let empty = []
   let of_map map = Map.to_alist map ~key_order:`Increasing
@@ -60,8 +65,14 @@ module V2 = struct
 
   let singleton key payload = [ key, payload ] [@exclave_if_stack a]
   let to_alist t = t [@exclave_if_stack a]
-  let to_v1 v2 = (find [@alloc a]) v2 ~key:Key.default_for_legacy [@exclave_if_stack a]
-  let of_v1 v1 = (singleton [@alloc a]) Key.default_for_legacy v1 [@exclave_if_stack a]]
+
+  let to_v1 v2 =
+    (find [@alloc a]) v2 ~key:Key.Query.default_for_legacy [@exclave_if_stack a]
+  ;;
+
+  let of_v1 v1 =
+    (singleton [@alloc a]) Key.Query.default_for_legacy v1 [@exclave_if_stack a]
+  ;;]
 
   let truncate_payloads t max_length =
     List.map t ~f:(fun (key, value) -> key, String.prefix value max_length)

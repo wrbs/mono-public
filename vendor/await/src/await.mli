@@ -23,6 +23,8 @@ module Await : sig
   include module type of struct
     include Await_sync.Await
   end
+
+  module Capability = Await_kernel.Capability
 end
 
 module Sync : sig

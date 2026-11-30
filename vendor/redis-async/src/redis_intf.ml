@@ -52,6 +52,12 @@ module type S = sig
     -> leader_name:string
     -> Host_and_port.t Or_error.t Deferred.t
 
+  val sentinel_failover
+    :  ?coordinated:bool
+    -> [< `Sentinel ] t
+    -> leader_name:string
+    -> unit Deferred.Or_error.t
+
   (** Create a replica connection given a sentinel connection.
 
       @param replica_priority_sorter
@@ -220,6 +226,10 @@ module type S = sig
     -> Time_ns.t
     -> [ `Set | `Not_set ] Deferred.Or_error.t
 
+  (** Remove the existing timeout on [key], turning it into a persistent key.
+      [`Not_removed] means the key does not exist or has no associated timeout. *)
+  val persist : [< `Leader ] t -> Key.t -> [ `Removed | `Not_removed ] Deferred.Or_error.t
+
   val zcard : [< `Leader | `Replica ] t -> Key.t -> int Deferred.Or_error.t
 
   val zrange
@@ -321,13 +331,29 @@ module type S = sig
     -> Key.t
     -> (Cursor.t * (Field.t * Value.t) list) Deferred.Or_error.t
 
+  (** Subscribe to keyspace or keyevent notifications for [events].
+
+      A server only emits notifications for the event classes in its
+      [notify-keyspace-events] setting.
+
+      @param server_configuration
+        [`Update] (the default) merges [events] into that setting, for the whole server
+        and not just this connection, using the privileged [CONFIG GET] and [CONFIG SET].
+
+        [`Assume_already_configured] issues no [CONFIG] command at all, for clients whose
+        ACL grants neither. Use it when the server is configured out of band, e.g. from
+        its config file; [Key_event.notify_keyspace_events_config] renders the value. If
+        it is not, the subscription succeeds but receives nothing. *)
   val keyevent_notifications
-    :  [< `Leader | `Replica ] t
+    :  ?server_configuration:[ `Update | `Assume_already_configured ]
+    -> [< `Leader | `Replica ] t
     -> ([< Key_event.t ] as 'a) list
     -> ('a * Key.t) Pipe.Reader.t Deferred.Or_error.t
 
+  (** See [keyevent_notifications] for the meaning of [server_configuration]. *)
   val keyspace_notifications
-    :  [< `Leader | `Replica ] t
+    :  ?server_configuration:[ `Update | `Assume_already_configured ]
+    -> [< `Leader | `Replica ] t
     -> ([< Key_event.t ] as 'a) list
     -> [ `Patterns of string list | `Keys of Key.t list ]
     -> ('a * Key.t) Pipe.Reader.t Deferred.Or_error.t

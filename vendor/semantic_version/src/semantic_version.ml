@@ -12,15 +12,17 @@ module Stable = struct
         | exception _ -> None
       ;;
 
-      let%template[@mode m = local] compare_tag t1 t2 =
+      let compare_tag t1 t2 =
         match maybe_int t1, maybe_int t2 with
-        | None, None -> ([%compare: string] [@mode.explicit m]) t1 t2
-        | Some x, Some y -> ([%compare: int] [@mode.explicit m]) x y
+        | None, None -> ([%compare: string] [@mode local]) t1 t2
+        | Some x, Some y -> ([%compare: int] [@mode local]) x y
         | None, Some _ -> 1
         | Some _, None -> -1
       ;;
 
-      let%template[@mode m = local] compare t1 t2 =
+      let%template[@mode local] compare_tag = compare_tag
+
+      let compare t1 t2 =
         (* The pre-release tag list comparison is a bit quirky. An empty list is greater
            than a non-empty list, but a longer list is greater than a shorter list if all
            preceding tags are equal. *)
@@ -28,8 +30,10 @@ module Stable = struct
         | [], [] -> 0
         | [], _ :: _ -> 1
         | _ :: _, [] -> -1
-        | _ :: _, _ :: _ -> ([%compare: tag list] [@mode.explicit m]) t1 t2
+        | _ :: _, _ :: _ -> ([%compare: tag list] [@mode local]) t1 t2
       ;;
+
+      let%template[@mode local] compare = compare
     end
 
     type t =

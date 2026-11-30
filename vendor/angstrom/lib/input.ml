@@ -30,6 +30,7 @@
     ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
     POSSIBILITY OF SUCH DAMAGE.
   ----------------------------------------------------------------------------*)
+module%template [@mode p = (portable, nonportable)] Internal = struct
 
 type t =
   { mutable parser_committed_bytes : int
@@ -109,3 +110,4 @@ let count_while t pos ~f =
 let commit t pos =
   t.parser_committed_bytes <- pos
 ;;
+end

@@ -6,50 +6,49 @@ open! Import
    Copyright abandoned; this code is in the public domain. Provided to GNUnet by
    peter@horizon.com *)
 
-(* We don't seem to have a non-sign-extending conversion... *)
-let int63_of_uint32 u32 =
-  let open Int64 in
-  of_int32_exn u32 land 0xFFFF_FFFFL |> Int63.of_int64_trunc
-;;
-
 module With_custom_polynomial = struct
-  type t = (Int32.t, Bigarray.int32_elt, Bigarray.c_layout) Bigarray.Array1.t
+  type t = int array Portable.Capsule.Frozen.t
+
+  let uint32_mask = 0xffff_ffff
 
   let create ~polynomial =
-    let table = Bigarray.Array1.create Int32 C_layout 256 in
-    Bigarray.Array1.fill table 0l;
-    let i = ref 128 in
-    let j = ref 0 in
-    let h = ref 1l in
-    while !i >= 1 do
-      (h := Int32.((!h lsr 1) lxor (!h land 1l * polynomial)));
-      (* [h] is now the [i]th element of [table] *)
-      j := 0;
-      while !j < 256 do
-        let value_j = Bigarray.Array1.get table !j in
-        Bigarray.Array1.set table (!i + !j) (Int32.( lxor ) value_j !h);
-        j := !j + (2 * !i)
+    let polynomial = Int32.to_int_trunc polynomial land uint32_mask in
+    Portable.Capsule.Frozen.create (fun () ->
+      let table = Array.create ~len:256 0 in
+      let i = ref 128 in
+      let j = ref 0 in
+      let h = ref 1 in
+      while !i >= 1 do
+        let low_bit = !h land 1 in
+        h := (!h lsr 1) lxor (low_bit * polynomial) land uint32_mask;
+        (* [h] is now the [i]th element of [table] *)
+        j := 0;
+        while !j < 256 do
+          let value_j = Array.get table !j in
+          Array.set table (!i + !j) (value_j lxor !h);
+          j := !j + (2 * !i)
+        done;
+        i := !i lsr 1
       done;
-      i := !i lsr 1
-    done;
-    table
+      table)
+    [@nontail]
   ;;
 
   let[@inline always] crc32_kernel (t : t) ~buffer ~pos ~len ~unsafe_get =
-    let crc_buf = ref 0xffff_ffffl in
+    let t = Capsule.Frozen.unwrap t in
+    let crc_buf = ref uint32_mask in
     for pos = pos to pos + len - 1 do
       let c = unsafe_get buffer ~pos in
-      let i = Int32.(!crc_buf lxor c land 0xffl) |> Int32.to_int_trunc in
-      crc_buf := Int32.((!crc_buf lsr 8) lxor Bigarray.Array1.unsafe_get t i)
+      let i = !crc_buf lxor c land 0xff in
+      let table_entry = (Array.unsafe_get [@mode shared]) t i in
+      crc_buf := (!crc_buf lsr 8) lxor table_entry land uint32_mask
     done;
-    Int32.(!crc_buf lxor 0xffff_ffffl) |> int63_of_uint32
+    Int63.of_int (!crc_buf lxor uint32_mask)
   ;;
 
   let unsafe_bigstring_crc32 =
     (* Note that we call [check_pos_len_exn] before calling this function *)
-    let unsafe_get buffer ~pos =
-      Int32.of_int_trunc (Bigstring.unsafe_get_uint8 buffer ~pos)
-    in
+    let unsafe_get buffer ~pos = Bigstring.unsafe_get_uint8 buffer ~pos in
     fun (t : t) ~bstr ~pos ~len ->
       (* If we don't use flambda, [unsafe_get] is called via [caml_apply], introducing an
          extra indirection. *)
@@ -57,9 +56,7 @@ module With_custom_polynomial = struct
   ;;
 
   let crc32 =
-    let unsafe_get buffer ~pos =
-      String.unsafe_get buffer pos |> Char.to_int |> Int32.of_int_trunc
-    in
+    let unsafe_get buffer ~pos = String.unsafe_get buffer pos |> Char.to_int in
     fun (t : t) str ->
       let len = String.length str in
       crc32_kernel t ~buffer:str ~pos:0 ~len ~unsafe_get

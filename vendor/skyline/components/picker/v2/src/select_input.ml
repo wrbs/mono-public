@@ -18,6 +18,7 @@ module Controller = struct
   let component
     (type a)
     (module M : Comparable.S_plain with type t = a)
+    ?open_state
     ~state:(selected, set_selected)
     ~options
     (graph @ local)
@@ -42,11 +43,12 @@ module Controller = struct
     in
     let popover =
       Skyline_popover_v2.component'
+        ?state:open_state
         ~position:(return Skyline_popover_v2.Position.Bottom)
         ~alignment:(return Skyline_popover_v2.Alignment.Start)
         ~match_anchor_side_length:
           (return Skyline_popover_v2.Match_anchor_side.Grow_to_match)
-        ~close_on_click_outside:(return true)
+        ~close_on_click_outside:(return Skyline_popover_v2.Close_on_click_outside.Yes)
         (fun ~hide:close graph ->
           let ( (* Ensure the selected item is focused on open. *) ) =
             let on_activate =
@@ -95,9 +97,9 @@ module Controller = struct
           and on_select in
           let attrs =
             [ focus_attr
-            ; Attr.on_keydown on_keydown
+            ; Attr.on_keydown_js_of_ocaml on_keydown
             ; Bonsai_web_focusable_list.container_attr focusable_list
-            ; {%css|padding: %{Classes.spacing 2.#Css_gen.Length};|}
+            ; {%css|padding: #{Classes.spacing 1.#Css_gen.Length};|}
             ]
           in
           let is_focused value =
@@ -107,11 +109,17 @@ module Controller = struct
           in
           let item_attr ~disabled value =
             let on_click =
-              if disabled then Attr.empty else Attr.on_click (fun _ -> on_select value)
+              if disabled
+              then Attr.empty
+              else Attr.on_click_js_of_ocaml (fun _ -> on_select value)
             in
             Attr.many [ on_click; item_attr value ]
           in
-          {%html|<div %{Classes.pt 0.5}>%{Options.view ~attrs ~is_focused ~item_attr options}</div>|})
+          {%html|
+            <div %{Classes.pt 0.5}>
+              %{Options.view ~attrs ~is_focused ~item_attr options}
+            </div>
+          |})
         graph
     in
     let close_popover =
@@ -122,7 +130,7 @@ module Controller = struct
     let%arr popover and selected and set_selected and inject_focusable and options in
     let { Skyline_popover_v2.anchor; is_open = _; set_is_open } = popover in
     let on_keydown =
-      Attr.on_keydown (fun event ->
+      Attr.on_keydown_js_of_ocaml (fun event ->
         let open Js_of_ocaml in
         match Dom_html.Keyboard_code.of_event event with
         | ArrowDown ->
@@ -138,7 +146,8 @@ module Controller = struct
         | _ -> Effect.Ignore)
     in
     let select_attr =
-      Attr.many [ anchor; Attr.on_click (fun _ -> set_is_open true); on_keydown ]
+      Attr.many
+        [ anchor; Attr.on_click_js_of_ocaml (fun _ -> set_is_open true); on_keydown ]
     in
     let all_values = Options.all_values options in
     { select_attr; selected; all_values }
@@ -147,6 +156,31 @@ end
 
 let max_sizer_items = 100
 
+module Private = struct
+  let anchor_style ~border_color =
+    {%css|
+      border-color: %{border_color};
+      width: 100%;
+      &:disabled {
+        background-color: %{Colors.Css_values.Background.input_disabled};
+      }
+      &:not(:disabled) {
+        color: %{Colors.Css_values.Text.default};
+        background-color: %{Colors.Css_values.Background.input};
+        &:hover,
+        &.for-testing--force-hover,
+        &:active,
+        &.for-testing--force-active,
+        &:focus-within,
+        &.for-testing--force-focus-within,
+        &.for-testing--force-focus-visible {
+          background-color: %{Colors.Css_values.Background.input_active};
+        }
+      }
+    |}
+  ;;
+end
+
 module Elements = struct
   module Anchor = struct
     let view
@@ -154,7 +188,7 @@ module Elements = struct
       ?(attrs = [])
       ~rendered_selection
       ?(items_for_sizer = [])
-      ?(size = `Md)
+      ?(size = `Sm)
       ?(intent = `Primary)
       ?(disabled = false)
       suffix_content
@@ -173,14 +207,19 @@ module Elements = struct
             List.take items_for_sizer max_sizer_items
             |> List.map ~f:(fun value ->
               {%html|
-                <div *{Classes.[flex; justify_between; gap 1.]}>
+                <div *{Classes.[ flex; justify_between; gap 1. ]}>
                   %{value} *{suffix_content}
                 </div>
               |})
           in
           {%html|
             <div
-              style="grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden"
+              css="
+                grid-area: 1 / 1;
+                visibility: hidden;
+                height: 0;
+                overflow: hidden;
+              "
               %{Attr.create "aria-hidden" "true"}
             >
               *{option_sizers}
@@ -189,9 +228,12 @@ module Elements = struct
       in
       let content =
         {%html|
-          <div style="display: grid" *{Classes.[w_full]}>
+          <div css="display: grid" *{Classes.[ w_full ]}>
             %{sizer}
-            <div style="grid-area: 1 / 1" *{Classes.[flex; justify_between; items_center; gap 1.]}>
+            <div
+              css="grid-area: 1 / 1"
+              *{Classes.[ flex; justify_between; items_center; gap 1. ]}
+            >
               %{rendered_selection} *{suffix_content}
             </div>
           </div>
@@ -199,21 +241,21 @@ module Elements = struct
       in
       let border_color =
         match intent with
-        | `Primary -> Colors.Border.primary
-        | `Secondary -> Colors.Border.default
-        | `Danger -> Colors.Border.danger
-        | `Success -> Colors.Border.success
-        | `Warning -> Colors.Border.warning
+        | `Primary -> Colors.Css_values.Border.primary
+        | `Secondary -> Colors.Css_values.Border.default
+        | `Danger -> Colors.Css_values.Border.danger
+        | `Success -> Colors.Css_values.Border.success
+        | `Warning -> Colors.Css_values.Border.warning
       in
       {%html|
         <Skyline_button_v2.view
-          ~type_attr:%{Submit}
+          ~type_attr:%{Button}
           ~variant:%{Skyline_button_v2.Variant.Outlined}
           ~disabled
           ~intent
           ~size
           ~on_click:%{Effect.Ignore}
-          style="border-color: %{border_color#Css_gen.Color}; width: 100%"
+          %{Private.anchor_style ~border_color}
           %{Test_selector.attr_of_opt test_selector}
           *{attrs}
         >
@@ -273,13 +315,15 @@ module Optional = struct
       ~render_anchor_content:(function
         | Some value ->
           {%html|
-            <Skyline_text_v2.view ~color:%{`Default}
-              >%{render_anchor_content value}</>
+            <Skyline_text_v2.view ~color:%{`Default}>
+              %{render_anchor_content value}
+            </>
           |}
         | None ->
           {%html|
-            <Skyline_text_v2.view ~color:%{`Secondary}
-              >#{placeholder}</>
+            <Skyline_text_v2.view ~color:%{`Secondary}>
+              #{placeholder}
+            </>
           |})
       ~controller
       ()

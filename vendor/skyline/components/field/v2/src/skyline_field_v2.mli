@@ -100,6 +100,30 @@ module Content : sig
         To exclude an element from this label forwarding attach this attr. This will cause
         the entire DOM subtree under this element to be excluded. *)
     val exclude_from_label_forwarding : Vdom.Attr.t
+
+    (** The browser's native label forwarding only targets labelable elements such as
+        [<input>]. That works poorly for components whose interactive parts are
+        non-labelable: e.g. the segmented date/time inputs are [role="spinbutton"] spans,
+        and their only labelable element is a visually-hidden [<input>] backing the native
+        picker (which cannot take focus, and is sometimes not rendered at all). For those
+        components, native forwarding either does nothing or forwards to the wrong
+        element.
+
+        Attaching this attr to an element restores the expected "clicking the label
+        focuses the input" behavior: clicks on the field's label move focus to the first
+        element marked with this attr, and native forwarding is suppressed. The marked
+        element must be programmatically focusable (e.g. via [tabindex="-1"]) for the
+        focus call to take effect.
+
+        Custom forwarding ignores clicks inside the marked element or native interactive
+        descendants (such as buttons and inputs), without canceling their default actions.
+        It also ignores clicks already canceled by another handler.
+
+        [exclude_from_label_forwarding] takes precedence: it skips custom forwarding and
+        calls [preventDefault()] on both [mousedown] and [click]. This suppresses native
+        label forwarding, but also cancels other default actions on HTML elements such as
+        input focus or checkbox toggling. *)
+    val label_forwarding_target : Vdom.Attr.t
   end
 end
 
@@ -137,7 +161,7 @@ end
     - [?label_position] - position of the label relative to input (default [Top]). With
       [Left] and [Right] your field label and content will use a 2-column layout, whereas
       with [Top] it will use a 2-row layout.
-    - [?size] - controls font size and padding (default [Md])
+    - [?size] - controls font size and padding (default [`Sm])
     - [?intent] - visual style variant (default [`Primary])
     - [?disabled] - flag to disable inputs (default [false])
     - [?label] - label for this field
@@ -166,7 +190,7 @@ module Grid : sig
       - [?label_position] - position of the label relative to input (default [Left]). Note
         that [Left] and [Right] will lay out content along a single row, and [Top] will
         lay out content on 2 rows.
-      - [?size] - controls font size and padding (default [Md])
+      - [?size] - controls font size and padding (default [`Sm])
       - [?intent] - visual style variant (default [`Primary])
       - [?disabled] - flag to disable inputs (default [false])
       - [?label] - label for this field

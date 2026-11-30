@@ -31,6 +31,15 @@
     POSSIBILITY OF SUCH DAMAGE.
   ----------------------------------------------------------------------------*)
 
+[%%template
+[@@@mode p = nonportable, c = uncontended]
+
+open struct
+  module Parser = Parser[@mode p]
+  module Input = Input.Internal[@mode p]
+  module Exported_state = Exported_state.Internal[@mode c]
+end
+
 module Bigarray = struct
   (* Do not access Bigarray operations directly. If anything's needed, refer to
    * the internal Bigstring module. *)
@@ -53,6 +62,11 @@ include Unbuffered
 include Parser.Monad
 include Parser.Choice
 
+module%template [@modality p = (portable, nonportable)] Operators = struct
+  include Monad.Operators [@modality p]
+  include Choice [@modality p]
+end
+
 module Buffered = struct
   type unconsumed = Buffering.unconsumed =
     { buf : bigstring
@@ -65,7 +79,7 @@ module Buffered = struct
 
   type 'a state =
     | Partial of ([ input | `Eof ] -> 'a state)
-    | Done    of unconsumed * 'a
+    | Done    of unconsumed * 'a @@ c
     | Fail    of unconsumed * string list * string
 
   let from_unbuffered_state ~f buffering = function
@@ -182,6 +196,7 @@ let unsafe_apply len ~f =
   { run = fun input pos more _fail succ ->
     succ input (pos + len) more (Input.apply input pos len ~f)
   }
+[@@mode p = (portable, nonportable)]
 
 let unsafe_apply_opt len ~f =
   { run = fun input pos more fail succ ->
@@ -197,6 +212,7 @@ let ensure n p =
     else
       let succ' input' pos' more' () = p.run input' pos' more' fail succ in
       ensure_suspended n input pos more fail succ' }
+[@@mode p = (portable, nonportable)]
 
 (** END: getting input *)
 
@@ -213,6 +229,7 @@ let at_end_of_input =
   }
 
 let end_of_input =
+  let open Operators [@mode portable] in
   at_end_of_input
   >>= function
     | true  -> return ()
@@ -225,7 +242,7 @@ let advance n =
     let p =
       { run = fun input pos more _fail succ -> succ input (pos + n) more () }
     in
-    ensure n p
+    (ensure [@mode portable]) n p
 
 let pos =
   { run = fun input pos more _fail succ -> succ input pos more pos }
@@ -245,6 +262,7 @@ let unsafe_lookahead p =
   { run = fun input pos more fail succ ->
     let succ' input' _ more' v = succ input' pos more' v in
     p.run input pos more fail succ' }
+[@@mode p = (portable, nonportable)]
 
 let peek_char =
   { run = fun input pos more _fail succ ->
@@ -285,6 +303,7 @@ let satisfy f =
         else Printf.ksprintf (fail input' pos' more' []) "satisfy: %C" c
       in
       ensure_suspended 1 input pos more fail succ' }
+[@@mode p = (portable, nonportable)]
 
 let char c =
   let p =
@@ -293,9 +312,9 @@ let char c =
       then succ input (pos + 1) more c
       else fail input pos more [] (Printf.sprintf "char %C" c) }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
 
-let not_char c =
+let not_char (c : char) =
   let p =
     { run = fun input pos more fail succ ->
       let c' = Input.unsafe_get_char input pos in
@@ -303,14 +322,14 @@ let not_char c =
       then succ input (pos + 1) more c'
       else fail input pos more [] (Printf.sprintf "not char %C" c) }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
 
 let any_char =
   let p =
     { run = fun input pos more _fail succ ->
       succ input (pos + 1) more (Input.unsafe_get_char input pos)  }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
 
 let int8 i =
   let p =
@@ -320,7 +339,7 @@ let int8 i =
       then succ input (pos + 1) more c
       else fail input pos more [] (Printf.sprintf "int8 %d" i) }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
 
 let any_uint8 =
   let p =
@@ -328,7 +347,7 @@ let any_uint8 =
       let c = Input.unsafe_get_char input pos in
       succ input (pos + 1) more (Char.code c) }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
 
 let any_int8 =
   (* https://graphics.stanford.edu/~seander/bithacks.html#VariableSignExtendRisky *)
@@ -338,7 +357,10 @@ let any_int8 =
       let c = Input.unsafe_get_char input pos in
       succ input (pos + 1) more ((Char.code c lsl s) asr s) }
   in
-  ensure 1 p
+  (ensure [@mode portable]) 1 p
+
+[%%template
+[@@@mode.default p = (portable, nonportable)]
 
 let skip f =
   let p =
@@ -347,7 +369,7 @@ let skip f =
       then succ input (pos + 1) more ()
       else fail input pos more [] "skip" }
   in
-  ensure 1 p
+  (ensure [@mode p]) 1 p
 
 let rec count_while ~init ~f ~with_buffer =
   { run = fun input pos more fail succ ->
@@ -360,7 +382,7 @@ let rec count_while ~init ~f ~with_buffer =
     then succ input (pos + init') more (Input.apply input pos init' ~f:with_buffer)
     else
       let succ' input' pos' more' =
-        (count_while ~init:init' ~f ~with_buffer).run input' pos' more' fail succ
+        ((count_while [@mode p]) ~init:init' ~f ~with_buffer).run input' pos' more' fail succ
       and fail' input' pos' more' =
         succ input' (pos' + init') more' (Input.apply input' pos' init' ~f:with_buffer)
       in
@@ -379,7 +401,7 @@ let rec count_while1 ~f ~with_buffer =
       then fail input pos more [] "count_while1"
       else
         let succ' input' pos' more' =
-          (count_while1 ~f ~with_buffer).run input' pos' more' fail succ
+          ((count_while1 [@mode p]) ~f ~with_buffer).run input' pos' more' fail succ
         and fail' input' pos' more' =
           fail input' pos' more' [] "count_while1"
         in
@@ -388,18 +410,19 @@ let rec count_while1 ~f ~with_buffer =
     then succ input (pos + len) more (Input.apply input pos len ~f:with_buffer)
     else
       let succ' input' pos' more' =
-        (count_while ~init:len ~f ~with_buffer).run input' pos' more' fail succ
+        ((count_while [@mode p]) ~init:len ~f ~with_buffer).run input' pos' more' fail succ
       and fail' input' pos' more' =
         succ input' (pos' + len) more' (Input.apply input' pos' len ~f:with_buffer)
       in
       prompt input pos fail' succ'
   }
+]
 
-let string_ f s =
+let string_gen ~f ~ok s =
   (* XXX(seliopou): Inefficient. Could check prefix equality to short-circuit
    * the io. *)
   let len = String.length s in
-  ensure  len (unsafe_apply_opt len ~f:(fun buffer ~off ~len ->
+  (ensure [@mode portable]) len (unsafe_apply_opt len ~f:(fun buffer ~off ~len ->
     let i = ref 0 in
     while !i < len && Char.equal (f (Bigstringaf.unsafe_get buffer (off + !i)))
                                  (f (String.unsafe_get s !i))
@@ -407,64 +430,107 @@ let string_ f s =
       incr i
     done;
     if len = !i
-    then Ok (Bigstringaf.substring buffer ~off ~len)
+    then Ok (ok buffer ~off ~len)
     else Error "string"))
 
+let string_ f s = string_gen ~f ~ok:Bigstringaf.substring s
 let string s    = string_ (fun x -> x) s
+let string_ignored s = string_gen ~f:(fun x -> x) ~ok:(fun _ ~off:_ ~len:_ -> ()) s
 let string_ci s = string_ Char.lowercase_ascii s
 
 let skip_while f =
-  count_while ~init:0 ~f ~with_buffer:(fun _ ~off:_ ~len:_ -> ())
+  (count_while [@mode p]) ~init:0 ~f ~with_buffer:(fun _ ~off:_ ~len:_ -> ())
+[@@mode p = (portable, nonportable)]
+
+let bigstringaf_substring s ~off ~len =
+  Bigstringaf.substring s ~off ~len
+
+let bigstringaf_copy s ~off ~len =
+  Bigstringaf.copy s ~off ~len
 
 let take n =
   if n < 0
   then fail "take: n < 0"
   else
     let n = max n 0 in
-    ensure n (unsafe_apply n ~f:Bigstringaf.substring)
+    (ensure [@mode portable]) n ((unsafe_apply [@mode portable]) n ~f:bigstringaf_substring)
 
 let take_bigstring n =
   if n < 0
   then fail "take_bigstring: n < 0"
   else
     let n = max n 0 in
-    ensure n (unsafe_apply n ~f:Bigstringaf.copy)
+    (ensure [@mode portable]) n ((unsafe_apply [@mode portable]) n ~f:bigstringaf_copy)
+
+[%%template
+[@@@mode.default p = (portable, nonportable)]
 
 let take_bigstring_while f =
-  count_while ~init:0 ~f ~with_buffer:Bigstringaf.copy
+  (count_while [@mode p]) ~init:0 ~f ~with_buffer:bigstringaf_copy
 
 let take_bigstring_while1 f =
-  count_while1 ~f ~with_buffer:Bigstringaf.copy
+  (count_while1 [@mode p]) ~f ~with_buffer:bigstringaf_copy
 
 let take_bigstring_till f =
-  take_bigstring_while (fun c -> not (f c))
+  (take_bigstring_while [@mode p]) (fun c -> not (f c))
+]
 
 let peek_string n =
-  unsafe_lookahead (take n)
+  (unsafe_lookahead [@mode portable]) (take n)
+
+[%%template
+[@@@mode.default p = (portable, nonportable)]
 
 let take_while f =
-  count_while ~init:0 ~f ~with_buffer:Bigstringaf.substring
+  (count_while [@mode p]) ~init:0 ~f ~with_buffer:bigstringaf_substring
 
 let take_while1 f =
-  count_while1 ~f ~with_buffer:Bigstringaf.substring
+  (count_while1 [@mode p]) ~f ~with_buffer:bigstringaf_substring
 
 let take_till f =
-  take_while (fun c -> not (f c))
+  (take_while [@mode p]) (fun c -> not (f c))
 
-let choice ?(failure_msg="no more choices") ps =
-  List.fold_right (<|>) ps (fail failure_msg)
+let rec choice ?(failure_msg="no more choices") ps =
+  let open Operators [@mode p] in
+  match ps with
+  | []      -> fail failure_msg
+  | hd :: tl -> hd <|> (choice [@mode p]) ~failure_msg tl
+]
 
 let notset = { run = fun _buf _pos _more _fail _succ -> failwith "Angstrom.fix_direct not set" }
 
-let fix_direct f =
+let fix_direct f : _ t @ p =
   let rec p = ref notset
   and r = { run = fun buf pos more fail succ ->
     (!p).run buf pos more fail succ }
   in
   p := f r;
   r
+[@@mode p = nonportable]
 
-let fix_lazy ~max_steps f =
+let fix_direct f : _ t @ p =
+  let r p =
+    { run =
+        (fun buf pos more fail succ ->
+          (Base.Portable_lazy.force p).run buf pos more fail succ)
+    }
+  in
+  let p = Base.Portable_lazy.from_fun_fixed (fun p -> f (r p)) in
+  r p
+[@@mode p = portable]
+
+let fix_lazy ~max_steps:_ f : _ t @ p =
+  let r p =
+    { run =
+        (fun buf pos more fail succ ->
+          State.Lazy (lazy ((Base.Portable_lazy.force p).run buf pos more fail succ)))
+    }
+  in
+  let p = Base.Portable_lazy.from_fun_fixed (fun p -> f (r p)) in
+  r p
+[@@mode p = portable]
+
+let fix_lazy ~max_steps f : _ t @ p =
   let steps = ref max_steps in
   let rec p = lazy (f r)
   and r = { run = fun buf pos more fail succ ->
@@ -478,64 +544,94 @@ let fix_lazy ~max_steps f =
           }
   in
   r
-
-let fix = match Sys.backend_type with
-  | Native -> fix_direct
-  | Bytecode -> fix_direct
-  | Other _ -> fun f -> fix_lazy ~max_steps:20 f
-
-let option x p =
-  p <|> return x
+[@@mode p = nonportable]
 
 let cons x xs = x :: xs
+let return__cocontended = return__cocontended
 
-let rec list ps =
-  match ps with
-  | []    -> return []
-  | p::ps -> lift2 cons p (list ps)
+let empty_list : type a. a list t @ portable =
+  { run = fun input pos more _fail succ -> succ input pos more [] }
 
-let count n p =
-  if n < 0
-  then fail "count: n < 0"
-  else
-    let rec loop = function
-      | 0 -> return []
-      | n -> lift2 cons p (loop (n - 1))
-    in
-    loop n
+let unit = (return [@mode portable]) ()
 
-let many p =
-  fix (fun m ->
-    (lift2 cons p m) <|> return [])
+include%template struct
+  [@@@mode p = (portable, nonportable)]
 
-let many1 p =
-  lift2 cons p (many p)
+  let fix = match Sys.backend_type with
+    | Native -> fix_direct [@mode p]
+    | Bytecode -> fix_direct [@mode p]
+    | Other _ -> fun f -> (fix_lazy [@mode p]) ~max_steps:20 f
 
-let many_till p t =
-  fix (fun m ->
-    (t *> return []) <|> (lift2 cons p m))
+  open Operators [@mode p]
 
-let sep_by1 s p =
-  fix (fun m ->
-    lift2 cons p ((s *> m) <|> return []))
+  let option x p =
+    p <|> return x
 
-let sep_by s p =
-  (lift2 cons p ((s *> sep_by1 s p) <|> return [])) <|> return []
+  let rec list : type a. a t list @ p -> a list t @ p = function
+    | []    -> empty_list
+    | p::ps -> lift2 cons p (list ps)
 
-let skip_many p =
-  fix (fun m ->
-      ((p >>| fun _ -> true) <|> return false) >>= function
-      | true -> m
-      | false -> return ()
-    )
+  let count n p =
+    if n < 0
+    then fail "count: n < 0"
+    else
+      let rec loop = function
+        | 0 -> empty_list
+        | n -> lift2 cons p (loop (n - 1))
+      in
+      loop n
 
-let skip_many1 p =
-  p *> skip_many p
+  let many p =
+    fix (fun m ->
+      (lift2 cons p m) <|> empty_list)
+
+  let many1 p =
+    lift2 cons p (many p)
+
+  let many_till p t =
+    fix (fun m ->
+      (t *> empty_list) <|> (lift2 cons p m))
+
+  let sep_by1 s p =
+    fix (fun m ->
+      lift2 cons p ((s *> m) <|> empty_list))
+
+  let sep_by s p =
+    (lift2 cons p ((s *> sep_by1 s p) <|> empty_list)) <|> empty_list
+
+  let skip_many p =
+    fix (fun m ->
+        ((p >>| fun _ -> true) <|> return false) >>= function
+        | true -> m
+        | false -> unit
+      )
+
+  let skip_many1 p =
+    p *> skip_many p
+
+  [@@@mode.default p = p]
+
+  let fix = fix
+  let option = option
+  let list = list
+  let count = count
+  let many = many
+  let many1 = many1
+  let many_till = many_till
+  let sep_by1 = sep_by1
+  let sep_by = sep_by
+  let skip_many = skip_many
+  let skip_many1 = skip_many1
+end
 
 let end_of_line =
-  (char '\n' *> return ()) <|> (string "\r\n" *> return ()) <?> "end_of_line"
+  let open Operators [@mode portable] in
+  (char '\n' *> unit) <|> (string "\r\n" *> unit) <?> "end_of_line"
 
-let scan_ state f ~with_buffer =
+[%%template
+[@@@mode.default (p, c) = ((portable, contended), (nonportable, uncontended))]
+
+let scan_ (type state : value mod c) (state : state) f ~with_buffer : _ t @ p =
   { run = fun input pos more fail succ ->
     let state = ref state in
     let parser =
@@ -549,14 +645,16 @@ let scan_ state f ~with_buffer =
     parser.run input pos more fail succ }
 
 let scan state f =
-  scan_ state f ~with_buffer:Bigstringaf.substring
+  (scan_ [@mode p]) state f ~with_buffer:(fun bigstring ~off ~len -> Bigstringaf.substring bigstring ~off ~len)
 
 let scan_state state f =
-  scan_ state f ~with_buffer:(fun _ ~off:_ ~len:_ -> ())
+  let open Operators [@mode p] in
+  (scan_ [@mode p]) state f ~with_buffer:(fun _ ~off:_ ~len:_ -> ())
   >>| fun ((), state) -> state
 
 let scan_string state f =
-  scan state f >>| fst
+  let open Operators [@mode p] in
+  (scan [@mode p]) state f >>| fst
 
 let consume_with p f =
   { run = fun input pos more fail succ ->
@@ -573,37 +671,44 @@ let consume_with p f =
     p.run input pos more fail succ'
   }
 
-let consumed           p = consume_with p Bigstringaf.substring
-let consumed_bigstring p = consume_with p Bigstringaf.copy
+let consumed           p = (consume_with [@mode p]) p bigstringaf_substring
+let consumed_bigstring p = (consume_with [@mode p]) p bigstringaf_copy
 
-let both a b = lift2 (fun a b -> a, b) a b
-let map t ~f = t >>| f
-let bind t ~f = t >>= f
-let map2 a b ~f = lift2 f a b
-let map3 a b c ~f = lift3 f a b c
-let map4 a b c d ~f = lift4 f a b c d
+let both a b = (lift2 [@mode p]) (fun a b -> a, b) a b
+let map t ~f = let open Operators [@mode p] in t >>| f
+let bind t ~f = let open Operators [@mode p] in t >>= f
+let map2 a b ~f = (lift2 [@mode p]) f a b
+let map3 a b c ~f = (lift3 [@mode p]) f a b c
+let map4 a b c d ~f = (lift4 [@mode p]) f a b c d
 
 module Let_syntax = struct
+  open Operators [@mode p]
+
   let return = return
   let ( >>| ) = ( >>| )
   let ( >>= ) = ( >>= )
 
   module Let_syntax = struct
     let return = return
-    let map = map
-    let bind = bind
-    let both = both
-    let map2 = map2
-    let map3 = map3
-    let map4 = map4
+    let map = (map [@mode p])
+    let bind = (bind [@mode p])
+    let both = (both [@mode p])
+    let map2 = (map2 [@mode p])
+    let map3 = (map3 [@mode p])
+    let map4 = (map4 [@mode p])
   end
-end
+end]
 
 let ( let+ ) = ( >>| )
 let ( let* ) = ( >>= )
 let ( and+ ) = both
 
 module BE = struct
+  open struct
+    let ensure = (ensure [@mode portable])
+    let unsafe_apply = (unsafe_apply [@mode portable])
+  end
+
   (* XXX(seliopou): The pattern in both this module and [LE] are a compromise
    * between efficiency and code reuse. By inlining [ensure] you can recover
    * about 2 nanoseconds on average. That may add up in certain applications.
@@ -660,6 +765,11 @@ module BE = struct
 end
 
 module LE = struct
+  open struct
+    let ensure = (ensure [@mode portable])
+    let unsafe_apply = (unsafe_apply [@mode portable])
+  end
+
   let int16 n =
     let bytes = 2 in
     let p =
@@ -710,22 +820,24 @@ module LE = struct
     ensure 8 (unsafe_apply 8 ~f:(fun bs ~off ~len:_ -> Int64.float_of_bits (Bigstringaf.unsafe_get_int64_le bs off)))
 end
 
-module Unsafe = struct
+module%template Unsafe = struct
+  [@@@mode.default (p, c) = ((nonportable, uncontended), (portable, contended))]
+
   let take n f =
     let n = max n 0 in
-    ensure n (unsafe_apply n ~f)
+    (ensure [@mode p]) n ((unsafe_apply [@mode p]) n ~f)
 
   let peek n f =
-    unsafe_lookahead (take n f)
+    (unsafe_lookahead [@mode p]) ((take [@mode p]) n f)
 
   let take_while check f =
-    count_while ~init:0 ~f:check ~with_buffer:f
+    (count_while [@mode p]) ~init:0 ~f:check ~with_buffer:f
 
   let take_while1 check f =
-    count_while1 ~f:check ~with_buffer:f
+    (count_while1 [@mode p]) ~f:check ~with_buffer:f
 
   let take_till check f =
-    take_while (fun c -> not (check c)) f
+    (take_while [@mode p]) (fun c -> not (check c)) f
 end
 
 module Consume = struct
@@ -747,3 +859,87 @@ let parse_string ~consume p s =
   let bs  = Bigstringaf.create len in
   Bigstringaf.unsafe_blit_from_string s ~src_off:0 bs ~dst_off:0 ~len;
   parse_bigstring ~consume p bs
+]
+
+module%template Portable = struct
+  [@@@mode p = portable, c = contended]
+
+  type nonrec 'a t = 'a t
+
+  module Operators = Operators [@mode p]
+  module Let_syntax = Let_syntax [@mode p]
+  include Operators
+
+  module Unsafe = struct
+    open Unsafe
+
+    let take = (take [@mode p])
+    let take_while = (take_while [@mode p])
+    let take_while1 = (take_while1 [@mode p])
+    let take_till = (take_till [@mode p])
+    let peek = (peek [@mode p])
+  end
+
+  let parse_bigstring = parse_bigstring
+  let parse_string = parse_string
+  let peek_char = peek_char
+  let peek_char_fail = peek_char_fail
+  let peek_string = peek_string
+  let char = char
+  let not_char = not_char
+  let any_char = any_char
+  let satisfy = (satisfy [@mode p])
+  let string = string
+  let string_ignored = string_ignored
+  let string_ci = string_ci
+  let skip = (skip [@mode p])
+  let skip_while = (skip_while [@mode p])
+  let take = take
+  let take_while = (take_while [@mode p])
+  let take_while1 = (take_while1 [@mode p])
+  let take_till = (take_till [@mode p])
+  let consumed = (consumed [@mode p])
+  let take_bigstring = take_bigstring
+  let take_bigstring_while = (take_bigstring_while [@mode p])
+  let take_bigstring_while1 = (take_bigstring_while1 [@mode p])
+  let take_bigstring_till = (take_bigstring_till [@mode p])
+  let consumed_bigstring = (consumed_bigstring [@mode p])
+  let advance = advance
+  let end_of_line = end_of_line
+  let at_end_of_input = at_end_of_input
+  let end_of_input = end_of_input
+  let scan = (scan [@mode p])
+  let scan_state = (scan_state [@mode p])
+  let scan_string = (scan_string [@mode p])
+
+  module BE = BE
+  module LE = LE
+
+  let int8 = int8
+  let any_uint8 = any_uint8
+  let any_int8 = any_int8
+  let pos = pos
+  let available = available
+  let option = (option [@mode p])
+  let list = (list [@mode p])
+  let count = (count [@mode p])
+  let many = (many [@mode p])
+  let many1 = (many1 [@mode p])
+  let many_till = (many_till [@mode p])
+  let sep_by = (sep_by [@mode p])
+  let sep_by1 = (sep_by1 [@mode p])
+  let skip_many = (skip_many [@mode p])
+  let skip_many1 = (skip_many1 [@mode p])
+  let fix = (fix [@mode p])
+  let fix_lazy = (fix_lazy [@mode p])
+  let choice = (choice [@mode p])
+  let commit = commit
+  let return = (return [@mode cc]) [@@mode cc = cocontended]
+  let fail = fail
+  let bind = (bind [@mode p])
+  let both = (both [@mode p])
+  let map = (map [@mode p])
+  let map2 = (map2 [@mode p])
+  let map3 = (map3 [@mode p])
+  let map4 = (map4 [@mode p])
+end

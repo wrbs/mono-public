@@ -24,7 +24,7 @@ let%expect_test "[print_and_check_stable_type]" =
 
 let%expect_test "[print_and_check_stable_type] with broken round-trip" =
   let module Broken = struct
-    type t = int [@@deriving compare]
+    type t = int [@@deriving compare ~localize]
 
     let to_serializeable t = Int.to_string_hum t
     let of_serializeable _ = 42

@@ -54,7 +54,7 @@ val component
   -> ?on_contextmenu:bool Bonsai.t
   -> ?on_click:bool Bonsai.t
   -> unit t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Attr.t Bonsai.t
 
 (** A lower level component that provides a menu which is attached to another dom element
@@ -67,7 +67,7 @@ val manual_popover
   :  ?position:Skyline_popover_v1.Position.t Bonsai.t
   -> ?alignment:Skyline_popover_v1.Alignment.t Bonsai.t
   -> unit t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Vdom.Attr.t Bonsai.t * unit Effect.t Bonsai.t
 
 (** A lower level component which provides a menu that is displayed at the position
@@ -78,5 +78,5 @@ val manual_popover
     You usually want to use [component] instead. *)
 val manual_position
   :  unit t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> (top:float -> left:float -> unit Effect.t) Bonsai.t

@@ -13,24 +13,24 @@ open! Core
         let%bind.Captured_or_ignored () = child_handler event in
         match event with
         | Key_press { key = ASCII 'C'; mods = [ Ctrl ] } ->
-          Captured_or_not.captured_effect exit
-        | _ -> Captured_or_ignored.ignore_effect
+          Captured_or_ignored.capture exit
+        | _ -> Captured_or_ignored.ignore
     ]}
 
-    In the above example, if [child_handler] if the above handler is handling [Ctrl-C], it
-    will "win" and the parent handler will _not_ handle [ctrl-c], but if the child does
-    not handle [Ctrl-C], it'll be handled by the parent.
+    In the above example, if [child_handler] handles [Ctrl-C], it will "win" and the
+    parent handler will _not_ handle [Ctrl-C]. If the child does not handle [Ctrl-C], it
+    will be handled by the parent.
 
     {[
       fun (event : Event.t) ->
         match event with
         | Key_press { key = ASCII 'D'; mods = [ Ctrl ] } ->
-          Captured_or_not.capture handle_ctrl_d
+          Captured_or_ignored.capture handle_ctrl_d
         | _ ->
           let%bind.Captured_or_ignored () = child_handler event in
           (match event with
            | Key_press { key = ASCII 'C'; mods = [ Ctrl ] } ->
-             Captured_or_not.capture exit
+             Captured_or_ignored.capture exit
            | _ -> Captured_or_ignored.ignore)
     ]}
 
@@ -43,16 +43,23 @@ open! Core
     location of where the event was "captured". *)
 type t [@@deriving sexp_of]
 
-(** [any ts] returns [Captured] if there is ~any [t] in [ts] that was not captured. *)
+(** [any ts] returns [Captured] if at least one [t] in [ts] was captured. *)
 val any : t Nonempty_list.t -> t
 
-(** NOTE: you can use [captured] and [ignore] to express the "ignored" vs. "captured"
+(** NOTE: you can use [capture] and [ignore] to express the "ignored" vs. "captured"
     decisions. *)
 val capture : here:[%call_pos] -> unit Effect.t -> t Effect.t
 
 val ignore : t Effect.t
 val captured : here:[%call_pos] -> unit -> t
 val ignored : t
+
+(** Returns the source positions recorded when an event was captured, innermost first, or
+    [None] when it was ignored. *)
+val positions : t -> Source_code_position.t Nonempty_list.t option
+
+(** Appends a forwarding location to a captured event. This is a no-op for ignored events. *)
+val add_context : here:[%call_pos] -> t -> t
 
 module Let_syntax : sig
   module Let_syntax : sig

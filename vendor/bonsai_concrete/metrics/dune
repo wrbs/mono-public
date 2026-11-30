@@ -4,4 +4,4 @@
  (libraries core prometheus_instrumentation_collector_histogram_buckets
    time_now ui_metrics_quantile_calc)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

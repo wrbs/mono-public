@@ -10,3 +10,9 @@ module Rpc_effect_introspection = Rpc_effect_introspection
 val run_top_level_side_effects : unit Lazy.t
 
 val set_revision : string -> unit
+
+(** Sets the global witness that this app uses Bonsai. *)
+val mark_app_is_bonsai : unit -> unit
+
+(** Sets the global witness that the Bonsai app has finished starting. *)
+val mark_app_started : unit -> unit

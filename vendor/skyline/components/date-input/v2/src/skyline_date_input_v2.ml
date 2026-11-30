@@ -26,10 +26,10 @@ module Style = struct
         width: 100%;
         border-width: 1px;
         border-style: solid;
-        background-color: %{Skyline_tokens_v2.Colors.Background.input#Css_gen.Color};
-        color: %{Skyline_tokens_v2.Colors.Text.default#Css_gen.Color};
+        background-color: %{Skyline_tokens_v2.Colors.Css_values.Background.input};
+        color: %{Skyline_tokens_v2.Colors.Css_values.Text.default};
         cursor: text;
-        font-family: %{Skyline_tokens_v2.Font.Family.monospace#Skyline_tokens_v2.Font.Family};
+        font-family: #{Skyline_tokens_v2.Font.Family.monospace#Skyline_tokens_v2.Font.Family};
       |}
     in
     let container_size size =
@@ -45,10 +45,10 @@ module Style = struct
     let focus_color (intent : Skyline_field_v2.Intent.t) =
       let border, shadow =
         match intent with
-        | `Primary -> Colors.Border.primary, Colors.Shadow.primary
-        | `Danger -> Colors.Border.danger, Colors.Shadow.danger
-        | `Success -> Colors.Border.success, Colors.Shadow.success
-        | `Warning -> Colors.Border.warning, Colors.Shadow.warning
+        | `Primary -> Colors.Css_values.Border.primary, Colors.Css_values.Shadow.primary
+        | `Danger -> Colors.Css_values.Border.danger, Colors.Css_values.Shadow.danger
+        | `Success -> Colors.Css_values.Border.success, Colors.Css_values.Shadow.success
+        | `Warning -> Colors.Css_values.Border.warning, Colors.Css_values.Shadow.warning
       in
       {%css|
         &:focus-within,
@@ -56,8 +56,8 @@ module Style = struct
           @media not (prefers-reduced-motion: reduce) {
             transition: box-shadow 150ms ease-in-out;
           }
-          border-color: %{border#Css_gen.Color};
-          box-shadow: 0 0 0 3px %{shadow#Css_gen.Color};
+          border-color: %{border};
+          box-shadow: 0 0 0 3px %{shadow};
         }
       |}
     in
@@ -65,9 +65,9 @@ module Style = struct
       if disabled
       then
         {%css|
-          background-color: %{Colors.Background.input_disabled#Css_gen.Color};
-          color: %{Colors.Text.disabled#Css_gen.Color};
-          border-color: %{Colors.Border.default#Css_gen.Color};
+          background-color: %{Colors.Css_values.Background.input_disabled};
+          color: %{Colors.Css_values.Text.disabled};
+          border-color: %{Colors.Css_values.Border.default};
         |}
       else (
         match intent with
@@ -99,30 +99,30 @@ module Style = struct
       let background, text, hover_background =
         match intent with
         | `Primary ->
-          ( Colors.Background.primary
-          , Colors.Text.on_filled_primary
-          , Colors.Background.primary_ghost_hover )
+          ( Colors.Css_values.Background.primary
+          , Colors.Css_values.Text.on_filled_primary
+          , Colors.Css_values.Background.primary_ghost_hover )
         | `Danger ->
-          ( Colors.Background.danger
-          , Colors.Text.on_filled_danger
-          , Colors.Background.danger_ghost_hover )
+          ( Colors.Css_values.Background.danger
+          , Colors.Css_values.Text.on_filled_danger
+          , Colors.Css_values.Background.danger_ghost_hover )
         | `Success ->
-          ( Colors.Background.success
-          , Colors.Text.on_filled_success
-          , Colors.Background.success_ghost_hover )
+          ( Colors.Css_values.Background.success
+          , Colors.Css_values.Text.on_filled_success
+          , Colors.Css_values.Background.success_ghost_hover )
         | `Warning ->
-          ( Colors.Background.warning
-          , Colors.Text.on_filled_warning
-          , Colors.Background.warning_ghost_hover )
+          ( Colors.Css_values.Background.warning
+          , Colors.Css_values.Text.on_filled_warning
+          , Colors.Css_values.Background.warning_ghost_hover )
       in
       {%css|
         &:hover,
         &.for-testing--force-hover {
-          background-color: %{hover_background#Css_gen.Color};
+          background-color: %{hover_background};
         }
         &:focus {
-          background-color: %{background#Css_gen.Color};
-          color: %{text#Css_gen.Color};
+          background-color: %{background};
+          color: %{text};
         }
       |}
     in
@@ -134,16 +134,14 @@ module Style = struct
          | `Md -> Classes.[ px 0.5; rounded_xs ]
          | `Lg -> Classes.[ px 0.5; rounded_sm ])
     in
-    let part_invalid = {%css|color: %{Colors.Text.danger#Css_gen.Color};|} in
-    let part_placeholder =
-      {%css|color: %{Colors.Text.input_placeholder#Css_gen.Color};|}
-    in
+    let part_invalid = {%css|color: %{Colors.Css_values.Text.danger};|} in
+    let part_placeholder = {%css|color: %{Colors.Css_values.Text.input_placeholder};|} in
     Attr.many
       [ part_base
       ; part_size size
       ; (if disabled then Attr.empty else part_color intent)
       ; (if is_valid then Attr.empty else part_invalid)
-      ; (if is_placeholder then part_placeholder else Attr.empty)
+      ; (if is_placeholder && not disabled then part_placeholder else Attr.empty)
       ]
   ;;
 
@@ -151,7 +149,7 @@ module Style = struct
     let calendar_icon_base =
       Attr.many
         [ {%css|
-            color: %{Colors.Text.secondary#Css_gen.Color};
+            color: %{Colors.Css_values.Text.secondary};
             display: inline-flex;
             align-self: center;
             cursor: pointer;
@@ -377,7 +375,7 @@ let view_with_error
     in
     let value_string = Option.value_map value ~default:"" ~f:Date.to_string in
     let on_input =
-      Attr.on_input (fun _event input_value ->
+      Attr.on_input_js_of_ocaml (fun _event input_value ->
         let date =
           if String.is_empty input_value
           then None
@@ -396,6 +394,20 @@ let view_with_error
     |}
   in
   let on_activate = open_native_picker ~id in
+  let action_element, hidden_element =
+    (* Browsers raise a [SecurityError] if [showPicker] is called from a cross-origin
+       iframe (e.g. an app embedded in a VSCode webview), so we hide the picker button
+       (and the hidden input backing it) there. Typing into the segments still works. *)
+    match Private_skyline_dom.Window.is_in_cross_origin_iframe () with
+    | true -> None, None
+    | false ->
+      ( Some
+          (Segmented_input.Action_element.content
+             ~on_activate
+             ~attrs:[ Style.calendar_icon ~disabled ~size ~intent ]
+             [ calendar_icon ])
+      , Some (Segmented_input.Hidden_element.content [ hidden_input ]) )
+  in
   let handle_copy (event : Js_of_ocaml.Dom_html.clipboardEvent Js_of_ocaml.Js.t) =
     Js_of_ocaml.Js.Opt.case event##.clipboardData const_ignore (fun clipboard_data ->
       let set_clipboard_value v =
@@ -431,28 +443,7 @@ let view_with_error
       | Some o -> unparse_date (~yyyy, ~mm, ~dd) o
       | None -> Effect.Ignore)
   in
-  let handle_keydown (event : Js_of_ocaml.Dom_html.keyboardEvent Js_of_ocaml.Js.t) =
-    match
-      Vdom_keyboard.Keyboard_event.(
-        ( match_modifiers ~ctrl:true ~alt:false ~shift:false ~meta:false event
-        , Keyboard_code.of_event event ))
-    with
-    | true, KeyA ->
-      let open Js_of_ocaml in
-      (let%bind.Option current_target = event##.currentTarget |> Js.Opt.to_option in
-       let%bind.Option window = Browser_expert.Global.window () in
-       let%bind.Option node =
-         Browser_expert.coerce ~to_:window##._Node_t current_target
-       in
-       let%map.Option selection = window##.document##getSelection |> Js.Opt.to_option in
-       node, selection)
-      |> Option.iter ~f:(fun (node, selection) ->
-        selection##selectAllChildren ~node;
-        event##preventDefault;
-        event##stopPropagation);
-      Effect.Ignore
-    | _, _ -> Effect.Ignore
-  in
+  let handle_keydown = Segmented_input.handle_select_all_keydown in
   let maybe_disabled_style =
     if disabled
     then
@@ -492,35 +483,33 @@ let view_with_error
   let year_valid = is_segment_valid ~max:9999 yyyy in
   let month_valid = is_segment_valid ~max:12 mm in
   let day_valid = is_day_valid ~yyyy ~mm ~dd in
+  let label_forwarding_target =
+    (* Segments are [role="spinbutton"] <span>s, which native label forwarding ignores, so
+       opt into [Skyline_field_v2]'s custom forwarding: clicking the field's label focuses
+       this container, whose [on_focus] redirects to the first segment. *)
+    if disabled
+    then Attr.empty
+    else Skyline_field_v2.Content.Expert.label_forwarding_target
+  in
   let view =
     {%html|
       <Segmented_input.view
         ?test_selector
         %{Classes.data_skyline_component "date-input"}
         %{maybe_disabled_style}
+        %{label_forwarding_target}
         %{Style.container ~disabled ~size ~intent}
         *{attrs}
-        on_click=%{fun event ->
+        on_click_js_of_ocaml=%{fun event ->
           event##preventDefault;
           Effect.Ignore}
-        on_copy=%{handle_copy}
-        on_cut=%{handle_cut}
-        on_paste=%{handle_paste}
-        on_keydown=%{handle_keydown}
+        on_copy_js_of_ocaml=%{handle_copy}
+        on_cut_js_of_ocaml=%{handle_cut}
+        on_paste_js_of_ocaml=%{handle_paste}
+        on_keydown_js_of_ocaml=%{handle_keydown}
         ~disabled
-        ~action_element:(
-          <Segmented_input.Action_element.content
-            ~on_activate
-            %{Style.calendar_icon ~disabled ~size ~intent}
-          >
-            %{calendar_icon}
-          </>
-        )
-        ~hidden_element:(
-          <Segmented_input.Hidden_element.content>
-            %{hidden_input}
-          </>
-        )
+        ?action_element
+        ?hidden_element
       >
         <Segmented_input.Content.segment
           %{part_style ~is_valid:year_valid yyyy}

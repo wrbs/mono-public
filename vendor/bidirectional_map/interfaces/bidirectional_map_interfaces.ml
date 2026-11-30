@@ -74,21 +74,23 @@ module type Deriving_shared = sig
     -> Sexp.t
     -> ('l, 'lc, 'r, 'rc) t
 
-  (** Used by [@@deriving compare] *)
-  val compare_m__t
-    :  (module With_compare with type t = 'l)
-    -> (module With_compare with type t = 'r)
-    -> ('l, 'lc, 'r, 'rc) t
-    -> ('l, 'lc, 'r, 'rc) t
+  (** Used by [@@deriving compare] and [@@deriving compare ~localize]. *)
+  val%template compare_m__t
+    :  ((module With_compare with type t = 'l)[@mode m])
+    -> ((module With_compare with type t = 'r)[@mode m])
+    -> ('l, 'lc, 'r, 'rc) t @ m
+    -> ('l, 'lc, 'r, 'rc) t @ m
     -> int
+  [@@mode m = (global, local)]
 
-  (** Used by [@@deriving equal] *)
-  val equal_m__t
-    :  (module With_equal with type t = 'l)
-    -> (module With_equal with type t = 'r)
-    -> ('l, 'lc, 'r, 'rc) t
-    -> ('l, 'lc, 'r, 'rc) t
+  (** Used by [@@deriving equal] and [@@deriving equal ~localize]. *)
+  val%template equal_m__t
+    :  ((module With_equal with type t = 'l)[@mode m])
+    -> ((module With_equal with type t = 'r)[@mode m])
+    -> ('l, 'lc, 'r, 'rc) t @ m
+    -> ('l, 'lc, 'r, 'rc) t @ m
     -> bool
+  [@@mode m = (global, local)]
 
   (** Used by [@@deriving hash] *)
   val hash_fold_m__t

@@ -1,0 +1,11 @@
+(library
+ (name sockaddr_test)
+ (libraries core core_unix expect_test_helpers_core core_kernel.iobuf
+   mac_address sexp_grammar sockaddr)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality))
+ (foreign_stubs
+  (extra_deps
+   (file ../src/sockaddr.h))
+  (names test_sockaddr_h_stubs)
+  (language c)))

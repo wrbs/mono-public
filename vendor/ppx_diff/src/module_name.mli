@@ -1,5 +1,5 @@
-open Base
-include Identifiable.S [@mode local]
+open Ppx_helpers.Base_lite
+include Identifiable.S
 
 val diff_module_name : type_to_diff_name:Type_name.t -> t
 

@@ -522,10 +522,7 @@ let _ =
     type t = { x : int; y : int }
     let _ =
       let f { x; y } = x + y in
-      (let { x = ((x)[@merlin.punned-record-pattern ]);
-           y = ((y)[@merlin.punned-record-pattern ]) }
-       = { x = 1; y = 1 } in
-     x + y)
+      (let { x; y } = { x = 1; y = 1 } in x + y)
     |}]
 ;;
 
@@ -545,8 +542,7 @@ let _ =
     type t = { x : int; y : int }
     let _ =
       let f { x; _ } = x + 1 in
-      (let { x = ((x)[@merlin.punned-record-pattern ]);_} = { x = 1; y = 1 } in
-     x + 1)
+      (let { x;_} = { x = 1; y = 1 } in x + 1)
     |}]
 ;;
 
@@ -669,5 +665,53 @@ let _ =
     let _ =
       let f _ = 0 in
       (let _ = print_endline "hi" in 0)
+    |}]
+;;
+
+let%expect_test "inlining works with |>" =
+  let%bind.Deferred () =
+    inline_test
+      {|
+let _ =
+  let $f x = x + 1 in
+  3 |> f
+|}
+  in
+  [%expect
+    {|
+    let _ =
+      let f x = x + 1 in
+      (3 + 1)
+    |}];
+  let%map.Deferred () =
+    inline_test
+      {|
+let _ =
+  let $f x = x + 1 in
+  3 |> (fun y -> y * 7) |> f
+|}
+  in
+  [%expect
+    {|
+    let _ =
+      let f x = x + 1 in
+      (let x = 3 |> (fun y -> y * 7) in x + 1)
+    |}]
+;;
+
+let%expect_test "inlining works with non-punned labeled arguments" =
+  let%map.Deferred () =
+    inline_test
+      {|
+let _ =
+  let $function_to_inline x = x + 1 in
+  List.map [1; 2; 3] ~f:function_to_inline
+|}
+  in
+  [%expect
+    {|
+    let _ =
+      let function_to_inline x = x + 1 in
+      List.map [1; 2; 3] ~f:(fun x -> x + 1)
     |}]
 ;;

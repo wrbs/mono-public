@@ -185,7 +185,7 @@ module Using_effects : sig
     type 'a t : value mod contended many
 
     type 'a step =
-      | Next of 'a @@ aliased global * 'a t
+      | Next of 'a @@ global * 'a t
       | Done
 
     val create : 'a iter -> 'a t @ unique

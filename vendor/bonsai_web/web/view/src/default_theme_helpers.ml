@@ -12,8 +12,8 @@ let intent_colors intent (constants : Constants.t) =
   in
   [%css
     {|
-      background-color: %{background#Css_gen.Color};
-      color: %{foreground#Css_gen.Color};
+      background-color: #{background#Css_gen.Color};
+      color: #{foreground#Css_gen.Color};
     |}]
 ;;
 
@@ -22,5 +22,5 @@ let intent_border ?(width = `Px 1) intent (constants : Constants.t) =
   | Some _ -> Vdom.Attr.empty
   | None ->
     let color = constants.extreme_primary_border in
-    [%css {|border: %{width#Css_gen.Length} solid %{color#Css_gen.Color};|}]
+    [%css {|border: #{width#Css_gen.Length} solid #{color#Css_gen.Color};|}]
 ;;

@@ -19,7 +19,7 @@ end
 val create
   :  format:string
   -> max_value:int
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> t Bonsai.t * (Action.t -> string option Bonsai.Effect.t) Bonsai.t
 
 module For_testing : sig

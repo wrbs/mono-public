@@ -1,0 +1,6 @@
+(library
+ (name cidr_unix)
+ (public_name netlib.cidr_unix)
+ (libraries cidr core core_unix sockaddr_unix)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

@@ -1,7 +1,6 @@
 # Bonsai_web_legacy_view
 
-This library is the underpinnings of the `Bonsai_web.View` module.  It is recommended
-that you use it via `Bonsai_web` instead of directly through this library.
+This library was formerly re-exported as `Bonsai_web.View`. Reference it directly,
+typically via a local `module View = Bonsai_web_legacy_view` alias.
 
-This library doesn't have any documentation comments, you can find them in
-`lib/bonsai/web/view.mli`.
+Documentation comments are in `src/bonsai_web_legacy_view.mli`.

@@ -2,7 +2,7 @@
 (name either)
 (version 1.0.0)
 
-(generate_opam_files true)
+; (generate_opam_files true)
 (license MIT)
 (authors "Craig Ferguson <me@craigfe.io>")
 (maintainers "Craig Ferguson <me@craigfe.io>")

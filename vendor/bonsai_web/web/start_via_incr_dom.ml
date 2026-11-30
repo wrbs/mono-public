@@ -134,8 +134,8 @@ module Fully_parametrized = struct
     ~time_source
     ~(computation_for_instrumentation : result Bonsai.Private.Computation.t)
     ~fresh
-    ({ model; input = _; action; apply_action; run = _; reset = _; may_contain = _ } as
-     info :
+    ({ model; input = _; action; apply_action = _; run = _; reset = _; may_contain = _ }
+     as info :
       (model, action, action_input, result, unit) Bonsai.Private.Computation.info)
     : (input, extra, incoming, outgoing) Handle.t
     =
@@ -191,8 +191,8 @@ module Fully_parametrized = struct
         model
         ~old_model:_
         ~inject
-        (run :
-          (model, action, action_input, result, unit) Bonsai.Private.Computation.eval_fun)
+        ({ run; apply_action; _ } :
+          (model, action, action_input, result, unit) Bonsai.Private.Computation.info)
         =
         let open Incr.Let_syntax in
         let environment =
@@ -260,8 +260,8 @@ module Fully_parametrized = struct
                  ~old:!prev_lifecycle
                  ~new_:lifecycle);
             Bonsai.Time_source.Private.trigger_after_display time_source;
-            For_introspection.Profiling
-            .log_all_computation_watcher_nodes_in_javascript_console
+            For_introspection.Profiling.Computation_watcher
+            .log_all_nodes_in_javascript_console
               ();
             prev_lifecycle := lifecycle
         in
@@ -285,7 +285,7 @@ module Fully_parametrized = struct
       ;;
     end
     in
-    Js.Unsafe.global##.isBonsaiApplication := Js.bool true;
+    Bonsai_web_for_introspection.mark_app_is_bonsai ();
     Incr_dom.Start_app.Private.start_bonsai
       ~simulate_body_focus_on_root_element
       ~profile
@@ -519,7 +519,7 @@ let start_and_get_handle
        |> Js.string;
     (* NOTE: We set [bonsaiHasStarted] as a witness that bonsai has started successfully
        for use in browser testing. *)
-    Js.Unsafe.global##.bonsaiHasStarted := Js.bool true);
+    Bonsai_web_for_introspection.mark_app_started ());
   let () = ignore (pre_startup : unit) in
   bonsai_handle
 ;;

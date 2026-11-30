@@ -25,7 +25,8 @@ let%template[@inline] wrap
     only uncontended reference to the array and its contents. *)
 
 module%template
-  [@warning "-32"] [@inline] Make_init (Array : sig
+  [@warning "-32"] [@inline]
+  Make_init (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
     type ('a : any mod portable separable) mut : mutable_data with 'a
@@ -69,7 +70,8 @@ module _ = Make_init [@modality non_float]
 module _ = Make_init [@modality separable] [@kind_set base_or_null]
 
 module%template
-  [@inline] Make_inplace (Array : sig
+  [@inline]
+  Make_inplace (Array : sig
   @@ portable
     type ('a : any mod portable separable) t : mutable_data with 'a
 
@@ -169,7 +171,14 @@ struct
            (Array.unsafe_racy_get_contended [@kind k]) input i_next
            |> Obj.magic_uncontended
          in
-         compare parallel a v > 0
+         match compare parallel a v with
+         | order -> order > 0
+         | exception exn ->
+           let bt = Backtrace.Exn.most_recent () in
+           (* Earlier shifts left a hole at [i]. Restore the saved element so that
+              elements remain isolated. *)
+           (Array.unsafe_racy_set_contended [@kind k]) input i v;
+           Exn.raise_with_original_backtrace exn bt
       then (
         let a =
           (Array.unsafe_racy_get_contended [@kind k]) input i_next
@@ -477,16 +486,24 @@ struct
                 ~j
                 ~compare)
         in
-        (parallel_merge [@kind k])
-          parallel
-          ~input
-          ~output
-          ~at:i
-          ~i0:i
-          ~j0:pivot
-          ~i1:pivot
-          ~j1:j
-          ~compare)
+        try
+          (parallel_merge [@kind k])
+            parallel
+            ~input
+            ~output
+            ~at:i
+            ~i0:i
+            ~j0:pivot
+            ~i1:pivot
+            ~j1:j
+            ~compare
+        with
+        | exn ->
+          let bt = Backtrace.Exn.most_recent () in
+          (* A partial merge can duplicate elements in [output]. All merge subtasks have
+             joined, and [input] still contains each element exactly once. *)
+          (blit [@kind k]) input output ~at:i ~i ~j;
+          Exn.raise_with_original_backtrace exn bt)
     ;;
   end
 
@@ -783,7 +800,8 @@ end
 [@@kind_set ks = (value_or_null, base_or_null)]
 
 module%template
-  [@inline] Make_map (Array : sig
+  [@inline]
+  Make_map (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
     type ('a : any mod portable separable) mut : mutable_data with 'a
@@ -840,7 +858,8 @@ end
 [@@kind_set ks = base_or_null]
 
 module%template
-  [@inline] Make_reduce (Array : sig
+  [@inline]
+  Make_reduce (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
 
@@ -1012,7 +1031,8 @@ end
 [@@kind_set ks = (value_or_null, base_or_null)]
 
 module%template
-  [@inline] Make_sort (Array : sig
+  [@inline]
+  Make_sort (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
     type ('a : any mod portable separable) mut : mutable_data with 'a
@@ -1089,7 +1109,8 @@ end
 [@@kind_set ks = (value_or_null, base_or_null)]
 
 module%template
-  [@inline] Make_scan (Array : sig
+  [@inline]
+  Make_scan (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
     type ('a : any mod portable separable) mut : mutable_data with 'a
@@ -1173,9 +1194,9 @@ module Bigstring0 = struct
   let unsafe_racy_set_contended = Expert.unsafe_racy_set_contended
   let[@inline] unsafe_create_uninitialized (kind, len) = Bigstring.create kind len
 
-  let[@inline] create init a =
+  let[@inline] create ((_, len) as init) a =
     let t = unsafe_create_uninitialized init in
-    unsafe_racy_set_contended t 0 a;
+    if len > 0 then unsafe_racy_set_contended t 0 a;
     t
   ;;
 
@@ -1265,7 +1286,8 @@ module Ints = struct
 end
 
 module%template
-  [@inline] Make_filter (Array : sig
+  [@inline]
+  Make_filter (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
     type ('a : any mod portable separable) mut : mutable_data with 'a
@@ -1361,7 +1383,8 @@ end
 [@@kind_set ks = (value_or_null, base_or_null)]
 
 module%template
-  [@inline] Make_filter_map (Array : sig
+  [@inline]
+  Make_filter_map (Array : sig
   @@ portable
     type ('a : any mod portable separable) t
 
@@ -1402,7 +1425,8 @@ end
 module%template
   (* The [immutable_data]/[value_or_null] case will be used for [Ibigstring]/[Ibigarray]. *)
   [@warning "-unused-value-declaration"]
-  [@inline] Make_slice (Array : sig
+  [@inline]
+  Make_slice (Array : sig
   @@ portable
     type ('a : any mod portable separable) t : s with 'a
 
@@ -1415,7 +1439,7 @@ module%template
       'a t @ contended -> int -> 'a @ contended
   end) =
 struct
-  type ('a : any) t =
+  type ('a : any mod portable separable) t =
     { array : 'a Array.t @@ contended global
     ; start : int
     ; stop : int
@@ -1493,7 +1517,8 @@ end
 [@@kind_set ks = (value_or_null, base_or_null)]
 
 module%template
-  [@inline] Make_islice (Array : sig
+  [@inline]
+  Make_islice (Array : sig
   @@ portable
     type ('a : any mod portable separable) t : immutable_data with 'a
 
@@ -1511,7 +1536,8 @@ end
 [@@kind_set ks = base_or_null]
 
 module%template
-  [@inline] Make_slice (Array : sig
+  [@inline]
+  Make_slice (Array : sig
   @@ portable
     type ('a : any mod portable separable) t : mutable_data with 'a
 
@@ -1553,8 +1579,8 @@ end
 module Array = struct
   include Import.Array
 
-  type nonrec ('a : any) t = 'a t
-  type ('a : any) mut = 'a t
+  type nonrec ('a : any mod separable) t = 'a t
+  type ('a : any mod separable) mut = 'a t
   type ('a : any) init = int
 
   include%template struct
@@ -1625,8 +1651,8 @@ end
 module Iarray = struct
   include Iarray
 
-  type nonrec ('a : any) t = 'a t
-  type ('a : any) mut = 'a array
+  type nonrec ('a : any mod separable) t = 'a t
+  type ('a : any mod separable) mut = 'a array
   type ('a : any) init = int
 
   include%template struct
@@ -1772,16 +1798,28 @@ module Bigarray = struct
   type ('a : any) mut = 'a t
   type ('a : any) init = 'a Spec.t * int
 
-  let[@inline] unsafe_racy_get_contended (T t) i = Array.unsafe_racy_get_contended t i
-  let[@inline] unsafe_racy_set_contended (T t) i a = Array.unsafe_racy_set_contended t i a
+  (* Parallel arrays are zero-based regardless of the underlying Bigarray layout. *)
+  let[@inline] index (type layout : any) (layout : layout Layout.t) i =
+    match layout with
+    | C_layout -> i
+    | Fortran_layout -> i + 1
+  ;;
+
+  let[@inline] unsafe_racy_get_contended (T t) i =
+    Array.unsafe_racy_get_contended t (index (Array.layout t) i)
+  ;;
+
+  let[@inline] unsafe_racy_set_contended (T t) i a =
+    Array.unsafe_racy_set_contended t (index (Array.layout t) i) a
+  ;;
 
   let[@inline] unsafe_create_uninitialized (Spec.T (kind, layout), len) =
     T (Array.create kind layout len)
   ;;
 
-  let[@inline] create init a =
+  let[@inline] create ((_, len) as init) a =
     let t = unsafe_create_uninitialized init in
-    unsafe_racy_set_contended t 0 a;
+    if len > 0 then unsafe_racy_set_contended t 0 a;
     t
   ;;
 
@@ -1815,14 +1853,14 @@ module Bigarray = struct
 
     let[@inline] of_bigarray t = T t
     let[@inline] freeze t = t
-    let[@inline] get (T t) i = Array.get t i
-    let[@inline] unsafe_get (T t) i = Array.unsafe_get t i
+    let[@inline] get (T t) i = Array.get t (index (Array.layout t) i)
+    let[@inline] unsafe_get (T t) i = Array.unsafe_get t (index (Array.layout t) i)
     let[@inline] extract t i f = f (get t i)
     let[@inline] unsafe_extract t i f = f (unsafe_get t i)
   end
 
-  let[@inline] set (T t) i a = Array.set t i a
-  let[@inline] unsafe_set (T t) i a = Array.unsafe_set t i a
+  let[@inline] set (T t) i a = Array.set t (index (Array.layout t) i) a
+  let[@inline] unsafe_set (T t) i a = Array.unsafe_set t (index (Array.layout t) i) a
   let[@inline] insert t i f = set t i (f ())
   let[@inline] unsafe_insert t i f = unsafe_set t i (f ())
 
@@ -1838,7 +1876,7 @@ module Bigarray = struct
     (* An uncontended/shared slice indicates uncontended/shared access to the protected
        index range. *)
     let (T t) = Obj.magic_uncontended slice.array in
-    T (Array.sub t slice.start (slice.stop - slice.start))
+    T (Array.sub t (index (Array.layout t) slice.start) (slice.stop - slice.start))
   [@@mode m = (uncontended, shared)]
   ;;
 end

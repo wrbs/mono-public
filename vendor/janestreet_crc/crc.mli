@@ -1,3 +1,5 @@
+@@ portable
+
 open! Core
 
 (* This computes the standard preset and inverted CRC, as used by most networking
@@ -8,21 +10,21 @@ open! Core
 
 val crc32 : string -> Int63.t
 val bigstring_crc32 : Bigstring.t -> pos:int -> len:int -> Int63.t
-val iobuf_crc32 : local_ ([> read ], _, Iobuf.global) Iobuf.t -> Int63.t
+val iobuf_crc32 : ([> read ], _, Iobuf.global) Iobuf.t @ local -> Int63.t
 
 (** String version of the CRC, encoded in hex. *)
 val crc32hex : string -> string
 
 module With_custom_polynomial : sig
-  type t
+  type t : value mod contended portable
 
   val create : polynomial:Int32.t -> t
 
   (** Computes the 32-bit CRC. *)
   val crc32 : t -> string -> Int63.t
 
-  val bigstring_crc32 : t -> Bigstring.t -> pos:int -> len:int -> Int63.t
-  val iobuf_crc32 : t -> local_ ([> read ], _, Iobuf.global) Iobuf.t -> Int63.t
+  val bigstring_crc32 : t -> Bigstring.t @ shared -> pos:int -> len:int -> Int63.t
+  val iobuf_crc32 : t -> ([> read ], _, Iobuf.global) Iobuf.t @ local -> Int63.t
 
   (** String version of the CRC, encoded in hex. *)
   val crc32hex : t -> string -> string

@@ -1,0 +1,5 @@
+(library
+ (name sockaddr_bench)
+ (libraries core core_kernel.iobuf sockaddr)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

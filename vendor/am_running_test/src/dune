@@ -1,0 +1,5 @@
+(library
+ (name am_running_test)
+ (public_name am_running_test)
+ (libraries)
+ (preprocess no_preprocessing))

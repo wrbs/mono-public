@@ -4,7 +4,7 @@
   (names runtime))
  (name ocaml_intrinsics_kernel)
  (public_name ocaml_intrinsics_kernel)
- (libraries)
+ (libraries basement)
  (ocamlopt_flags :standard -O3)
  (js_of_ocaml
   (javascript_files runtime.js))

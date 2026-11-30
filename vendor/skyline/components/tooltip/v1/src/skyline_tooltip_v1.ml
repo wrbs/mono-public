@@ -26,6 +26,7 @@ end
 module Position = struct
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left

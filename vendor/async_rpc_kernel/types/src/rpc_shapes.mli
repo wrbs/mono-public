@@ -58,7 +58,13 @@ module Stable : sig
     module V1 : sig
       type t = Just_digests.t
       [@@deriving
-        bin_io ~localize, compare ~localize, equal ~localize, globalize, hash, sexp]
+        bin_io ~localize
+        , compare ~localize
+        , equal ~localize
+        , globalize
+        , hash
+        , sexp
+        , stable_witness]
 
       val bin_read_t__local : t Bin_prot.Read.reader__local
     end

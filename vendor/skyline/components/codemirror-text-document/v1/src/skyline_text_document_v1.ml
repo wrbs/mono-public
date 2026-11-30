@@ -102,22 +102,28 @@ module Extension_state = struct
         [ `Added
         | `Deleted
         | `Inline of int option * Diff.Whitespace.t * string
-        | `Left_side of int option * Diff.Whitespace.t * string
-        | `Right_side of int option * Diff.Whitespace.t * string
+        | `Side_by_side of
+          [ `Left | `Right ] * int option * Skyline_codemirror_diff_v1.Segments.t
         ]
           option
     }
   [@@deriving equal, sexp_of]
 end
 
-let half_width_editor = Ojs.obj [| "&", Ojs.obj [| "width", Ojs.string_to_js "50%" |] |]
+let half_width_editor =
+  lazy
+    (Codemirror.View.Editor_view.theme
+       ~spec:(Ojs.obj [| "&", Ojs.obj [| "width", Ojs.string_to_js "50%" |] |])
+       ())
+;;
+
+let keep_ws = function
+  | Diff.Whitespace.Keep -> true
+  | Ignore -> false
+;;
 
 let compute_extension' ?report_error { Extension_state.highlight; diff } =
   let highlight = List.map highlight ~f:Skyline_codemirror_highlight_lines_v1.extension in
-  let keep_ws = function
-    | Diff.Whitespace.Keep -> true
-    | Ignore -> false
-  in
   let diff_decorations =
     match diff with
     | None -> []
@@ -129,23 +135,9 @@ let compute_extension' ?report_error { Extension_state.highlight; diff } =
           ~keep_ws:(keep_ws whitespace)
           ~original
       ]
-    | Some (`Left_side (context, whitespace, other_side)) ->
-      [ Codemirror.View.Editor_view.theme ~spec:half_width_editor ()
-      ; Skyline_codemirror_diff_v1.side_by_side
-          ?report_error
-          `Left
-          ~context
-          ~keep_ws:(keep_ws whitespace)
-          ~other_side
-      ]
-    | Some (`Right_side (context, whitespace, other_side)) ->
-      [ Codemirror.View.Editor_view.theme ~spec:half_width_editor ()
-      ; Skyline_codemirror_diff_v1.side_by_side
-          ?report_error
-          `Right
-          ~context
-          ~keep_ws:(keep_ws whitespace)
-          ~other_side
+    | Some (`Side_by_side (side, context, segments)) ->
+      [ force half_width_editor
+      ; Skyline_codemirror_diff_v1.side_by_side ?report_error ~context ~segments side
       ]
   in
   List.concat [ highlight; diff_decorations ]
@@ -188,22 +180,24 @@ let component'
       | Full -> None
       | Lines lines -> Some lines
     in
-    let%arr left_extension =
+    let segments =
+      let%arr original and document and whitespace in
+      Skyline_codemirror_diff_v1.Segments.create
+        ~keep_ws:(keep_ws whitespace)
+        ~original
+        ~document
+    in
+    let extension side =
       compute_extension
         ?custom_extension
         ?report_error:report_extension_error
-        (let%arr highlight and context and document and whitespace in
+        (let%arr highlight and context and segments in
          { Extension_state.highlight
-         ; diff = Some (`Left_side (context, whitespace, document))
+         ; diff = Some (`Side_by_side (side, context, segments))
          })
-    and right_extension =
-      compute_extension
-        ?custom_extension
-        ?report_error:report_extension_error
-        (let%arr highlight and context and original and whitespace in
-         { Extension_state.highlight
-         ; diff = Some (`Right_side (context, whitespace, original))
-         })
+    in
+    let%arr left_extension = extension `Left
+    and right_extension = extension `Right
     and theme
     and language
     and line_numbers

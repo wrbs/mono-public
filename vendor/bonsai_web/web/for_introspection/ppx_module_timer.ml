@@ -1,13 +1,7 @@
 open! Core
 open Js_of_ocaml
 open Bonsai_introspection_protocol
-
-class type global = object
-  method ppxModuleTimerIntrospectionSupported : Js.number Js.t Js.prop
-  method ppxModuleTimerReadEvents : (unit -> Js.js_string Js.t) Js.callback Js.prop
-end
-
-let global : global Js.t = Js.Unsafe.global
+module Page_hooks = Page_hooks.Ppx_module_timer
 
 let readModuleTimerEvents () =
   Ppx_module_timer_runtime.For_introspection.timing_events_in_reverse_chronological_order
@@ -19,8 +13,10 @@ let readModuleTimerEvents () =
 ;;
 
 let init_global () =
-  global##.ppxModuleTimerIntrospectionSupported := Js.number_of_float 1.;
-  global##.ppxModuleTimerReadEvents := Js.wrap_callback readModuleTimerEvents
+  Utils.set_version (module Page_hooks);
+  Utils.set_global_property
+    Page_hooks.read_module_timing_events_var_name
+    (Js.wrap_callback readModuleTimerEvents : (unit -> Js.js_string Js.t) Js.callback)
 ;;
 
 let run_top_level_side_effects = lazy (init_global ())

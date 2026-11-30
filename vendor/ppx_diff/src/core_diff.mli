@@ -5,7 +5,7 @@
    used as building blocks for other types.
 *)
 
-open! Base
+open! Ppx_helpers.Base_lite
 
 type t =
   { diff_type : unit Type_kind.core_kind

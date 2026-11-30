@@ -1,8 +1,5 @@
 Test that ocamllsp can be installed while dune is running in watch mode.
 
-  $ . ../helpers.sh
-  $ . ./helpers.sh
-
   $ mkrepo
   $ make_mock_ocamllsp_package
   $ mkpkg ocaml 5.2.0
@@ -17,7 +14,7 @@ Test that ocamllsp can be installed while dune is running in watch mode.
   > EOF
 
   $ make_lockdir
-  $ cat > dune.lock/ocaml.pkg <<EOF
+  $ make_lockpkg ocaml <<EOF
   > (version 5.2.0)
   > EOF
 

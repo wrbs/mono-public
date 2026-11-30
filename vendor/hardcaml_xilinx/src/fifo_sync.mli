@@ -42,11 +42,6 @@ type 'signal create =
 
 val create : Signal.t create
 
-(** Same as [create] but with clocked signals. *)
-module Clocked : sig
-  val create : Clocked_signal.t create
-end
-
 module With_interface (X : Hardcaml.Interface.S) : sig
   module I : sig
     type 'a t =

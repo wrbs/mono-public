@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 let wrap_with_open_runtime_lib ~open_runtime_lib ~loc rcp_expr =
@@ -67,7 +67,6 @@ module List_param = struct
     type t =
       | Listed
       | Comma_separated
-    [@@deriving to_string, of_string]
   end
 
   type t =
@@ -106,7 +105,7 @@ module List_param = struct
             [%e flag_name]
             (Roundtrippable_arg_type.arg_type roundtrippable_arg_type)
             ~default:[]
-            ~equal:[%equal: _ list]
+            ~equal:([%equal: _ list] [@mode local])
             ~doc:
               (Roundtrippable_arg_type.arg_placeholder roundtrippable_arg_type
                ^ " "
@@ -155,8 +154,9 @@ module Existing_param = struct
     | Custom_rcp of expression
 
   let of_expr ~type_lid ~with_defaults = function
-    | Or_default.Default -> Default_rcp { type_lid = Lazy.force type_lid; with_defaults }
-    | Or_default.Custom expr -> Custom_rcp expr
+    | Or_default_type.Default ->
+      Default_rcp { type_lid = Lazy.force type_lid; with_defaults }
+    | Or_default_type.Custom expr -> Custom_rcp expr
   ;;
 
   let to_rcp = function

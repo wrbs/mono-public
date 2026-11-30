@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 (* The structure items will be inserted after the type type definitions and before any
@@ -12,10 +12,7 @@ let generate_constructor_declarations ~loc ~elements_to_convert ~core_type_param
     Ppxlib_jane.Ast_builder.Default.Latest.ptyp_var
       ~loc
       unique_parameter_name
-      (Some
-         { pjka_loc = loc
-         ; pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, [])
-         })
+      (Some { pjka_loc = loc; pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc } })
   in
   List.map elements_to_convert ~f:(fun (element, _) ->
     let args =
@@ -84,7 +81,7 @@ let generate_constructor_declarations ~loc ~elements_to_convert ~core_type_param
           ( Located.mk unique_parameter_name
           , Some
               ({ pjka_loc = loc
-               ; pjka_desc = Pjk_abbreviation ({ txt = Lident "any"; loc }, [])
+               ; pjka_desc = Pjk_abbreviation { txt = Lident "any"; loc }
                }
                : Ppxlib_jane.Shim.jkind_annotation) )
         in
@@ -419,7 +416,7 @@ let create_function_body ~loc ~constructor_declarations ~local:_ =
                    let record_expr = pexp_ident (Lident "value" |> Located.mk) in
                    pexp_field record_expr (Lident ld.pld_name.txt |> Located.mk)
                  in
-                 value_binding ~pat ~expr ~modes:[])
+                 value_binding ~pat ~expr ~constraint_:None ~modes:[])
               ]
               acc)
       in
@@ -440,70 +437,74 @@ let type_ids ~loc ~elements_to_convert ~core_type_params =
   let open (val Syntax.builder loc) in
   let param_name_to_index = Type_kind.generate_param_name_to_index ~core_type_params in
   let mapper = Type_kind.create_mapper ~loc param_name_to_index in
-  List.map elements_to_convert ~f:(fun (element, _) ->
-    let subvariant_name = generate_subvariant_name element in
-    let name = Some (subvariant_name ^ "_type_ids") |> Located.mk in
-    let functor_name =
-      pmod_ident (Ldot (Lident subvariant_name, "Type_ids") |> Located.mk)
+  List.map elements_to_convert ~f:(fun ((element, _) as element_to_convert) ->
+    let subvariant_type_id args =
+      let subvariant_name = generate_subvariant_name element in
+      let type_ids_module = Ldot (Lident subvariant_name, "Type_ids") in
+      let functor_name = pmod_ident (type_ids_module |> Located.mk) in
+      let type_ids_module, binding =
+        match Helpers.apply_functor ~loc functor_name args with
+        | None ->
+          (* Access [X.Type_ids.type_id] directly: binding
+             [module X_type_ids = X.Type_ids] would make the enclosing (portable)
+             [Type_ids] close over a nonportable module. *)
+          type_ids_module, None
+        | Some expr ->
+          let name = subvariant_name ^ "_type_ids" in
+          ( Lident name
+          , Some (pstr_module (module_binding ~name:(Some name |> Located.mk) ~expr)) )
+      in
+      Ldot (type_ids_module, "type_id") |> Located.mk, binding
     in
-    match element with
-    | Single_value_constructor { granularity = Constr_deep { params; _ }; _ } ->
-      let expr =
-        List.fold params ~init:functor_name ~f:(fun acc param ->
-          let param_str =
-            let td =
-              type_declaration
-                ~name:(Located.mk "t")
-                ~params:[]
-                ~cstrs:[]
-                ~kind:Ptype_abstract
-                ~private_:Public
-                ~manifest:(Some (mapper#core_type param))
-                ()
-            in
-            pmod_structure [ pstr_type Recursive [ td ] ]
+    let type_id, binding =
+      match element with
+      | Single_value_constructor { granularity = Constr_deep { params; _ }; _ } ->
+        params
+        |> List.map ~f:(fun param ->
+          let td =
+            type_declaration
+              ~name:(Located.mk "t")
+              ~params:[]
+              ~cstrs:[]
+              ~kind:Ptype_abstract
+              ~private_:Public
+              ~manifest:(Some (mapper#core_type param))
+              ()
           in
-          pmod_apply acc param_str)
-      in
-      pstr_module (module_binding ~name ~expr)
-    | Single_value_constructor
-        { minimum_needed_parameter_ids; granularity = Polymorphic_deep; _ } ->
-      let expr =
-        List.fold
-          (List.sort ~compare:Int.compare minimum_needed_parameter_ids)
-          ~init:functor_name
-          ~f:(fun acc param ->
-            let param_str =
-              pmod_ident (Lident [%string "T%{(param + 1)#Int}"] |> Located.mk)
-            in
-            pmod_apply acc param_str)
-      in
-      pstr_module (module_binding ~name ~expr)
-    | _ ->
-      [%stri
-        let ([%p
-               pvar
-                 (Variant_kind_generator.supported_constructor_name element
-                  |> String.lowercase)] :
-              [%t
-                mapper#core_type
-                  (Variant_kind_generator.supported_constructor_type element)]
-                Base.Type_equal.Id.t)
-          =
-          Base.Type_equal.Id.create__portable
-            ~name:
-              [%e
-                estring
-                  (Variant_kind_generator.supported_constructor_name element
-                   |> String.lowercase)]
-            Sexplib.Conv.sexp_of_opaque
-        ;;])
+          pmod_structure [ pstr_type Recursive [ td ] ])
+        |> subvariant_type_id
+      | Single_value_constructor
+          { minimum_needed_parameter_ids; granularity = Polymorphic_deep; _ } ->
+        minimum_needed_parameter_ids
+        |> List.sort ~compare:Int.compare
+        |> List.map ~f:(fun param ->
+          pmod_ident (Lident [%string "T%{(param + 1)#Int}"] |> Located.mk))
+        |> subvariant_type_id
+      | _ ->
+        let name =
+          String.lowercase (Variant_kind_generator.supported_constructor_name element)
+        in
+        ( Lident name |> Located.mk
+        , Some
+            [%stri
+              let [%p pvar name]
+                : [%t
+                    mapper#core_type
+                      (Variant_kind_generator.supported_constructor_type element)]
+                    Base.Type_equal.Id.t
+                =
+                Base.Type_equal.Id.create__portable
+                  ~name:[%e estring name]
+                  Sexplib.Conv.sexp_of_opaque
+              ;;] )
+    in
+    (element_to_convert, type_id), binding)
 ;;
 
 let type_id_function_body ~loc ~elements_to_convert =
   let open (val Syntax.builder loc) in
   let cases =
-    List.map elements_to_convert ~f:(fun (element, _) ->
+    List.map elements_to_convert ~f:(fun ((element, _), type_id) ->
       let variant_name =
         Variant_kind_generator.supported_constructor_name element |> String.capitalize
       in
@@ -516,19 +517,12 @@ let type_id_function_body ~loc ~elements_to_convert =
         match element with
         | Single_value_constructor { granularity = Constr_deep _; _ }
         | Single_value_constructor { granularity = Polymorphic_deep; _ } ->
-          let subvariant_name = generate_subvariant_name element in
-          let type_ids_name = subvariant_name ^ "_type_ids" in
-          let type_id_function =
-            pexp_ident (Ldot (Lident type_ids_name, "type_id") |> Located.mk)
-          in
-          [%expr [%e type_id_function] subvariant]
-        | _ ->
-          let type_id = Located.mk (Lident (variant_name |> String.lowercase)) in
-          pexp_ident type_id
+          [%expr [%e pexp_ident type_id] subvariant]
+        | _ -> pexp_ident type_id
       in
       case ~lhs:pattern ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize0_function_body ~loc ~elements_to_convert =
@@ -556,7 +550,7 @@ let globalize0_function_body ~loc ~elements_to_convert =
       in
       case ~lhs ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize_packed_function_body_generic ~loc ~elements_to_convert ~packed_module_name =
@@ -596,7 +590,7 @@ let globalize_packed_function_body_generic ~loc ~elements_to_convert ~packed_mod
       in
       case ~lhs ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let globalize_packed_function_body ~loc ~elements_to_convert =
@@ -751,7 +745,7 @@ let pack_body_generic ~loc ~elements_to_convert ~local ~packed_module_name =
       in
       case ~lhs ~guard:None ~rhs:(Type_kind.exclave_if_local ~loc ~local rhs))
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 let pack_body ~loc ~elements_to_convert ~local =
@@ -879,7 +873,7 @@ let which_function_body ~loc ~elements_to_convert ~number_of_params:_ =
       in
       case ~lhs ~guard:None ~rhs)
   in
-  pexp_function cases
+  pexp_function_cases cases
 ;;
 
 (* Disables unused function warning *)
@@ -1245,7 +1239,13 @@ let generate_base_module_expr_for_singleton_for_any_arity
         ~init:(pexp_newtype (Located.mk unique_id) None initial_expression)
         ~f:(fun name acc -> pexp_newtype (Located.mk name) None acc)
     in
-    let vb = value_binding ~pat:(ppat_var (Located.mk "create")) ~expr ~modes:[] in
+    let vb =
+      value_binding
+        ~pat:(ppat_var (Located.mk "create"))
+        ~expr
+        ~constraint_:None
+        ~modes:[]
+    in
     pstr_value Nonrecursive [ vb ]
   in
   let get =
@@ -1281,7 +1281,9 @@ let generate_base_module_expr_for_singleton_for_any_arity
         ~init:(pexp_newtype (Located.mk unique_id) None initial_expression)
         ~f:(fun name acc -> pexp_newtype (Located.mk name) None acc)
     in
-    let vb = value_binding ~pat:(ppat_var (Located.mk "get")) ~expr ~modes:[] in
+    let vb =
+      value_binding ~pat:(ppat_var (Located.mk "get")) ~expr ~constraint_:None ~modes:[]
+    in
     pstr_value Nonrecursive [ vb ]
   in
   let which = [%stri let which _ = { Packed.f = Packed.T T }] in

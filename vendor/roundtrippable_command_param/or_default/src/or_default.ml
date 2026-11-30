@@ -2,7 +2,7 @@ open! Core
 
 module Stable = struct
   module V1 = struct
-    type 'a t =
+    type 'a t = 'a Or_default_type.t =
       | Custom of 'a
       | Default
     [@@deriving bin_io, compare ~localize, equal ~localize, sexp, stable_witness]
@@ -15,11 +15,7 @@ type 'a t = 'a Stable.V1.t =
 [@@deriving compare ~localize, equal ~localize, sexp, sexp_grammar, variants]
 
 let return a = Custom a
-
-let of_option = function
-  | Some value -> Custom value
-  | None -> Default
-;;
+let of_option = Or_default_type.of_option
 
 let to_option = function
   | Custom custom_value -> Some custom_value

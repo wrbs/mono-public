@@ -1,7 +1,6 @@
 open Import
 open Fiber.O
 open Dune_rpc_server
-module Global_lock = Dune_util.Global_lock
 
 include struct
   open Dune_rpc
@@ -26,7 +25,7 @@ include struct
 end
 
 module Run = struct
-  module Registry = Dune_rpc_private.Registry
+  module Registry = Dune_rpc.Registry
 
   module Server = Dune_rpc_server.Make (struct
       include Csexp_rpc.Session
@@ -41,7 +40,6 @@ module Run = struct
     ; root : string
     ; where : Dune_rpc.Where.t
     ; server : Csexp_rpc.Server.t Lazy.t
-    ; stats : Dune_stats.t option
     ; server_ivar : Csexp_rpc.Server.t Fiber.Ivar.t
     ; registry : [ `Add | `Skip ]
     }
@@ -97,7 +95,7 @@ module Run = struct
              cleanup_registry := Some path;
              at_exit run_cleanup_registry
            in
-           let* () = Server.serve sessions t.stats t.handler in
+           let* () = Server.serve sessions t.handler in
            Fiber.Pool.close t.pool)
         (fun () -> Fiber.Pool.run t.pool)
     in
@@ -107,8 +105,14 @@ module Run = struct
   ;;
 end
 
-type 'build_arg pending_build_action =
-  | Build of 'build_arg list * Dune_engine.Scheduler.Run.Build_outcome.t Fiber.Ivar.t
+type 'build_arg pending_action_kind =
+  | Build of 'build_arg list
+  | Runtest of string list
+
+type 'build_arg pending_action =
+  { kind : 'build_arg pending_action_kind
+  ; outcome : Scheduler.Run.Build_outcome.t Fiber.Ivar.t
+  }
 
 module Client = Stdune.Unit
 
@@ -191,8 +195,7 @@ end
 
 type 'build_arg t =
   { config : Run.t
-  ; pending_build_jobs : ('build_arg list * Build_outcome.t Fiber.Ivar.t) Job_queue.t
-  ; parse_build_arg : string -> 'build_arg
+  ; pending_jobs : 'build_arg pending_action Job_queue.t
   ; mutable clients : Clients.t
   }
 
@@ -218,7 +221,7 @@ let get_current_diagnostic_errors () =
     | `Diagnostic compound_user_error -> Some compound_user_error)
 ;;
 
-let handler (t : _ t Fdecl.t) handle : 'build_arg Dune_rpc_server.Handler.t =
+let handler (t : _ t Fdecl.t) : 'build_arg Dune_rpc_server.Handler.t =
   let on_init session (_ : Initialize.Request.t) =
     let t = Fdecl.get t in
     let client = () in
@@ -230,9 +233,7 @@ let handler (t : _ t Fdecl.t) handle : 'build_arg Dune_rpc_server.Handler.t =
     t.clients <- Clients.remove_session t.clients session;
     Fiber.return ()
   in
-  let rpc =
-    Handler.create ~on_terminate ~on_init ~version:Dune_rpc_private.Version.latest ()
-  in
+  let rpc = Handler.create ~on_terminate ~on_init ~version:Dune_rpc.Version.latest () in
   let () =
     let module Error = Build_system_error in
     let diff ~last ~(now : Error.Set.t) =
@@ -269,6 +270,7 @@ let handler (t : _ t Fdecl.t) handle : 'build_arg Dune_rpc_server.Handler.t =
     let start_job { Running_jobs.pid; description; started_at; id } =
       let id = Running_jobs.Id.to_int id |> Job.Id.create in
       let pid = Pid.to_int pid in
+      let started_at = Time.to_secs started_at in
       Job.Event.Start { Job.started_at; id; pid; description }
     in
     let stop_job id = Job.Event.Stop (Job.Id.create (Running_jobs.Id.to_int id)) in
@@ -328,25 +330,60 @@ let handler (t : _ t Fdecl.t) handle : 'build_arg Dune_rpc_server.Handler.t =
     Handler.declare_notification rpc Procedures.Server_side.log
   in
   let () = Handler.implement_request rpc Procedures.Public.ping (fun _ -> Fiber.return) in
-  let () =
-    let build _session targets =
+  let implement_request_pending_action decl ~f =
+    let handler _session input =
       let server = Fdecl.get t in
-      let ivar = Fiber.Ivar.create () in
-      let targets = List.map targets ~f:server.parse_build_arg in
-      let* () = Job_queue.write server.pending_build_jobs (targets, ivar) in
-      let+ build_outcome = Fiber.Ivar.read ivar in
+      let outcome = Fiber.Ivar.create () in
+      let* () = Job_queue.write server.pending_jobs { kind = f input; outcome } in
+      let+ build_outcome = Fiber.Ivar.read outcome in
       match (build_outcome : Build_outcome.t) with
-      | Success -> Dune_rpc_private.Build_outcome_with_diagnostics.Success
+      | Success -> Dune_rpc.Build_outcome_with_diagnostics.Success
       | Failure -> Failure (get_current_diagnostic_errors ())
     in
-    Handler.implement_request rpc Decl.build build
+    Handler.implement_request rpc decl handler
+  in
+  let () =
+    implement_request_pending_action Decl.build ~f:(fun targets ->
+      let targets = List.map targets ~f:Dune_rules_rpc.parse_build_arg in
+      Build targets)
+  in
+  let () =
+    implement_request_pending_action Procedures.Public.runtest ~f:(fun paths ->
+      Runtest paths)
+  in
+  let () =
+    let f _ () =
+      let server = Fdecl.get t in
+      let outcome = Fiber.Ivar.create () in
+      let target =
+        Dune_lang.Dep_conf.Alias_rec (Dune_lang.String_with_vars.make_text Loc.none "fmt")
+      in
+      let* () =
+        Job_queue.write server.pending_jobs { kind = Build [ target ]; outcome }
+      in
+      let+ build_outcome = Fiber.Ivar.read outcome in
+      match build_outcome with
+      (* A 'successful' formatting means there is nothing to promote. *)
+      | Success -> ()
+      | Failure ->
+        (match
+           Diff_promotion.promote_files_registered_in_last_run
+             Dune_rpc.Files_to_promote.All
+         with
+         | [] -> ()
+         | (_non_empty : Path.Source.t list) ->
+           Code_error.raise
+             "promote_files_registered_in_last_run All should always return an empty list"
+             [])
+    in
+    Handler.implement_request rpc Procedures.Public.format f
   in
   let () =
     let rec cancel_pending_jobs () =
-      match Job_queue.pop_internal (Fdecl.get t).pending_build_jobs with
+      match Job_queue.pop_internal (Fdecl.get t).pending_jobs with
       | None -> Fiber.return ()
-      | Some (_, job) ->
-        let* () = Fiber.Ivar.fill job Build_outcome.Failure in
+      | Some { kind = _; outcome } ->
+        let* () = Fiber.Ivar.fill outcome Build_outcome.Failure in
         cancel_pending_jobs ()
     in
     let shutdown _ () =
@@ -390,46 +427,61 @@ let handler (t : _ t Fdecl.t) handle : 'build_arg Dune_rpc_server.Handler.t =
   in
   let () =
     let f _ files =
-      Promote.Diff_promotion.promote_files_registered_in_last_run files;
-      Fiber.return Dune_rpc_private.Build_outcome_with_diagnostics.Success
+      match Diff_promotion.promote_files_registered_in_last_run files with
+      | [] -> Fiber.return Dune_rpc.Build_outcome_with_diagnostics.Success
+      | missing ->
+        let warnings =
+          List.map missing ~f:(fun fn ->
+            Dune_rpc.Compound_user_error.make_with_severity
+              ~main:
+                (User_message.make
+                   [ Pp.paragraphf
+                       "Nothing to promote for %s."
+                       (Path.Source.to_string_maybe_quoted fn)
+                   ])
+              ~related:[]
+              ~severity:Dune_rpc.Diagnostic.Warning)
+        in
+        Fiber.return (Dune_rpc.Build_outcome_with_diagnostics.Failure warnings)
     in
-    Handler.implement_request rpc Dune_rpc.Procedures.Public.promote_many f
+    Handler.implement_request rpc Procedures.Public.promote_many f
   in
   let () =
     let f _ path =
       let files = For_handlers.source_path_of_string path in
-      Promote.Diff_promotion.promote_files_registered_in_last_run
-        (These ([ files ], ignore));
+      let _ignored : Path.Source.t list =
+        Diff_promotion.promote_files_registered_in_last_run (These [ files ])
+      in
       Fiber.return ()
     in
-    Handler.implement_request rpc Dune_rpc_private.Procedures.Public.promote f
+    Handler.implement_request rpc Procedures.Public.promote f
   in
   let () =
     let f _ () = Fiber.return Path.Build.(to_string root) in
     Handler.implement_request rpc Procedures.Public.build_dir f
   in
-  handle rpc;
+  Dune_rules_rpc.register rpc;
   rpc
 ;;
 
-let create ~lock_timeout ~registry ~root ~handle stats ~parse_build_arg =
+let create ~lock_timeout ~registry ~root =
   let t = Fdecl.create Dyn.opaque in
-  let pending_build_jobs = Job_queue.create () in
-  let handler = Dune_rpc_server.make (handler t handle) in
+  let pending_jobs = Job_queue.create () in
+  let handler = Dune_rpc_server.make (handler t) in
   let pool = Fiber.Pool.create () in
   let where = Where.default () in
   Global_lock.lock_exn ~timeout:lock_timeout;
   let server =
     lazy
       (let socket_file = Where.rpc_socket_file () in
-       Path.unlink_no_err (Path.build socket_file);
+       Fpath.unlink_no_err (Path.Build.to_string socket_file);
        Path.mkdir_p (Path.build (Path.Build.parent_exn socket_file));
        match Csexp_rpc.Server.create [ Where.to_socket where ] ~backlog:10 with
        | Ok s ->
          (match where with
           | `Ip _ -> Io.write_file (Path.build socket_file) (Where.to_string where)
           | `Unix _ -> ());
-         at_exit (fun () -> Path.Build.unlink_no_err socket_file);
+         at_exit (fun () -> Fpath.unlink_no_err (Path.Build.to_string socket_file));
          s
        | Error `Already_in_use ->
          User_error.raise
@@ -444,13 +496,12 @@ let create ~lock_timeout ~registry ~root ~handle stats ~parse_build_arg =
     ; pool
     ; root
     ; where
-    ; stats
     ; server
     ; registry
     ; server_ivar = Fiber.Ivar.create ()
     }
   in
-  let res = { config; pending_build_jobs; clients = Clients.empty; parse_build_arg } in
+  let res = { config; pending_jobs; clients = Clients.empty } in
   Fdecl.set t res;
   res
 ;;
@@ -460,7 +511,4 @@ let run t =
   Run.run t.config
 ;;
 
-let pending_build_action t =
-  Job_queue.read t.pending_build_jobs
-  |> Fiber.map ~f:(fun (targets, ivar) -> Build (targets, ivar))
-;;
+let pending_action t = Job_queue.read t.pending_jobs

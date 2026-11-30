@@ -2,5 +2,6 @@
  (name ppx_sexp_digest_lib)
  (public_name ppx_sexp_digest.lib)
  (libraries base base.md5 sexp_grammar)
- (preprocess
-  (pps ppx_jane)))
+ (preprocess no_preprocessing)
+ (lint
+  (pps ppx_js_style)))

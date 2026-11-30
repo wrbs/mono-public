@@ -229,6 +229,24 @@ module type Response = sig
   val update : t -> Update.t -> t
 end
 
+module type Response_without_binio = sig
+  type t
+
+  module Update : T
+
+  val diffs : from:t -> to_:t -> Update.t
+end
+
+let repack_response_module
+  : type response response_update.
+    (module Response with type t = response and type Update.t = response_update)
+    -> (module Response_without_binio
+          with type t = response
+           and type Update.t = response_update)
+  =
+  fun (module M) -> (module M)
+;;
+
 module Expert' = struct
   type ('query, 'response, 'update) t =
     { response_module :
@@ -340,7 +358,10 @@ module Expert' = struct
       f
       ~on_client_and_server_out_of_sync
       ~create_client_state
-      ~response:(module M : Response with type t = response and type Update.t = update)
+      ~response:
+        (module M : Response_without_binio
+          with type t = response
+           and type Update.t = update)
       ~query_equal
       =
       let for_first_request = Option.value for_first_request ~default:f in
@@ -461,6 +482,98 @@ module Expert' = struct
         ~query_equal
     ;;
 
+    module Bus_response = struct
+      type 'response t =
+        { initial : 'response
+        ; followup : ('response -> unit) Bus.Read_only.t
+        ; on_forget : unit -> unit
+        }
+    end
+
+    module Experimental_bus_client_state = struct
+      (** [Generation.t] represents a single, unique query sent to a [Polling_state_rpc].
+
+          Changing the query should result in a new [Generation.t]. *)
+      module Generation = struct
+        module Id = Unique_id.Int ()
+
+        type t =
+          | Undetermined of Id.t
+          | Determined of { on_forget : unit -> unit }
+      end
+
+      type 'response t =
+        { bus_state : 'response Bus_state.t
+        ; mutable current : Generation.t option
+        }
+
+      let create () = { bus_state = Bus_state.create (); current = None }
+      let is_current t ~generation = Option.exists t.current ~f:(phys_equal generation)
+
+      let forget t =
+        let current = t.current in
+        t.current <- None;
+        match current with
+        | None | Some (Undetermined _) -> ()
+        | Some (Determined { on_forget }) ->
+          Bus_state.unsubscribe t.bus_state;
+          on_forget ()
+      ;;
+
+      let generate t =
+        forget t;
+        let generation = Generation.Undetermined (Generation.Id.create ()) in
+        t.current <- Some generation;
+        generation
+      ;;
+
+      let determine t ~followup ~on_forget =
+        let generation = Generation.Determined { on_forget } in
+        t.current <- Some generation;
+        Bus_state.subscribe t.bus_state followup
+      ;;
+    end
+
+    let experimental_create_via_bus
+      f
+      ~on_client_and_server_out_of_sync
+      ~response
+      ~query_equal
+      =
+      let module Client_state = Experimental_bus_client_state in
+      let for_first_request connection_state authed client_state query =
+        let next_generation = Client_state.generate client_state in
+        let%bind.Eager_deferred { Bus_response.initial; followup; on_forget } =
+          f connection_state authed query
+        in
+        let () =
+          if Client_state.is_current client_state ~generation:next_generation
+          then Client_state.determine client_state ~followup ~on_forget
+          else on_forget ()
+        in
+        Deferred.return initial
+      in
+      let wrapped_f connection_state authed client_state query =
+        let { Client_state.bus_state; current } = client_state in
+        match current with
+        | Some (Determined _) -> Bus_state.take bus_state
+        | None | Some (Client_state.Generation.Undetermined _) ->
+          (* [create_with_client_state]'s [Cache.last_response] classifies a [query]
+             change like [A -> Undetermined B -> A] as a same-query update for [A] and
+             invokes [wrapped_f]. In this case, we want to treat [A] as a new query, so we
+             invoke [for_first_request]. *)
+          for_first_request connection_state authed client_state query
+      in
+      create_with_client_state
+        ~on_client_and_server_out_of_sync
+        ~create_client_state:(fun _ -> Client_state.create ())
+        ~on_client_forgotten:Client_state.forget
+        ~for_first_request
+        ~response
+        ~query_equal
+        wrapped_f
+    ;;
+
     let create_via_bus
       ?on_client_forgotten
       f
@@ -553,7 +666,7 @@ let implement_with_client_state
     ~create_client_state
     ?on_client_forgotten
     ?for_first_request
-    ~response:response_module
+    ~response:(repack_response_module response_module)
     ~query_equal
     f
   |> Expert'.Implementation.to_rpc_implementation ~here ~rpc
@@ -571,7 +684,7 @@ let implement
   Expert'.Implementation.create
     ~on_client_and_server_out_of_sync
     ?for_first_request
-    ~response:response_module
+    ~response:(repack_response_module response_module)
     ~query_equal
     f
   |> Expert'.Implementation.to_rpc_implementation ~here ~rpc
@@ -590,7 +703,7 @@ let implement_via_bus
     ~on_client_and_server_out_of_sync
     ~create_client_state
     ?on_client_forgotten
-    ~response:response_module
+    ~response:(repack_response_module response_module)
     ~query_equal
     f
   |> Expert'.Implementation.to_rpc_implementation ~here ~rpc
@@ -609,7 +722,7 @@ let implement_via_bus'
     ~on_client_and_server_out_of_sync
     ~create_client_state
     ?on_client_forgotten
-    ~response:response_module
+    ~response:(repack_response_module response_module)
     ~query_equal
     f
   |> Expert'.Implementation.to_rpc_implementation ~here ~rpc

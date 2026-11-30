@@ -1,5 +1,37 @@
 open Base
 
+module type Char = sig
+  type 'a t
+
+  (** [any] matches newline, unlike "." in many regex syntaxes. *)
+  val any : char t
+
+  (** Duplicates in the lists given to [one_of] and [not_one_of] are ignored. *)
+  val one_of : char list -> char t
+
+  val not_one_of : char list -> char t
+
+  (** The following 6 values match the Re2 character classes with the same name. *)
+
+  (** A character matching [Char.is_uppercase] *)
+  val upper : char t
+
+  (** A character matching [Char.is_lowercase] *)
+  val lower : char t
+
+  (** A character matching [Char.is_alpha] *)
+  val alpha : char t
+
+  (** A character matching [Char.is_digit] *)
+  val digit : char t
+
+  (** A character matching [Char.is_alphanum] *)
+  val alnum : char t
+
+  (** A character matching [Char.is_whitespace] *)
+  val space : char t
+end
+
 module type S = sig
   (** A value of type ['a t] is a regex that parses ['a]s. *)
   type 'a t
@@ -70,35 +102,7 @@ module type S = sig
   (** Matches empty string at the end of the text *)
   val end_of_input : unit t
 
-  module Char : sig
-    (** [any] matches newline, unlike "." in many regex syntaxes. *)
-    val any : char t
-
-    (** Duplicates in the lists given to [one_of] and [not_one_of] are ignored. *)
-    val one_of : char list -> char t
-
-    val not_one_of : char list -> char t
-
-    (** The following 6 values match the Re2 character classes with the same name. *)
-
-    (** A character matching [Char.is_uppercase] *)
-    val upper : char t
-
-    (** A character matching [Char.is_lowercase] *)
-    val lower : char t
-
-    (** A character matching [Char.is_alpha] *)
-    val alpha : char t
-
-    (** A character matching [Char.is_digit] *)
-    val digit : char t
-
-    (** A character matching [Char.is_alphanum] *)
-    val alnum : char t
-
-    (** A character matching [Char.is_whitespace] *)
-    val space : char t
-  end
+  module Char : Char with type 'a t := 'a t
 
   module Decimal : sig
     val digit : int t

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 
 type 'a t =
   { before : 'a list

@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 let gen_sig_t ~loc ~params =
@@ -163,30 +163,24 @@ let gen_partial_sig ~loc ~params ~t_name ~has_non_value_fields =
         in
         psig_type Recursive [ td ]
       in
-      let sexp_of_t = [%sigi: val sexp_of_t : t -> Sexplib.Sexp.t] in
-      let sexp_of_t__stack =
-        [%sigi: val sexp_of_t__stack : t @ local -> Sexplib.Sexp.t @ local]
+      let suffix_items =
+        [%sigil:
+          val sexp_of_t : t -> Sexplib.Sexp.t
+          val sexp_of_t__stack : t @ local -> Sexplib.Sexp.t @ local
+          val t_of_sexp : Sexplib.Sexp.t -> t
+          val all : t list]
       in
-      let t_of_sexp = [%sigi: val t_of_sexp : Sexplib.Sexp.t -> t] in
-      let all = [%sigi: val all : t list] in
-      let pack =
-        let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
-        [%sigi: val pack : [%t field_type_constr] -> t]
+      let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
+      let prefix_items =
+        [%sigil:
+          [%%i field_type_declaration]
+          [%%i t_prime_type_declaration]
+          [%%i t_type_declaration]
+
+          val pack : [%t field_type_constr] -> t
+          val pack__local : [%t field_type_constr] @ local -> t @ local]
       in
-      let pack__local =
-        let field_type_constr = ptyp_constr (Lident "field" |> Located.mk) t_params in
-        [%sigi: val pack__local : [%t field_type_constr] @ local -> t @ local]
-      in
-      pmty_signature
-        (signature
-           ([ field_type_declaration
-            ; t_prime_type_declaration
-            ; t_type_declaration
-            ; pack
-            ; pack__local
-            ]
-            @ extra_items
-            @ [ sexp_of_t; sexp_of_t__stack; t_of_sexp; all ]))
+      pmty_signature (signature (prefix_items @ extra_items @ suffix_items))
     in
     psig_module (module_declaration (Some module_name |> Located.mk) signature)
   in
@@ -608,15 +602,19 @@ let generate_str_body
     let type_ids =
       Specific_generator.type_ids ~loc ~elements_to_convert ~core_type_params
     in
-    let subproduct_type_id_modules =
+    let elements_with_type_ids, subproduct_type_id_modules =
       Specific_generator.subproduct_type_id_modules
         ~loc
         ~elements_to_convert
         ~core_type_params
+      |> List.unzip
     in
+    let subproduct_type_id_modules = List.filter_opt subproduct_type_id_modules in
     let type_id =
       let function_body =
-        Specific_generator.type_id_function_body ~loc ~elements_to_convert
+        Specific_generator.type_id_function_body
+          ~loc
+          ~elements_to_convert:elements_with_type_ids
       in
       let type_equal_t =
         List.fold
@@ -734,38 +732,6 @@ let generate_str_body
       let td = Typed_deriver.generate_packed_t_type_declaration ~loc ~core_type_params in
       pstr_type Recursive [ td ]
     in
-    let all =
-      let all_list_expression = all_body ~loc ~constructor_declarations in
-      [%stri let all = [%e all_list_expression]]
-    in
-    let compare =
-      [%stri
-        let compare { f = T x1 } { f = T x2 } =
-          Base.List.compare Base.Int.compare (__ord x1) (__ord x2)
-        ;;]
-    in
-    let compare__local =
-      [%stri
-        let compare__local ({ f = T x1 } @ local) ({ f = T x2 } @ local) =
-          Base.List.compare__local Base.Int.compare__local (__ord x1) (__ord x2)
-        ;;]
-    in
-    let equal =
-      [%stri let equal packed_1 packed_2 = Base.Int.equal 0 (compare packed_1 packed_2)]
-    in
-    let equal__local =
-      [%stri
-        let equal__local (packed_1 @ local) (packed_2 @ local) =
-          Base.Int.equal 0 (compare__local packed_1 packed_2)
-        ;;]
-    in
-    let hash_fold_t =
-      [%stri
-        let hash_fold_t state { f = T x } =
-          Base.List.hash_fold_t Base.Int.hash_fold_t state (__ord x)
-        ;;]
-    in
-    let hash = [%stri let hash t = Base.Hash.of_fold hash_fold_t t] in
     let pack ~local =
       let function_body = pack_body ~loc ~elements_to_convert ~local in
       let arrow_type = ptyp_constr (Lident "t" |> Located.mk) [] in
@@ -784,28 +750,51 @@ let generate_str_body
         ~name_of_first_parameter:(Lident "field")
         ()
     in
-    let globalize_packed =
-      [%stri
+    let prefix_items =
+      [%str
+        [%%i packed_field]
+        [%%i t_prime_type_declaration]
+        [%%i t_type_declaration]
+
+        let all = [%e all_body ~loc ~constructor_declarations]
+
+        let compare { f = T x1 } { f = T x2 } =
+          Base.List.compare Base.Int.compare (__ord x1) (__ord x2)
+        ;;
+
+        let compare__local ({ f = T x1 } @ local) ({ f = T x2 } @ local) =
+          Base.List.compare__local Base.Int.compare__local (__ord x1) (__ord x2)
+        ;;
+
+        let equal packed_1 packed_2 = Base.Int.equal 0 (compare packed_1 packed_2)
+
+        let equal__local (packed_1 @ local) (packed_2 @ local) =
+          Base.Int.equal 0 (compare__local packed_1 packed_2)
+        ;;
+
+        let hash_fold_t state { f = T x } =
+          Base.List.hash_fold_t Base.Int.hash_fold_t state (__ord x)
+        ;;
+
+        let hash t = Base.Hash.of_fold hash_fold_t t
+
+        [%%i pack ~local:false]
+        [%%i pack ~local:true]]
+    in
+    let suffix_items =
+      [%str
         let globalize : t @ local -> t =
           [%e globalize_packed_body ~loc ~elements_to_convert]
-        ;;]
-    in
-    let sexp_of_packed ~stack =
-      let function_body = sexp_of_t_body ~loc ~elements_to_convert ~stack in
-      let name = Names.stackify "sexp_of_t" ~stack in
-      let pat =
-        match stack with
-        | false -> [%pat? packed]
-        | true -> ppat_constraint [%pat? packed] None (Ppxlib_jane.Shim.Modes.local ~loc)
-      in
-      [%stri let [%p pvar name] = fun [%p pat] -> [%e function_body]]
-    in
-    let packed_of_sexp =
-      let function_body = t_of_sexp_body ~loc ~elements_to_convert in
-      [%stri let t_of_sexp sexp = [%e function_body]]
-    in
-    let comparator =
-      [%stri
+        ;;
+
+        let sexp_of_t packed = [%e sexp_of_t_body ~loc ~elements_to_convert ~stack:false]
+
+        let sexp_of_t__stack (packed @ local) =
+          [%e sexp_of_t_body ~loc ~elements_to_convert ~stack:true]
+        ;;
+
+        let t_of_sexp sexp = [%e t_of_sexp_body ~loc ~elements_to_convert]
+
         include Base.Comparator.Make__portable (struct
             type nonrec t = t
 
@@ -816,28 +805,7 @@ let generate_str_body
     pstr_module
       (module_binding
          ~name:(Some module_name |> Located.mk)
-         ~expr:
-           (pmod_structure
-              ([ packed_field
-               ; t_prime_type_declaration
-               ; t_type_declaration
-               ; all
-               ; compare
-               ; compare__local
-               ; equal
-               ; equal__local
-               ; hash_fold_t
-               ; hash
-               ; pack ~local:false
-               ; pack ~local:true
-               ]
-               @ extra_items
-               @ [ globalize_packed
-                 ; sexp_of_packed ~stack:false
-                 ; sexp_of_packed ~stack:true
-                 ; packed_of_sexp
-                 ; comparator
-                 ])))
+         ~expr:(pmod_structure (prefix_items @ extra_items @ suffix_items)))
   in
   let packed =
     generate_packed_str

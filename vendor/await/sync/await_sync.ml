@@ -1,15 +1,15 @@
-(** Basic synchronization primitives using [Await]. *)
+(** Basic synchronization primitives using {{!Await_kernel} [Await]}. *)
 
 include Await_sync_intf
 
-(** Synchronization primitives which use {!Sync.t} *)
+(** Synchronization primitives which use {{!Await_kernel.Sync.t} [Sync.t]}. *)
 module Sync = struct
   module Mutex = Mutex.Sync
   module Rwlock = Rwlock.Sync
   module Lazy = Lazy.Sync
 end
 
-(** Synchronization primitives which use {!Await.t} *)
+(** Synchronization primitives which use {{!Await_kernel.Await.t} [Await.t]}. *)
 module Await = struct
   module Atom = Atom
   module Awaitable = Awaitable

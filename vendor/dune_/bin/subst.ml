@@ -1,21 +1,34 @@
 open Import
 
-let is_path_a_source_file path =
-  match Path.extension (Path.source path) with
-  | ".flv"
-  | ".gif"
-  | ".ico"
-  | ".jpeg"
-  | ".jpg"
-  | ".mov"
-  | ".mp3"
-  | ".mp4"
-  | ".otf"
-  | ".pdf"
-  | ".png"
-  | ".ttf"
-  | ".woff" -> false
-  | _ -> true
+let is_path_a_source_file =
+  let skip =
+    let t =
+      lazy
+        (let t = Table.create (module Filename.Extension) 16 in
+         [ ".flv"
+         ; ".gif"
+         ; ".ico"
+         ; ".jpeg"
+         ; ".jpg"
+         ; ".mov"
+         ; ".mp3"
+         ; ".mp4"
+         ; ".otf"
+         ; ".pdf"
+         ; ".png"
+         ; ".ttf"
+         ; ".woff"
+         ]
+         |> List.iter ~f:(fun s ->
+           Table.add_exn t (Filename.Extension.of_string_exn s) ());
+         t)
+    in
+    fun s -> Table.mem (Lazy.force t) s
+  in
+  fun path ->
+    match Path.source path |> Path.extension |> Filename.Extension.Or_empty.extension with
+    | None -> true
+    | Some ext -> not (skip ext)
 ;;
 
 let is_kind_a_source_file path =
@@ -120,8 +133,8 @@ let subst_string s path ~map =
 ;;
 
 let subst_file path ~map opam_package_files =
-  match Io.with_file_in (Path.source path) ~f:Io.read_all_unless_large with
-  | Error () ->
+  match Io.with_file_in (Path.source path) ~f:Fs_io.read_all_unless_large with
+  | Error exn ->
     let hints =
       if Sys.word_size = 32
       then
@@ -133,7 +146,7 @@ let subst_file path ~map opam_package_files =
     in
     User_warning.emit
       ~hints
-      [ Pp.textf "Ignoring large file: %s" (Path.Source.to_string path) ]
+      [ Pp.textf "Ignoring file: %s" (Path.Source.to_string path); Exn.pp exn ]
   | Ok s ->
     let version =
       if Path.Source.Set.mem opam_package_files path
@@ -449,7 +462,7 @@ let subst vcs =
 
 let subst () = Source_tree.nearest_vcs Path.Source.root |> Memo.bind ~f:subst |> Memo.run
 
-(** A string that is "3.20.2" but not expanded by [dune subst] *)
+(** A string that is "3.22.2" but not expanded by [dune subst] *)
 let literal_version = "%%" ^ "VERSION%%"
 
 let doc = "Substitute watermarks in source files."
@@ -524,15 +537,8 @@ let term =
   Path.set_root (Path.External.cwd ());
   Path.Build.set_build_dir (Path.Outside_build_dir.of_string Common.default_build_dir);
   Dune_config.init config ~watch:false;
-  Log.init_disabled ();
-  Dune_engine.Scheduler.Run.go
-    ~on_event:(fun _ _ -> ())
-    (Dune_config.for_scheduler
-       config
-       ~watch_exclusions:[]
-       None
-       ~print_ctrl_c_warning:false)
-    subst
+  Log.init No_log_file;
+  Scheduler_setup.no_build_no_rpc ~config subst
 ;;
 
 let command = Cmd.v info term

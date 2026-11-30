@@ -150,7 +150,7 @@ module Bound : sig
 end
 
 (** Heterogeneous list for [_ Unstring.t] *)
-module Hlist : Heterogeneous_list.S1 with type 'a Element.t := 'a t
+module Hlist : Core.Hlist.S with type 'a elt = 'a t
 
 module Open_on_rhs_intf : sig
   module type S = sig
@@ -187,6 +187,15 @@ module Open_on_rhs_intf : sig
         (NOTE see the note on bounds) *)
     val list : ?sep:unit t -> ?bounds:Bound.t * Bound.t -> 'a t -> 'a list t
 
+    (** [nonempty_list t] is like [list t], except that it requires at least one element,
+        even if [bounds] would allow an empty list otherwise. (NOTE see the note on
+        bounds) *)
+    val nonempty_list
+      :  ?sep:unit t
+      -> ?bounds:Bound.t * Bound.t
+      -> 'a t
+      -> 'a Nonempty_list.t t
+
     (** [fold] is like [list], except that it supports arbitrary folding. (NOTE see the
         note on bounds) *)
     val fold
@@ -202,7 +211,7 @@ module Open_on_rhs_intf : sig
 
     (** [map_hlist ts ~f] concatenates the [ts] parsers, and applies [f] to the resulting
         heterogeneous list of parse results if matched *)
-    val map_hlist : 'shape Hlist.t -> f:('shape Heterogeneous_list.t -> 'a) -> 'a t
+    val map_hlist : 'shape Hlist.t -> f:('shape Core.Hlist.t -> 'a) -> 'a t
 
     (** [option some ~none] is equivalent to
         [choice [ map some ~f:(fun x -> Some x); map none ~f:(fun () -> None) ]] *)
@@ -232,6 +241,16 @@ include
   with module Open_on_rhs_intf := Open_on_rhs_intf
    and type 'a t := 'a t
 
+type 'a unstring := 'a t
+type 'a restring := 'a -> string
+
+module Repeated : sig
+  type t =
+    { sep : unit unstring
+    ; bounds : Bound.t * Bound.t
+    }
+end
+
 module Export : sig
   (** {2 Named parsers for ppx_unstring}
 
@@ -241,30 +260,40 @@ module Export : sig
   val unstring_int : int t
   val unstring_float : float t
   val unstring_bool : bool t
-  val unstring_string : string t
-  val unstring_string_chars : chars:Char_filter.t -> string t
-  val unstring_unit : unit:unit t -> unit t
-  val unstring_list : sep:unit t -> 'a t -> 'a list t
-  val unstring_option : some:('a t -> 'a t) -> none:unit t -> 'a t -> 'a option t
+  val unstring_string : pattern:unit t -> string t
+  val unstring_char : char:Char_filter.t -> char t
+  val unstring_unit : pattern:unit t -> unit t
+  val unstring_list : repeated:Repeated.t -> 'a t -> 'a list t
+  val unstring_option : none:unit t -> 'a t -> 'a option t
 
   (** {2 Named restring functions for ppx_unstring}
 
       These follow the naming convention that ppx_unstring uses for type-directed
       [~restring] lookup. For a type [foo], the ppx looks up [restring_foo]. *)
 
-  val restring_int : int -> string
-  val restring_float : float -> string
-  val restring_bool : bool -> string
-  val restring_string : string -> string
-  val restring_unit : unit:string -> unit -> string
-  val restring_list : sep:string -> ('a -> string) -> 'a list -> string
+  val restring_int : int restring
+  val restring_float : float restring
+  val restring_bool : bool restring
+  val restring_string : string restring
+  val restring_char : char restring
+  val restring_unit : unit:string -> unit restring
+  val restring_list : sep:string -> 'a restring -> 'a list restring
+  val restring_option : none:string -> 'a restring -> 'a option restring
+end
 
-  val restring_option
-    :  some:(('a -> string) -> 'a -> string)
-    -> none:string
-    -> ('a -> string)
-    -> 'a option
-    -> string
+module Export_extra : sig
+  (** {2 Named parsers for ppx_unstring -- module-scoped definitions}
+
+      This module fulfills the same role as [Export], except that it covers types that
+      don't have a toplevel alias, e.g. [_ Nonempty_list.t]. It is separate from [Export]
+      as the module re-export has a greater possibility of introducing confusing
+      shadowing. *)
+  module Nonempty_list : sig
+    val unstring : repeated:Repeated.t -> 'a t -> 'a Nonempty_list.t t
+    val restring : sep:string -> 'a restring -> 'a Nonempty_list.t restring
+
+    include module type of Nonempty_list
+  end
 end
 
 (** A compact, regex-like rendering of the shape of a parser for inspection and snapshot
@@ -273,8 +302,9 @@ end
 
     See [glossary] for the notation used. *)
 module Printable_shape : sig
-  (** A simplified grammar AST. Adjacent single-character terminals are merged into
-      [Literal]s, and nested [Concat]s are flattened. *)
+  (** A simplified grammar AST. Nested [Concat]s and [Union]s are flattened, adjacent
+      single-character terminals are merged into [Literal]s, and function-based character
+      filters equivalent to named filters are replaced by those named filters. *)
   type t =
     | Literal of string
     | Terminal of Char_filter.t
@@ -304,3 +334,13 @@ val to_printable_shape : _ t -> Printable_shape.t
     Shorthand for
     [fun t -> t |> to_printable_shape |> Printable_shape.to_string |> print_endline] *)
 val print_shape : _ t -> unit
+
+module For_ppx : sig
+  (** Runtime dependencies for code generated by ppx_unstring, re-exported so that the
+      generated code does not depend on the modules in scope at the expansion site. *)
+
+  module List = List
+  module Sexp = Sexp
+  module Staged = Staged
+  module String = String
+end

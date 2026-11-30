@@ -251,21 +251,21 @@ module _ : sig
     [@@@ocaml.warning "-32"]
 
     val compare_foo : foo -> (foo[@merlin.hide]) -> int
-    val compare_foo__local : local_ foo -> local_ (foo[@merlin.hide]) -> int
+    val compare_foo__local : foo @ local -> (foo[@merlin.hide]) @ local -> int
     val compare_foo__immediate : foo__immediate -> (foo__immediate[@merlin.hide]) -> int
 
     val compare_foo__immediate__local
-      :  local_ foo__immediate
-      -> local_ (foo__immediate[@merlin.hide])
+      :  foo__immediate @ local
+      -> (foo__immediate[@merlin.hide]) @ local
       -> int
 
     val compare_bar : bar -> (bar[@merlin.hide]) -> int
-    val compare_bar__local : local_ bar -> local_ (bar[@merlin.hide]) -> int
+    val compare_bar__local : bar @ local -> (bar[@merlin.hide]) @ local -> int
     val compare_bar__immediate : bar__immediate -> (bar__immediate[@merlin.hide]) -> int
 
     val compare_bar__immediate__local
-      :  local_ bar__immediate
-      -> local_ (bar__immediate[@merlin.hide])
+      :  bar__immediate @ local
+      -> (bar__immediate[@merlin.hide]) @ local
       -> int
 
     val sexp_of_foo : foo -> Sexplib0.Sexp.t
@@ -297,18 +297,18 @@ end = struct
     and _ = sexp_of_bar__immediate
 
     let compare_foo__local =
-      (compare_bool__local : local_ foo -> local_ (foo[@merlin.hide]) -> int)
+      (compare_bool__local : foo @ local -> (foo[@merlin.hide]) @ local -> int)
 
     and compare_foo__immediate__local =
       (compare_bool__local
-       : local_ foo__immediate -> local_ (foo__immediate[@merlin.hide]) -> int)
+       : foo__immediate @ local -> (foo__immediate[@merlin.hide]) @ local -> int)
 
     and compare_bar__local =
-      (compare_int__local : local_ bar -> local_ (bar[@merlin.hide]) -> int)
+      (compare_int__local : bar @ local -> (bar[@merlin.hide]) @ local -> int)
 
     and compare_bar__immediate__local =
       (compare_int__local
-       : local_ bar__immediate -> local_ (bar__immediate[@merlin.hide]) -> int)
+       : bar__immediate @ local -> (bar__immediate[@merlin.hide]) @ local -> int)
     ;;
 
     let _ = compare_foo__local

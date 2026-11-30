@@ -1,0 +1,7 @@
+(library
+ (name immediate)
+ (public_name immediate)
+ (libraries core core_extended.immediate_kernel int_repr core_kernel.iobuf ox
+   core_kernel.pooled_hashtbl ppx_stable_witness.stable_witness unboxed)
+ (preprocess
+  (pps ppx_jane ppx_for_loop)))

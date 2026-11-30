@@ -1,0 +1,45 @@
+(library
+ (foreign_stubs
+  (language c)
+  (names ox_kernel_stubs))
+ (name ox_kernel)
+ (public_name ox.kernel)
+ (js_of_ocaml
+  (javascript_files runtime.js))
+ (ocamlopt_flags :standard -O3 -flambda2-inline-max-depth 10
+   -flambda2-join-algorithm n-way)
+ (libraries base base_bigstring unboxed.float32_u unboxed.float_u
+   unboxed.int32_u unboxed.int64_u native_witness.kernel unboxed.nativeint_u
+   ocaml_intrinsics_kernel unboxed.packed_float_option unboxed.percent_u
+   ppx_box.lib ppx_size.lib stdlib_stable unboxed_datatypes)
+ (preprocess
+  (pps ppx_box ppx_inline_functor ppx_compare base_quickcheck.ppx_quickcheck
+    -compare-require-explicit-locality ppx_globalize ppx_pipebang
+    base_quickcheck.ppx_quickcheck ppx_sexp_conv ppx_shorthand ppx_template))
+ (wasm_of_ocaml
+  (javascript_files runtime.js)
+  (wasm_files runtime.wat)))
+
+(rule
+ (targets u8.mli.diff-for-review)
+ (alias default)
+ (deps i8.mli u8.mli)
+ (action
+  (bash
+    "%{bin:patdiff-for-review} %{bin:patdiff} %{deps} -context 2 > %{targets}")))
+
+(rule
+ (targets u16.mli.diff-for-review)
+ (alias default)
+ (deps i16.mli u16.mli)
+ (action
+  (bash
+    "%{bin:patdiff-for-review} %{bin:patdiff} %{deps} -context 2 > %{targets}")))
+
+(rule
+ (targets i16.mli.diff-for-review)
+ (alias default)
+ (deps i8.mli i16.mli)
+ (action
+  (bash
+    "%{bin:patdiff-for-review} %{bin:patdiff} %{deps} -context 2 > %{targets}")))

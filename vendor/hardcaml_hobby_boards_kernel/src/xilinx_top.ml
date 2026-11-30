@@ -82,9 +82,11 @@ let generate_xdc_pins (pins : Pin.t list) board =
     | Some pin -> pin
   in
   let pin_to_xdc (pin : Pin.t) =
+    let pullup = if pin.pullup then " PULLUP TRUE" else "" in
     [%rope
       "set_property -dict { PACKAGE_PIN %{pin.loc#String} IOSTANDARD \
-       %{pin.iostandard#Iostandard} } [ get_ports { %{pin.name#String} } ];\n"]
+       %{pin.iostandard#Iostandard}%{pullup#String} } [ get_ports { %{pin.name#String} \
+       } ];\n"]
   in
   let port_to_xdc p =
     let width = Signal.width p in

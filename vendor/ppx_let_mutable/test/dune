@@ -1,0 +1,6 @@
+(library
+ (name ppx_let_mutable_test)
+ (public_name ppx_let_mutable.test)
+ (libraries base expect_test_helpers_base)
+ (preprocess
+  (pps ppx_let_mutable ppx_expect)))

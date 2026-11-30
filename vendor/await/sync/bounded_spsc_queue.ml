@@ -5,7 +5,7 @@ open Portable_kernel
 type 'a inner =
   { (* The first cache line is for the consumer. It has 7 fields, plus a header word *)
     mutable rd_index : int [@atomic]
-  ; mutable wr_index_cache : int
+  ; mutable rd_limit_cache : int
   ; rd_contents : 'a portended or_null array
   ; rd_capacity : int
   ; mutable wr_trigger : Trigger.Source.t [@atomic]
@@ -13,9 +13,9 @@ type 'a inner =
   ; _pad07 : int
   ; (* The second cache line is for the producer. It has 8 fields: *)
     mutable wr_index : int [@atomic]
-  ; wr_capacity : int
-  ; mutable rd_index_cache : int
+  ; mutable wr_limit_cache : int
   ; wr_contents : 'a portended or_null array
+  ; wr_capacity : int
   ; mutable rd_trigger : Trigger.Source.t [@atomic]
   ; _pad13 : int
   ; _pad14 : int
@@ -49,17 +49,17 @@ let create ~(capacity : int) =
       let contents = Array.create ~len:(Int.ceil_pow2 capacity) Null in
       { inner =
           { rd_index = 0
-          ; wr_index_cache = 0
-          ; wr_trigger = Trigger.(source (create ()))
+          ; rd_limit_cache = 0
           ; rd_contents = contents
           ; rd_capacity = capacity
+          ; wr_trigger = Trigger.(source (create ()))
           ; _pad06 = 0
           ; _pad07 = 0
           ; wr_index = 0
-          ; rd_index_cache = 0
-          ; rd_trigger = Trigger.(source (create ()))
+          ; wr_limit_cache = capacity
           ; wr_contents = contents
           ; wr_capacity = capacity
+          ; rd_trigger = Trigger.(source (create ()))
           ; _pad13 = 0
           ; _pad14 = 0
           ; _pad15 = 0
@@ -81,25 +81,29 @@ let%test_unit "['a t] is 15 words (16 including the header)" =
 let wr_mask t = Array.length t.inner.wr_contents - 1
 let rd_mask t = Array.length t.inner.rd_contents - 1
 
-type 'a pushed_or_full =
-  | Pushed
-  | Full of 'a
-[@@or_null]
+module Pushed_or_full = struct
+  type 'a t =
+    | Pushed
+    | Full of 'a
+  [@@or_null] [@@deriving sexp_of]
+end
 
-(** Try to push a value to the tail (producer end) of the queue. Returns [Pushed] if the
-    value was pushed, or [Full value] if the queue was full, containing the value that was
-    passed *)
-let try_push t a =
+[%%template
+[@@@kind_set.define supported = ((_ : (_ : value)), (_ : (_ : value mod non_pointer)))]
+
+let try_push_without_signal (type a : k mod non_float) (t : (a, _) t) a
+  : _ Pushed_or_full.t
+  =
   let current_wr_index = Atomic.Loc.get [%atomic.loc t.inner.wr_index] in
   (* SAFETY: It is safe to [Obj.magic_uncontended] to read and write
-     [t.inner.rd_index_cache] here because only the producer can touch
-     [t.inner.rd_index_cache] *)
-  if current_wr_index
-     = (Obj.magic_uncontended t.inner).rd_index_cache + t.inner.wr_capacity
+     [t.inner.wr_limit_cache] here because only the producer can touch
+     [t.inner.wr_limit_cache] *)
+  if current_wr_index = (Obj.magic_uncontended t.inner).wr_limit_cache
      &&
-     let head = Atomic.Loc.get [%atomic.loc t.inner.rd_index] in
-     (Obj.magic_uncontended t.inner).rd_index_cache <- head;
-     current_wr_index = head + t.inner.wr_capacity
+     let capacity = t.inner.wr_capacity in
+     let wr_limit = Atomic.Loc.get [%atomic.loc t.inner.rd_index] + capacity in
+     (Obj.magic_uncontended t.inner).wr_limit_cache <- wr_limit;
+     current_wr_index = wr_limit
   then Full a
   else (
     let idx = current_wr_index land wr_mask t in
@@ -108,6 +112,7 @@ let try_push t a =
     Array.unsafe_set arr idx (This { portended = a });
     Atomic.Loc.set [%atomic.loc t.inner.wr_index] (current_wr_index + 1);
     Pushed)
+[@@kind k = supported]
 ;;
 
 type ('a, 'r) res =
@@ -120,10 +125,25 @@ let[@inline] push_success (type r) t (res : (unit, r) res) : r =
   match res with
   | Or_canceled -> Completed ()
   | Terminated -> ()
+[@@kind _ = supported]
+;;
+
+let[@inline] try_push t a : _ Pushed_or_full.t =
+  let a =
+    (* SAFETY: The API ensures that the value is restricted to [once] when it is read out
+       of the queue. *)
+    (Obj.magic_many [@mode portable contended unique]) a
+  in
+  match (try_push_without_signal [@kind k]) t a with
+  | Pushed ->
+    (push_success [@kind k]) t Terminated;
+    Pushed
+  | Full a -> Full a
+[@@kind k = supported]
 ;;
 
 let[@inline never] rec push_slow_path
-  : type (a : value mod non_float) r.
+  : type (a : k mod non_float) r.
     Await.t @ local
     -> Cancellation.t @ local
     -> (a, _) t @ local
@@ -141,7 +161,7 @@ let[@inline never] rec push_slow_path
   let trigger = Trigger.create () in
   Atomic.Loc.set [%atomic.loc t.inner.wr_trigger] (Trigger.source trigger);
   (* Once the trigger was installed, try to push again (in case a consumer raced us) *)
-  match try_push t a with
+  match try_push_without_signal t a with
   | Pushed ->
     (* A consumer raced us going to sleep! We can just return (because [try_push]
        succeeded) *)
@@ -158,10 +178,11 @@ let[@inline never] rec push_slow_path
         then Canceled
         else
           (* No need for a backoff here; we just got woken up from an await *)
-          push_slow_path w cancellation t a res
+          (push_slow_path [@kind k]) w cancellation t a res
       | Terminated ->
         (* No need for a backoff here; we just got woken up from an await *)
-        push_slow_path w cancellation t a res)
+        (push_slow_path [@kind k]) w cancellation t a res)
+[@@kind k = supported]
 ;;
 
 let[@inline] push_fast_path w cancellation t a res =
@@ -170,28 +191,32 @@ let[@inline] push_fast_path w cancellation t a res =
        of the queue *)
     (Obj.magic_many [@mode portable contended unique]) a
   in
-  match try_push t a with
-  | Pushed -> push_success t res [@nontail]
-  | Full a -> push_slow_path w cancellation t a res
+  match (try_push_without_signal [@kind k]) t a with
+  | Pushed -> (push_success [@kind k]) t res [@nontail]
+  | Full a -> (push_slow_path [@kind k]) w cancellation t a res
+[@@kind k = supported]
 ;;
 
-let push w t a = push_fast_path w Cancellation.never t a Terminated
-let push_or_cancel w c t a = push_fast_path w c t a Or_canceled
+let push w t a = (push_fast_path [@kind k]) w Cancellation.never t a Terminated
+[@@kind k = supported]
+;;
+
+let push_or_cancel w c t a = (push_fast_path [@kind k]) w c t a Or_canceled
+[@@kind k = supported]
+;;
 
 (* *)
 
-(** Try to pop a value off the head (consumer end) of the queue. Returns [This value] if a
-    value was popped, or [Null] if the queue was empty *)
-let try_pop t =
+let try_pop_without_signal (type a : k mod non_float) (t : (a, _) t) =
   let current_rd_index = Atomic.Loc.get [%atomic.loc t.inner.rd_index] in
   (* SAFETY: It is safe to [Obj.magic_uncontended] to read and write
-     [t.inner.wr_index_cache] here because only the consumer can touch
-     [t.inner.wr_index_cache] *)
-  if (Obj.magic_uncontended t.inner).wr_index_cache = current_rd_index
+     [t.inner.rd_limit_cache] here because only the consumer can touch
+     [t.inner.rd_limit_cache] *)
+  if (Obj.magic_uncontended t.inner).rd_limit_cache = current_rd_index
      &&
-     let tail = Atomic.Loc.get [%atomic.loc t.inner.wr_index] in
-     (Obj.magic_uncontended t.inner).wr_index_cache <- tail;
-     tail = current_rd_index
+     let rd_limit = Atomic.Loc.get [%atomic.loc t.inner.wr_index] in
+     (Obj.magic_uncontended t.inner).rd_limit_cache <- rd_limit;
+     rd_limit = current_rd_index
   then Null
   else (
     let index = current_rd_index land rd_mask t in
@@ -199,9 +224,14 @@ let try_pop t =
     (Obj.magic_uncontended t.inner.rd_contents).(index) <- Null;
     Atomic.Loc.set [%atomic.loc t.inner.rd_index] (current_rd_index + 1);
     value)
+[@@kind k = supported]
 ;;
 
-let[@inline] pop_success (type a r) t (value : a @ contended portable) (res : (a, r) res)
+let[@inline] pop_success
+  (type (a : k mod non_float) r)
+  t
+  (value : a @ contended portable)
+  (res : (a, r) res)
   : r @ contended once portable unique
   =
   (* Upon successfully popping from the queue, remove and signal a sleeping producer (if
@@ -215,10 +245,22 @@ let[@inline] pop_success (type a r) t (value : a @ contended portable) (res : (a
   match res with
   | Or_canceled -> Completed value
   | Terminated -> value
+[@@kind k = supported]
+;;
+
+let[@inline] try_pop
+  : type (a : k mod non_float).
+    a Consumer.t @ local -> a or_null @ contended once portable unique
+  =
+  fun t ->
+  match (try_pop_without_signal [@kind k]) t with
+  | This { portended = value } -> This ((pop_success [@kind k]) t value Terminated)
+  | Null -> Null
+[@@kind k = supported]
 ;;
 
 let[@inline never] rec pop_slow_path
-  : type (a : value mod non_float) r.
+  : type (a : k mod non_float) r.
     _ @ local
     -> _ @ local
     -> (a, _) t @ local
@@ -230,7 +272,7 @@ let[@inline never] rec pop_slow_path
   let trigger = Trigger.create () in
   Atomic.Loc.set [%atomic.loc t.inner.rd_trigger] (Trigger.source trigger);
   (* Once the trigger was installed, try to pop again (in case a producer raced us) *)
-  match try_pop t with
+  match try_pop_without_signal t with
   | This { portended = value } ->
     (* A producer raced us going to sleep! We can just return the (successful) result of
        the pop. *)
@@ -247,22 +289,35 @@ let[@inline never] rec pop_slow_path
         then Canceled
         else
           (* No need for a backoff here; we just got woken up from an await *)
-          pop_slow_path w cancellation t res
+          (pop_slow_path [@kind k]) w cancellation t res
       | Terminated ->
         (* No need for a backoff here; we just got woken up from an await *)
-        pop_slow_path w cancellation t res)
+        (pop_slow_path [@kind k]) w cancellation t res)
+[@@kind k = supported]
 ;;
 
 let[@inline] pop_fast_path w cancellation t res =
-  match try_pop t with
-  | This { portended = value } -> pop_success t value res [@nontail]
-  | Null -> pop_slow_path w cancellation t res
+  match (try_pop_without_signal [@kind k]) t with
+  | This { portended = value } -> (pop_success [@kind k]) t value res [@nontail]
+  | Null -> (pop_slow_path [@kind k]) w cancellation t res
+[@@kind k = supported]
 ;;
 
-let pop w t = pop_fast_path w Cancellation.never t Terminated
-let pop_or_cancel w c t = pop_fast_path w c t Or_canceled
+let pop w t = (pop_fast_path [@kind k]) w Cancellation.never t Terminated
+[@@kind k = supported]
+;;
+
+let pop_or_cancel w c t = (pop_fast_path [@kind k]) w c t Or_canceled
+[@@kind k = supported]
+;;]
 
 (* *)
 
 let capacity t = t.inner.rd_capacity
 let equal a b = phys_equal a.inner b.inner
+
+let approximate_length t =
+  let rd_index = Atomic.Loc.get [%atomic.loc t.inner.rd_index] in
+  let wr_index = Atomic.Loc.get [%atomic.loc t.inner.wr_index] in
+  wr_index - rd_index
+;;

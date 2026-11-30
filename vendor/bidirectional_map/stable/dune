@@ -4,4 +4,4 @@
    bidirectional_map_interfaces_stable bin_prot.shape core
    ppx_stable_witness.stable_witness)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

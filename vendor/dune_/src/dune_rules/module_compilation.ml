@@ -17,7 +17,7 @@ let force_read_cmi ~obj_dir ~version ~src ~cm_kind module_ : _ Command.Args.t =
   | true, Ocaml _ -> S [ A "-cmi-file"; Dep cmi_file ]
   | _ ->
     S
-      [ As [ "-intf-suffix"; Path.extension src ]
+      [ As [ "-intf-suffix"; Filename.Extension.Or_empty.to_string (Path.extension src) ]
       ; Hidden_deps (Dep.Set.of_files [ cmi_file ])
       ]
 ;;
@@ -30,19 +30,66 @@ let opens modules m =
   Command.Args.As (Modules.With_vlib.local_open modules m |> Ocaml_flags.open_flags)
 ;;
 
-let other_cm_files ~opaque ~cm_kind ~obj_dir =
+let add_rule ?mode ?loc ~can_go_in_shared_cache sctx ~dir build =
+  let build =
+    if can_go_in_shared_cache
+    then
+      Action_builder.With_targets.map
+        build
+        ~f:(Action.Full.add_can_go_in_shared_cache true)
+    else build
+  in
+  Super_context.add_rule sctx ?mode ?loc ~dir build
+;;
+
+let other_cm_files
+      ~opaque
+      ~cm_kind
+      ~obj_dir
+      ~cms_cmt_dependency
+      ~bin_annot
+      ~bin_annot_cms
+      ~is_ox
+  =
   List.concat_map ~f:(fun m ->
     let cmi_kind = Lib_mode.Cm_kind.cmi cm_kind in
     let deps = [ Path.build (Obj_dir.Module.cm_file_exn obj_dir m ~kind:cmi_kind) ] in
-    if Module.has m ~ml_kind:Impl && cm_kind = Ocaml Cmx && not opaque
-    then (
-      let cmx = Obj_dir.Module.cm_file_exn obj_dir m ~kind:(Ocaml Cmx) in
-      Path.build cmx :: deps)
-    else if Module.has m ~ml_kind:Impl && cm_kind = Melange Cmj
-    then (
-      let cmj = Obj_dir.Module.cm_file_exn obj_dir m ~kind:(Melange Cmj) in
-      Path.build cmj :: deps)
-    else deps)
+    let deps =
+      if Module.has m ~ml_kind:Impl && cm_kind = Ocaml Cmx && not opaque
+      then (
+        let cmx = Obj_dir.Module.cm_file_exn obj_dir m ~kind:(Ocaml Cmx) in
+        Path.build cmx :: deps)
+      else if Module.has m ~ml_kind:Impl && cm_kind = Melange Cmj
+      then (
+        let cmj = Obj_dir.Module.cm_file_exn obj_dir m ~kind:(Melange Cmj) in
+        Path.build cmj :: deps)
+      else deps
+    in
+    (* Add .cms/.cmt dependencies when enabled. Like .cmx dependencies, these are
+       skipped when -opaque is used. *)
+    let cms_cmt_deps =
+      let open Workspace.Context.Cms_cmt_dependency in
+      match cms_cmt_dependency with
+      | No_dependency -> []
+      | Depends_on_cms when bin_annot_cms && is_ox && not opaque ->
+        (* We pass as [cm_kind] [Ocaml Cmx/Cmi] but the specific [cm_kind]
+           doesn't matter here: .cms/.cmt files are stored in byte_dir
+           regardless (see [Obj_dir.Module.cms_file]). *)
+        List.filter_opt
+          [ Obj_dir.Module.cms_file obj_dir m ~ml_kind:Impl ~cm_kind:(Ocaml Cmx)
+          ; Obj_dir.Module.cms_file obj_dir m ~ml_kind:Intf ~cm_kind:(Ocaml Cmi)
+          ]
+        |> List.map ~f:Path.build
+      | Depends_on_cms -> []
+      | Depends_on_cmt when bin_annot && is_ox && not opaque ->
+        List.filter_opt
+          [ Obj_dir.Module.cmt_file obj_dir m ~ml_kind:Impl ~cm_kind:(Ocaml Cmx)
+          ; Obj_dir.Module.cmt_file obj_dir m ~ml_kind:Intf ~cm_kind:(Ocaml Cmi)
+          ]
+        |> List.map ~f:Path.build
+      | Depends_on_cmt -> []
+    in
+    cms_cmt_deps @ deps)
 ;;
 
 let copy_interface ~sctx ~dir ~obj_dir ~cm_kind m =
@@ -51,8 +98,14 @@ let copy_interface ~sctx ~dir ~obj_dir ~cm_kind m =
     (Module.visibility m <> Visibility.Private
      && Obj_dir.need_dedicated_public_dir obj_dir)
     (fun () ->
+       let can_go_in_shared_cache =
+         match cm_kind with
+         | Lib_mode.Cm_kind.Melange _ -> true
+         | Lib_mode.Cm_kind.Ocaml _ -> false
+       in
        let cmi_kind = Lib_mode.Cm_kind.cmi cm_kind in
-       Super_context.add_rule
+       add_rule
+         ~can_go_in_shared_cache
          sctx
          ~dir
          (Action_builder.symlink
@@ -60,13 +113,39 @@ let copy_interface ~sctx ~dir ~obj_dir ~cm_kind m =
             ~dst:(Obj_dir.Module.cm_public_file_exn obj_dir m ~kind:cmi_kind)))
 ;;
 
+let melange_js_basename m =
+  match Module.file ~ml_kind:Impl m with
+  | Some s ->
+    (* we aren't using Filename.extension because we want to handle
+       filenames such as foo.pp.ml *)
+    (match String.lsplit2 (Path.basename s) ~on:'.' with
+     | None ->
+       Code_error.raise
+         "could not extract module name from file path"
+         [ "module", Module.to_dyn m ]
+     | Some (module_name, _) -> module_name)
+  | None ->
+    Code_error.raise
+      "could not find melange source from module"
+      [ "module", Module.to_dyn m ]
+;;
+
 let melange_args (cctx : Compilation_context.t) (cm_kind : Lib_mode.Cm_kind.t) module_ =
   match cm_kind with
   | Ocaml (Cmi | Cmo | Cmx) | Melange Cmi -> []
   | Melange Cmj ->
-    let bs_package_name, bs_package_output =
+    let melange_extension_version =
+      let scope = Compilation_context.scope cctx in
+      let dune_project = Scope.project scope in
+      Dune_project.find_extension_version dune_project Dune_lang.Melange.syntax
+      |> Option.value_exn
+    in
+    let mel_package_name, mel_package_output =
       let package_output =
-        Module.file ~ml_kind:Impl module_ |> Option.value_exn |> Path.parent_exn
+        Module.source ~ml_kind:Impl module_
+        |> Option.value_exn
+        |> Module.File.original_path
+        |> Path.parent_exn
       in
       match Compilation_context.melange_package_name cctx with
       | None -> [], package_output
@@ -84,15 +163,29 @@ let melange_args (cctx : Compilation_context.t) (cm_kind : Lib_mode.Cm_kind.t) m
           |> Path.Local.to_string
           |> Path.Build.relative build_dir
         in
-        ( [ Command.Args.A "--bs-package-name"; A (Lib_name.to_string lib_name) ]
+        ( [ Command.Args.A
+              (if melange_extension_version >= (1, 0)
+               then "--mel-package-name"
+               else "--bs-package-name")
+          ; A (Lib_name.to_string lib_name)
+          ]
         , Path.build dir )
     in
-    Command.Args.A "--bs-stop-after-cmj"
-    :: A "--bs-package-output"
-    :: Command.Args.Path bs_package_output
-    :: A "--bs-module-name"
-    :: A (Melange.js_basename module_)
-    :: bs_package_name
+    if melange_extension_version >= (1, 0)
+    then
+      Command.Args.A "--mel-stop-after-cmj"
+      :: A "--mel-package-output"
+      :: Command.Args.Path mel_package_output
+      :: A "--mel-module-name"
+      :: A (melange_js_basename module_)
+      :: mel_package_name
+    else
+      Command.Args.A "--bs-stop-after-cmj"
+      :: A "--bs-package-output"
+      :: Command.Args.Path mel_package_output
+      :: A "--bs-module-name"
+      :: A (melange_js_basename module_)
+      :: mel_package_name
 ;;
 
 let build_cm
@@ -111,7 +204,11 @@ let build_cm
   let ctx = Super_context.context sctx in
   let mode = Lib_mode.of_cm_kind cm_kind in
   let sandbox =
-    let default = Compilation_context.sandbox cctx in
+    let default =
+      match mode with
+      | Melange -> Sandbox_config.needs_sandboxing
+      | Ocaml _ -> Compilation_context.sandbox cctx
+    in
     match Module.kind m with
     | Root ->
       (* This is need to guarantee that no local modules shadow the modules
@@ -138,6 +235,7 @@ let build_cm
    let* compiler = compiler in
    let ml_kind = Lib_mode.Cm_kind.source cm_kind in
    let+ src = Module.file m ~ml_kind in
+   let original = Module.source_without_pp m ~ml_kind in
    let dst = Obj_dir.Module.cm_file_exn obj_dir m ~kind:cm_kind in
    let obj =
      Obj_dir.Module.obj_file obj_dir m ~kind:(Ocaml Cmx) ~ext:ocaml.lib_config.ext_obj
@@ -148,7 +246,9 @@ let build_cm
      then
        (* CR-someday Alizter: We should use the correct precompiled cmi here.
           Currently, we don't have easy access to it. *)
-       Memo.return (Command.Args.As [ "-intf-suffix"; Path.extension src ])
+       Memo.return
+         (Command.Args.As
+            [ "-intf-suffix"; Filename.Extension.Or_empty.to_string (Path.extension src) ])
      else (
        (* If we're compiling an implementation, then the cmi is present *)
        let public_vlib_module = Module.kind m = Impl_vmodule in
@@ -189,8 +289,22 @@ let build_cm
    let other_cm_files =
      let dep_graph = Ml_kind.Dict.get (Compilation_context.dep_graphs cctx) ml_kind in
      let module_deps = Dep_graph.deps_of dep_graph m in
+     let cms_cmt_dependency = Compilation_context.cms_cmt_dependency cctx in
+     let bin_annot = Compilation_context.bin_annot cctx in
+     let bin_annot_cms = Compilation_context.bin_annot_cms cctx in
+     let is_ox = Ocaml_config.ox ocaml.ocaml_config in
      Action_builder.dyn_paths_unit
-       (Action_builder.map module_deps ~f:(other_cm_files ~opaque ~cm_kind ~obj_dir))
+       (Action_builder.map
+          module_deps
+          ~f:
+            (other_cm_files
+               ~opaque
+               ~cm_kind
+               ~obj_dir
+               ~cms_cmt_dependency
+               ~bin_annot
+               ~bin_annot_cms
+               ~is_ox))
    in
    let cmt_args =
      match cm_kind with
@@ -211,20 +325,44 @@ let build_cm
          S [ Hidden_targets [ fn ]; As annots ])
        else Command.Args.empty
    in
+   let cms_args =
+     match cm_kind with
+     | Ocaml Cmx | Melange _ -> Command.Args.empty
+     | Ocaml (Cmi | Cmo) ->
+       if Compilation_context.bin_annot_cms cctx && Ocaml_config.ox ocaml.ocaml_config
+       then (
+         match Obj_dir.Module.cms_file obj_dir m ~cm_kind ~ml_kind with
+         | None -> Command.Args.empty
+         | Some fn -> S [ Hidden_targets [ fn ]; As [ "-bin-annot-cms" ] ])
+       else Command.Args.empty
+   in
    let opaque_arg : _ Command.Args.t =
      let intf_only = cm_kind = Ocaml Cmi && not (Module.has m ~ml_kind:Impl) in
      if opaque || (intf_only && Ocaml.Version.supports_opaque_for_mli ocaml.version)
      then A "-opaque"
      else Command.Args.empty
    in
-   let flags, sandbox =
-     let flags =
-       Command.Args.dyn (Ocaml_flags.get (Compilation_context.flags cctx) mode)
-     in
+   let as_parameter_arg = if Module.kind m = Parameter then [ "-as-parameter" ] else [] in
+   let as_argument_for =
+     Command.Args.dyn
+       (let open Action_builder.O in
+        let impl = Compilation_context.implements cctx in
+        let+ argument = Resolve.Memo.read @@ Virtual_rules.implements_parameter impl m in
+        match argument with
+        | None -> []
+        | Some parameter -> [ "-as-argument-for"; Module_name.to_string parameter ])
+   in
+   let parameters =
+     Command.Args.dyn
+       (let open Action_builder.O in
+        Resolve.Memo.read (Compilation_context.parameters cctx)
+        >>| List.concat_map ~f:(fun m -> [ "-parameter"; Module_name.to_string m ]))
+   in
+   let flags = Command.Args.dyn (Ocaml_flags.get (Compilation_context.flags cctx) mode) in
+   let pp_flags, sandbox =
      match Module.pp_flags m with
-     | None -> flags, sandbox
-     | Some (pp, sandbox') ->
-       S [ flags; Command.Args.dyn pp ], Sandbox_config.inter sandbox sandbox'
+     | None -> Command.Args.empty, sandbox
+     | Some (pp, sandbox') -> Command.Args.dyn pp, Sandbox_config.inter sandbox sandbox'
    in
    let output =
      match phase with
@@ -249,7 +387,13 @@ let build_cm
      Obj_dir.all_obj_dirs obj_dir ~mode
      |> List.concat_map ~f:(fun p -> [ Command.Args.A "-I"; Path (Path.build p) ])
    in
-   Super_context.add_rule
+   let can_go_in_shared_cache =
+     match cm_kind with
+     | Lib_mode.Cm_kind.Melange _ -> true
+     | Lib_mode.Cm_kind.Ocaml _ -> false
+   in
+   add_rule
+     ~can_go_in_shared_cache
      sctx
      ~dir:
        (let dune_version =
@@ -264,27 +408,30 @@ let build_cm
             ~dir:(Path.build (Context.build_dir ctx))
             compiler
             [ flags
+            ; pp_flags
             ; cmt_args
+            ; cms_args
             ; Command.Args.S obj_dirs
             ; Command.Args.as_any
                 (Lib_mode.Cm_kind.Map.get (Compilation_context.includes cctx) cm_kind)
             ; extra_args
+            ; As as_parameter_arg
+            ; as_argument_for
+            ; parameters
             ; S (melange_args cctx cm_kind m)
             ; A "-no-alias-deps"
             ; opaque_arg
             ; As (Fdo.phase_flags phase)
             ; opens
-            ; As
-                (match Compilation_context.stdlib cctx with
-                 | None -> []
-                 | Some _ ->
-                   (* XXX why aren't these just normal library flags? *)
-                   [ "-nopervasives"; "-nostdlib" ])
             ; A "-o"
             ; Target output
             ; A "-c"
             ; Command.Ml_kind.flag ml_kind
             ; Dep src
+            ; (* We add a hidden dependency on the original, pre-PPX source
+                 file, which the compiler wants to find to display error
+                 location snippets. *)
+              Hidden_deps (Dep.Set.of_files (Option.to_list original))
             ; other_targets
             ]
       >>| Action.Full.add_sandbox sandbox))
@@ -344,9 +491,18 @@ let build_module ?(force_write_cmi = false) ?(precompiled_cmi = false) cctx m =
             Super_context.add_rule sctx ~dir action_with_targets)))
   in
   Memo.when_ melange (fun () ->
-    let* () = build_cm ~cm_kind:(Melange Cmj) ~phase:None in
-    Memo.when_ (not precompiled_cmi) (fun () ->
-      build_cm ~cm_kind:(Melange Cmi) ~phase:None))
+    let* () = build_cm ~cm_kind:(Melange Cmj) ~phase:None
+    and* () =
+      Memo.when_ (not precompiled_cmi) (fun () ->
+        build_cm ~cm_kind:(Melange Cmi) ~phase:None)
+    in
+    let project = Compilation_context.scope cctx |> Scope.project in
+    let dir = Compilation_context.dir cctx in
+    let predicate_dir =
+      let obj_dir = Compilation_context.obj_dir cctx in
+      Obj_dir.melange_dir obj_dir
+    in
+    Alias_builder.define_all_alias ~project ~predicate_dir ~js_targets:[] dir)
 ;;
 
 let ocamlc_i ~deps cctx (m : Module.t) ~output =
@@ -417,9 +573,10 @@ module Alias_module = struct
   type t =
     { aliases : alias list
     ; shadowed : Module_name.t list
+    ; instances : Parameterised_instances.t
     }
 
-  let to_ml { aliases; shadowed } =
+  let to_ml { aliases; shadowed; instances } =
     let b = Buffer.create 16 in
     Buffer.add_string b "(* generated by dune *)\n";
     List.iter aliases ~f:(fun { canonical_path; local_name; obj_name } ->
@@ -437,10 +594,11 @@ module Alias_module = struct
         b
         "\nmodule %s = struct end\n[@@deprecated \"this module is shadowed\"]\n"
         (Module_name.to_string shadowed));
+    Parameterised_instances.print_instances b instances;
     Buffer.contents b
   ;;
 
-  let of_modules project modules group =
+  let of_modules project modules group instances =
     let aliases =
       Modules.Group.for_alias group
       |> List.map ~f:(fun (local_name, m) ->
@@ -457,28 +615,28 @@ module Alias_module = struct
         | Alias _ -> []
         | _ -> [ Module.name (Modules.Group.alias group) ])
     in
-    { aliases; shadowed }
+    { aliases; shadowed; instances }
   ;;
 end
 
 let build_alias_module cctx group =
-  let alias_file () =
-    let project = Compilation_context.scope cctx |> Scope.project in
-    let modules = Compilation_context.modules cctx in
-    Alias_module.of_modules project modules group |> Alias_module.to_ml
-  in
   let alias_module = Modules.Group.alias group in
-  let cctx = Compilation_context.for_alias_module cctx alias_module in
-  let sctx = Compilation_context.super_context cctx in
-  let file = Option.value_exn (Module.file alias_module ~ml_kind:Impl) in
-  let dir = Compilation_context.dir cctx in
   let* () =
+    let alias_file =
+      let open Action_builder.O in
+      let+ instances = Compilation_context.instances cctx in
+      let project = Compilation_context.scope cctx |> Scope.project in
+      let modules = Compilation_context.modules cctx in
+      Alias_module.of_modules project modules group instances |> Alias_module.to_ml
+    in
+    let dir = Compilation_context.dir cctx in
+    let sctx = Compilation_context.super_context cctx in
     Super_context.add_rule
       ~loc:Loc.none
       sctx
       ~dir
-      (Action_builder.delayed alias_file
-       |> Action_builder.write_file_dyn (Path.as_in_build_dir_exn file))
+      (let file = Option.value_exn (Module.file alias_module ~ml_kind:Impl) in
+       Action_builder.write_file_dyn (Path.as_in_build_dir_exn file) alias_file)
   in
   let cctx = Compilation_context.for_alias_module cctx alias_module in
   build_module cctx alias_module
@@ -496,9 +654,15 @@ let root_source entries =
 ;;
 
 let build_root_module cctx root_module =
-  let entries = Compilation_context.root_module_entries cctx in
-  let cctx = Compilation_context.for_root_module cctx root_module in
+  let for_ = Compilation_context.for_ cctx in
   let sctx = Compilation_context.super_context cctx in
+  let entries =
+    Root_module.entries
+      sctx
+      ~requires_compile:(Compilation_context.requires_compile cctx)
+      ~for_
+  in
+  let cctx = Compilation_context.for_root_module cctx root_module in
   let file = Option.value_exn (Module.file root_module ~ml_kind:Impl) in
   let dir = Compilation_context.dir cctx in
   let* () =
@@ -550,7 +714,7 @@ let with_empty_intf ~sctx ~dir module_ =
   let name =
     Module.file module_ ~ml_kind:Impl
     |> Option.value_exn
-    |> Path.set_extension ~ext:".mli"
+    |> Path.set_extension ~ext:Filename.Extension.mli
   in
   let rule =
     Action_builder.write_file

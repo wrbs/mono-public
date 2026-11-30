@@ -79,8 +79,8 @@ type node =
   | Method_call of expression * meth * Location.t
   | Record_field :
       [ `Expression of expression | `Pattern of pattern ]
-      * 'rep Types.gen_label_description
-      * 'rep Types.record_form
+      * 'rep Data_types.gen_label_description
+      * 'rep Data_types.record_form
       * Longident.t Location.loc
       -> node
   | Module_binding_name of module_binding
@@ -340,7 +340,7 @@ let of_expression e = app (Expression e) ** list_fold of_exp_extra e.exp_extra
 
 let of_pat_extra (pat, _, _) =
   match pat with
-  | Tpat_constraint (ct, modes) -> of_core_type ct ** of_modes modes
+  | Tpat_constraint (ct, modes) -> option_fold of_core_type ct ** of_modes modes
   | Tpat_type _ | Tpat_unpack | Tpat_open _ | Tpat_inspected_type _ -> id_fold
 
 let of_pattern (type k) (p : k general_pattern) =
@@ -404,12 +404,12 @@ let of_pattern_desc (type k) (desc : k pattern_desc) =
            ** list_fold (fun (_, jkind) -> of_jkind_annotation_opt jkind) jkinds)
          t
   | Tpat_array (_, _, ps) -> list_fold of_pattern ps
-  | Tpat_record (ls, _, _, _) ->
+  | Tpat_record (ls, _, _) ->
     list_fold
       (fun (lid_loc, desc, p) ->
         of_pat_record_field p lid_loc desc Legacy ** of_pattern p)
       ls
-  | Tpat_record_unboxed_product (ls, _, _, _) ->
+  | Tpat_record_unboxed_product (ls, _, _) ->
     list_fold
       (fun (lid_loc, desc, p) ->
         of_pat_record_field p lid_loc desc Unboxed_product ** of_pattern p)
@@ -442,15 +442,17 @@ let rec of_expression_desc loc = function
   | Texp_function { params; body; ret_mode; _ } ->
     list_fold of_function_param params
     ** of_function_body body ** of_modes ret_mode
-  | Texp_apply (e, ls, _, _, _) ->
+  | Texp_apply (e, ls, _, _, _, _) ->
     of_expression e
     ** list_fold
          (function
            | _, Omitted _ -> id_fold
            | _, Arg (e, _) -> of_expression e)
          ls
-  | Texp_match (e, _, cs, _) -> of_expression e ** list_fold of_case cs
-  | Texp_try (e, cs) -> of_expression e ** list_fold of_case cs
+  | Texp_match (e, _, cs, effs, _) ->
+    of_expression e ** list_fold of_case cs ** list_fold of_case effs
+  | Texp_try (e, cs, effs) ->
+    of_expression e ** list_fold of_case cs ** list_fold of_case effs
   | Texp_tuple (es, _) -> list_fold (fun (_lbl, e) -> of_expression e) es
   | Texp_unboxed_tuple es ->
     list_fold (fun (_lbl, e, _sort) -> of_expression e) es
@@ -503,7 +505,6 @@ let rec of_expression_desc loc = function
         label = lbl;
         newval = e2;
         record_repres = _;
-        record_sorts = _;
         modality = _
       } ->
     of_expression e1 ** of_expression e2
@@ -559,10 +560,17 @@ let rec of_expression_desc loc = function
   | Texp_exclave e -> of_expression e
   | Texp_idx (block_access, unboxed_access) ->
     of_block_access block_access ** list_fold of_unboxed_access unboxed_access
-  | Texp_atomic_loc (exp, _, _, _, _) -> of_expression exp
+  | Texp_atomic_loc
+      { record;
+        record_sort = _;
+        record_repres = _;
+        lid = _;
+        label = _;
+        alloc_mode = _
+      } -> of_expression record
   | Texp_hole _ -> id_fold
-  | Texp_quotation exp -> of_expression exp
-  | Texp_antiquotation exp -> of_expression exp
+  | Texp_quote exp -> of_expression exp
+  | Texp_splice exp -> of_expression exp
   | Texp_apply_layout (exp, _) -> of_expression exp
 
 (* We should consider taking into account param.fp_loc at some point, as it
@@ -619,11 +627,11 @@ and of_class_field_desc = function
 and of_module_expr_desc = function
   | Tmod_ident _ -> id_fold
   | Tmod_structure str -> app (Structure str)
-  | Tmod_functor (Unit, me) -> of_module_expr me
-  | Tmod_functor (Named (_, _, mt, modes), me) ->
+  | Tmod_functor (Unit, me, _) -> of_module_expr me
+  | Tmod_functor (Named (_, _, mt, modes), me, _) ->
     of_module_type mt ** of_module_expr me ** of_modes modes
-  | Tmod_apply (me1, me2, _) -> of_module_expr me1 ** of_module_expr me2
-  | Tmod_apply_unit me1 -> of_module_expr me1
+  | Tmod_apply (me1, me2, _, _, _) -> of_module_expr me1 ** of_module_expr me2
+  | Tmod_apply_unit (me1, _) -> of_module_expr me1
   | Tmod_constraint (me, _, mtc, _) ->
     of_module_expr me ** app (Module_type_constraint mtc)
   | Tmod_unpack (e, _) -> of_expression e
@@ -736,8 +744,10 @@ let of_jkind_annotation_desc : Parsetree.jkind_annotation_desc -> _ =
   in
   function
   | Pjk_default -> id_fold
-  | Pjk_abbreviation (_, scannable_axis_annotations) ->
-    list_fold of_scannable_axis_annotation scannable_axis_annotations
+  | Pjk_abbreviation _ -> id_fold
+  | Pjk_operator (jkind, scannable_axis_annotations) ->
+    of_jkind_annotation jkind
+    ** list_fold of_scannable_axis_annotation scannable_axis_annotations
   | Pjk_mod (jkind, mod_bounds) ->
     of_jkind_annotation jkind ** list_fold of_mod_bound mod_bounds
   | Pjk_with (jkind, ct, modalities) ->
@@ -768,7 +778,36 @@ let of_node node =
     | Pattern { pat_desc; pat_extra = _ } -> of_pattern_desc pat_desc
     | Expression { exp_desc; exp_extra = _; exp_loc } ->
       of_expression_desc exp_loc exp_desc
-    | Case { c_lhs; c_guard; c_rhs } ->
+    | Case { c_lhs; c_cont = Some (id, vd); c_guard; c_rhs } ->
+      let name = Ident.name id in
+      let sort =
+        match vd.Types.val_kind with
+        | Types.Val_reg sort | Types.Val_mut (_, sort) -> sort
+        | Types.Val_prim _
+        | Types.Val_ivar _
+        | Types.Val_self _
+        | Types.Val_anc _ -> Jkind.Sort.(of_const Const.for_continuation)
+      in
+      let cont_pat =
+        { pat_desc =
+            Tpat_var
+              { id;
+                name = { txt = name; loc = vd.val_loc };
+                uid = vd.val_uid;
+                sort;
+                mode = Mode.Value.disallow_right Mode.Value.legacy
+              };
+          pat_loc = vd.val_loc;
+          pat_extra = [];
+          pat_type = vd.val_type;
+          pat_env = c_rhs.exp_env;
+          pat_attributes = [];
+          pat_unique_barrier = Unique_barrier.not_computed ()
+        }
+      in
+      of_pattern c_lhs ** of_expression c_rhs ** of_pattern cont_pat
+      ** option_fold of_expression c_guard
+    | Case { c_lhs; c_cont = None; c_guard; c_rhs } ->
       of_pattern c_lhs ** of_expression c_rhs
       ** option_fold of_expression c_guard
     | Class_expr { cl_desc } -> of_class_expr_desc cl_desc
@@ -819,8 +858,8 @@ let of_node node =
     | With_constraint (Twith_jkind jk | Twith_jkindsubst jk) ->
       app (Jkind_declaration jk)
     | Core_type { ctyp_desc } -> of_core_type_desc ctyp_desc
-    | Package_type { pack_fields } ->
-      list_fold (fun (_, ct) -> of_core_type ct) pack_fields
+    | Package_type { tpt_cstrs } ->
+      list_fold (fun (_, ct) -> of_core_type ct) tpt_cstrs
     | Row_field rf ->
       begin match rf.rf_desc with
       | Ttag (_, _, cts) -> list_fold of_core_type cts
@@ -972,8 +1011,8 @@ let fake_path { Location.loc; txt = lid } typ name =
 let pattern_paths (type k) { Typedtree.pat_desc; pat_extra; _ } =
   let init =
     match (pat_desc : k pattern_desc) with
-    | Tpat_construct (lid_loc, { Types.cstr_name; cstr_res; _ }, _, _, _) ->
-      fake_path lid_loc cstr_res cstr_name
+    | Tpat_construct (lid_loc, { Data_types.cstr_name; cstr_res; _ }, _, _, _)
+      -> fake_path lid_loc cstr_res cstr_name
     | Tpat_var { id; name = { loc; txt }; _ } ->
       [ (mkloc (Path.Pident id) loc, Some (Longident.Lident txt)) ]
     | Tpat_alias { id; name; _ } ->
@@ -989,7 +1028,7 @@ let pattern_paths (type k) { Typedtree.pat_desc; pat_extra; _ } =
 let module_expr_paths { Typedtree.mod_desc } =
   match mod_desc with
   | Tmod_ident (path, loc) -> [ (reloc path loc, Some loc.txt) ]
-  | Tmod_functor (Named (Some id, loc, _, _), _) ->
+  | Tmod_functor (Named (Some id, loc, _, _), _, _) ->
     [ (reloc (Path.Pident id) loc, Option.map ~f:mk_lident loc.txt) ]
   | _ -> []
 
@@ -1024,8 +1063,8 @@ let expression_paths { Typedtree.exp_desc; exp_extra; _ } =
         | _ -> assert false
       in
       [ (mkloc (Path.Pident id) loc, lid) ]
-    | Texp_construct (lid_loc, { Types.cstr_name; cstr_res; _ }, _, _, _) ->
-      fake_path lid_loc cstr_res cstr_name
+    | Texp_construct (lid_loc, { Data_types.cstr_name; cstr_res; _ }, _, _, _)
+      -> fake_path lid_loc cstr_res cstr_name
     | Texp_open (od, _) -> module_expr_paths od.open_expr
     (* Normally, [expression_paths] just works at top-level, without
        going deep into an expression. But freshly bound newtypes are
@@ -1120,8 +1159,8 @@ let node_paths_full =
     [ (reloc (Path.Pident mtd_id) mtd_name, Some (Lident mtd_name.txt)) ]
   | With_constraint c -> with_constraint_paths c
   | Core_type ct -> core_type_paths ct
-  | Package_type { pack_path; pack_txt } ->
-    [ (reloc pack_path pack_txt, Some pack_txt.txt) ]
+  | Package_type { tpt_path; tpt_txt } ->
+    [ (reloc tpt_path tpt_txt, Some tpt_txt.txt) ]
   | Value_description { val_id; val_name } ->
     [ (reloc (Path.Pident val_id) val_name, Some (Lident val_name.txt)) ]
   | Type_declaration { typ_id; typ_name } ->
@@ -1137,7 +1176,7 @@ let node_paths_full =
   | Class_declaration ci -> ci_paths ci
   | Class_description ci -> ci_paths ci
   | Class_type_declaration ci -> ci_paths ci
-  | Record_field (_, { Types.lbl_res; lbl_name; _ }, _, lid_loc) ->
+  | Record_field (_, { Data_types.lbl_res; lbl_name; _ }, _, lid_loc) ->
     fake_path lid_loc lbl_res lbl_name
   | _ -> []
 

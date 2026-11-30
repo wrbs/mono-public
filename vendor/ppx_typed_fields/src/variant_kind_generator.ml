@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 include Variant_kind_generator_intf.Definitions
 
 let append_functor_parameter original_name = original_name ^ "_subvariant"

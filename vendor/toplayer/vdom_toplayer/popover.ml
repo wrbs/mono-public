@@ -3,6 +3,19 @@ open Virtual_dom
 open Bonsai_web_toplayer_private_floating
 module Portal = Bonsai_web_portal_private
 
+module Positioning = struct
+  type t =
+    | Floating of
+        { position : Position.t
+        ; alignment : Alignment.t
+        ; offset : Offset.t
+        ; match_anchor_side_length : Match_anchor_side.t option
+        ; strategy : [ `Absolute | `Fixed ]
+        }
+    | Css
+  [@@deriving equal, sexp_of]
+end
+
 module Popover_attr = struct
   module Impl = struct
     module Input = struct
@@ -13,10 +26,7 @@ module Popover_attr = struct
           ; arrow : Vdom_with_phys_equal.Node.t option
           ; restore_focus_on_close : Popover_dom.Restore_focus_on_close.t
           ; overflow_auto_wrapper : bool
-          ; position : Position.t
-          ; alignment : Alignment.t
-          ; offset : Offset.t
-          ; match_anchor_side_length : Match_anchor_side.t option
+          ; positioning : Positioning.t
           }
         [@@deriving equal]
 
@@ -41,10 +51,7 @@ module Popover_attr = struct
     end
 
     let wrap_content
-      { Input.For_one.position
-      ; alignment
-      ; offset
-      ; match_anchor_side_length
+      { Input.For_one.positioning
       ; content
       ; restore_focus_on_close
       ; overflow_auto_wrapper
@@ -54,14 +61,21 @@ module Popover_attr = struct
       ~anchor
       =
       let position_attr =
-        Bonsai_web_toplayer_private_floating.position_me
-          ~prepare:Popover_dom.show_popover
-          ~arrow_selector:Popover_dom.arrow_selector
-          ~position
-          ~alignment
-          ~offset
-          ?match_anchor_side_length
-          (Bonsai_web_toplayer_private_floating.Anchor.of_element anchor)
+        match positioning with
+        | Positioning.Floating
+            { position; alignment; offset; match_anchor_side_length; strategy } ->
+          Bonsai_web_toplayer_private_floating.position_me
+            ~prepare:Popover_dom.show_popover
+            ~arrow_selector:Popover_dom.arrow_selector
+            ~position
+            ~alignment
+            ~offset
+            ?match_anchor_side_length
+            (Bonsai_web_toplayer_private_floating.Anchor.of_element ~strategy anchor)
+        | Css ->
+          (* CSS-positioned popovers are positioned entirely by [popover_attrs], we only
+             need to display the popover on mount. *)
+          Popover_dom.show_on_mount
       in
       Popover_dom.node
         ?arrow
@@ -119,7 +133,7 @@ module Popover_attr = struct
   end
 
   include Impl
-  include Vdom.Attr.Hooks.Make (Impl)
+  include Vdom.Attr.Hooks.Make_js_of_ocaml (Impl)
 end
 
 let hook_name = "vdom_toplayer_popover"
@@ -133,19 +147,42 @@ let attr
   ?(restore_focus_on_close =
     Popover_dom.Restore_focus_on_close.Yes { prevent_scroll = false })
   ?(overflow_auto_wrapper = false)
+  ?(positioning_strategy = `Absolute)
   ?arrow
   content
   =
   Popover_attr.create
-    [ { position
-      ; alignment
-      ; offset
+    [ { positioning =
+          Floating
+            { position
+            ; alignment
+            ; offset
+            ; match_anchor_side_length
+            ; strategy = positioning_strategy
+            }
       ; restore_focus_on_close
-      ; match_anchor_side_length
       ; content
       ; popover_attrs
       ; overflow_auto_wrapper
       ; arrow
+      }
+    ]
+  |> Vdom.Attr.create_hook hook_name
+;;
+
+let attr_css
+  ~popover_attrs
+  ?(restore_focus_on_close =
+    Popover_dom.Restore_focus_on_close.Yes { prevent_scroll = false })
+  content
+  =
+  Popover_attr.create
+    [ { positioning = Css
+      ; restore_focus_on_close
+      ; content
+      ; popover_attrs
+      ; overflow_auto_wrapper = false
+      ; arrow = None
       }
     ]
   |> Vdom.Attr.create_hook hook_name
@@ -170,16 +207,15 @@ let custom
 ;;
 
 module For_testing_popover_hook = struct
+  module Positioning = Positioning
+
   type for_one = Popover_attr.Input.For_one.t =
     { content : Vdom_with_phys_equal.Node.t
     ; popover_attrs : Vdom_with_phys_equal.Attr.t list
     ; arrow : Vdom_with_phys_equal.Node.t option
     ; restore_focus_on_close : Popover_dom.Restore_focus_on_close.t
     ; overflow_auto_wrapper : bool
-    ; position : Position.t
-    ; alignment : Alignment.t
-    ; offset : Offset.t
-    ; match_anchor_side_length : Match_anchor_side.t option
+    ; positioning : Positioning.t
     }
   [@@deriving sexp_of]
 
@@ -203,10 +239,14 @@ module For_testing_bonsai_web_toplayer = struct
     ~anchor
     =
     Popover_attr.Impl.wrap_content
-      { position
-      ; alignment
-      ; offset
-      ; match_anchor_side_length
+      { positioning =
+          Floating
+            { position
+            ; alignment
+            ; offset
+            ; match_anchor_side_length
+            ; strategy = `Absolute
+            }
       ; restore_focus_on_close
       ; overflow_auto_wrapper
       ; content

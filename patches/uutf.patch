@@ -21,11 +21,11 @@ index 0000000..d9a5904
 + (wrapped false))
 diff --git b/uutf.opam b/uutf.opam
 new file mode 100644
-index 0000000..42c72cc
+index 0000000..5fdbba6
 --- /dev/null
 +++ b/uutf.opam
 @@ -0,0 +1,35 @@
-+version: "1.0.3"
++version: "1.0.4+ox"
 +opam-version: "2.0"
 +name: "uutf"
 +synopsis: """Non-blocking streaming Unicode codec for OCaml"""

@@ -14,4 +14,5 @@ type t =
   | Preceding
   | Preceding_sibling
   | Self
-[@@deriving sexp_of, compare, enumerate, variants, string ~capitalize:"kebab-case"]
+[@@deriving
+  sexp_of, compare ~localize, enumerate, variants, string ~capitalize:"kebab-case"]

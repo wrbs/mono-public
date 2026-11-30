@@ -99,6 +99,10 @@ val create_clock
        (** The offset of the first rising edge of the clock relative to the start of the
            simulation. The default value is [time], so that all clocks start on the
            falling edge. *)
+  -> ?initial_level:'a
+       (** The level the signal is driven to at time 0, before the first transition. If
+           omitted, the clock toggles out of whatever the signal already holds, which is
+           only useful when that is a defined level. *)
   -> here:[%call_pos]
   -> time:int
   -> toggle:('a -> 'a)
@@ -116,6 +120,32 @@ module Expert : sig
 
       This should only be used by the simulation front-end. *)
   val schedule_call : t -> delay:int -> f:(unit -> unit) -> unit
+end
+
+module Effect : sig
+  (** Effect-based wrapper around schedule_call and schedule_on_change. *)
+
+  module Handler : sig
+    type t
+  end
+
+  (** Create a process that repeatedly runs a given function. *)
+  val create_process : here:[%call_pos] -> (Handler.t @ local -> unit) -> Process.t
+
+  (** [delay h n] suspends the current process for [n] time steps. *)
+  val delay : Handler.t @ local -> int -> unit
+
+  (** [wait_for_change h sig] suspends the current process until [sig] changes for the
+      first time. *)
+  val wait_for_change : Handler.t @ local -> Signal_id.t -> unit
+
+  (** Suspend the current process forever. *)
+  val wait_forever : Handler.t @ local -> unit
+
+  (** Execute given function in an infinite loop. *)
+  val forever : Handler.t @ local -> (Handler.t @ local -> unit) -> unit
+
+  val current_time : unit -> int
 end
 
 module Async : sig

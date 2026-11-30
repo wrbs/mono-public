@@ -17,10 +17,15 @@ let is_ctrl x = is_C0 x || is_C1 x
 and is_ascii x = x < 0x80
 
 let rec concatm z (@) xs =
-  let rec accum (@) = function
-    | []|[_] as xs -> xs
-    | a::b::xs -> (a @ b) :: accum (@) xs in
-  match xs with [] -> z | [x] -> x | xs -> concatm z (@) (accum (@) xs)
+  (* [accum] is tail-recursive: it pairs adjacent elements, accumulating the combined
+     pairs in [acc] in reverse order, then reverses the result before returning. The
+     original implementation used a non-tail-recursive [(a @ b) :: accum (@) xs] which
+     overflowed the stack for sufficiently long lists. *)
+  let rec accum (@) acc = function
+    | [] -> List.rev acc
+    | [x] -> List.rev (x :: acc)
+    | a::b::xs -> accum (@) ((a @ b) :: acc) xs in
+  match xs with [] -> z | [x] -> x | xs -> concatm z (@) (accum (@) [] xs)
 
 let rec linspcm z (@) x n f = match n with
   | 0 -> z
@@ -832,7 +837,35 @@ module Unescape = struct
 
   let rec demux =
     let chr = Char.chr in function
-    | 0x1b::0x5b::0x4d::a::b::c::xs -> Esc_M (a, b, c) :: demux xs
+    | 0x1b::0x5b::0x4d::args ->
+      (
+        (* NOTE: X10 Mouse codes [1], are empirically trucated in VS Code when switching
+           workspaces. This match statement drops truncated X10 Moused codes.
+
+           [1] https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Mouse-Tracking
+
+           X10 mouse codes are older, and can only represent small screens. (<96 columns / rows!)
+
+           I've only observed these in the VS Code terminal.
+        *)
+        let in_range x = x >= 32 && x <= 32 + 94 in
+        match args with
+        | [] | [_] | [_ ; _] -> []
+        | (0x1b :: _) as rem -> demux rem
+        | (_ :: ((0x1b :: _) as rem)) -> demux rem
+        | (_ :: _ :: ((0x1b :: _) as rem)) -> demux rem
+        | _:: _ :: _ :: _unexpected_extra :: _ ->
+          (* NOTE: We conservatively drop the entire packet if we see extra chars.
+             This has the rare potential of breaking if someone pastes mouse events. *)
+          []
+        | [ a; b; c] ->
+          match in_range c && in_range c with
+          | true -> [Esc_M (a, b, c)]
+          | false ->
+            (* NOTE: we conservatively drop the entire packet rather than attempt to
+               ambiguously interpret it. *)
+            []
+      )
     | 0x1b::0x5b::xs | 0x9b::xs ->
         let (r, xs) = csi xs |> Option.get (C1 '\x5b', xs) in r :: demux xs
     | 0x1b::0x4f::x::xs | 0x8f::x::xs

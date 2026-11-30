@@ -2,7 +2,9 @@
  (name ppx_loc)
  (public_name ppx_loc)
  (kind ppx_rewriter)
- (libraries base ppxlib)
+ (libraries ppxlib ppxlib.stdppx)
  (ppx_runtime_libraries ppx_loc.runtime)
  (preprocess
-  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality)))
+  (pps ppxlib.metaquot))
+ (lint
+  (pps ppx_js_style ppxlib_metaquot)))

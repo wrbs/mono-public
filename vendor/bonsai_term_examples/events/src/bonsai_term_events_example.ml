@@ -104,12 +104,16 @@ let app ~dimensions:_ (local_ graph) =
     let%arr events in
     View.vcat (View.text "Press some keys!" :: List.map events ~f:render_event)
   in
-  ~view, ~handler:add_event
+  let handler =
+    let%arr add_event in
+    fun event -> Captured_or_ignored.capture (add_event event)
+  in
+  ~view, ~handler
 ;;
 
 let command =
   Async.Command.async_or_error
     ~summary:{|A that shows the received [Event.t]'s|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

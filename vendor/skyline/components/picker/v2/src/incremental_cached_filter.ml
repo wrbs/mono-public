@@ -3,13 +3,16 @@ open! Private_skyline_prelude
 
 module Scored = struct
   type 'a t =
-    { value : 'a
-    ; score : int
+    { score : int
+    ; trimmed_length : int
+    ; original_index : int
+    ; value : 'a [@compare.ignore]
     }
-  [@@deriving fields ~getters, sexp_of]
+  [@@deriving compare, fields ~getters, sexp_of]
 
-  let compare_scores = [%eta2 Comparable.lift ~f:score Int.compare]
-  let default value = { value; score = 1 }
+  let default original_index value =
+    { value; score = 1; trimmed_length = 0; original_index }
+  ;;
 end
 
 let score_and_sort ~to_search_string ~(items : _ Scored.t iarray) ~query =
@@ -19,10 +22,13 @@ let score_and_sort ~to_search_string ~(items : _ Scored.t iarray) ~query =
     let prev = Iarray.unsafe_get items i in
     let item_string = to_search_string prev.value in
     let score = Fuzzy_search.score fuzzy_query ~item:item_string in
-    if score <> 0 then Queue.enqueue scored { prev with score }
+    if score <> 0
+    then (
+      let trimmed_length = String.length (String.strip item_string) in
+      Queue.enqueue scored { prev with score; trimmed_length })
   done;
   let scored = Queue.to_array scored in
-  Array.sort scored ~compare:Scored.compare_scores;
+  Array.sort scored ~compare:[%compare: _ Scored.t];
   Iarray.unsafe_of_array__promise_no_mutation scored
 ;;
 
@@ -56,7 +62,7 @@ let component
   ~items
   ~query_for_suggestions
   ~to_search_string
-  ~(to_iarray : 'out. collection -> f:(elt -> 'out) @ local -> 'out iarray)
+  ~(to_iarray_mapi : 'out. collection -> f:(int -> elt -> 'out) @ local -> 'out iarray)
   (graph @ local)
   =
   let query = trim_query query_for_suggestions in
@@ -76,7 +82,8 @@ let component
   in
   let default_items =
     let%arr items in
-    lazy (to_iarray items ~f:Scored.default)
+    (* Keep source indices when refining a previously ranked result set. *)
+    lazy (to_iarray_mapi items ~f:Scored.default)
   in
   Bonsai.Edge.Poll.effect_on_change
     ~sexp_of_input:[%sexp_of: _ Input.t]

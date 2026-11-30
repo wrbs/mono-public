@@ -1,4 +1,4 @@
-open! Base
+open Base
 
 let hash ~sexp_of_t ~sexp_grammar =
   let string_of_grammar =

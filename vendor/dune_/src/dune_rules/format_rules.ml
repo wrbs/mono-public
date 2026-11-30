@@ -6,7 +6,7 @@ let add_diff loc alias ~input ~output =
   let dir = Alias.dir alias in
   let action =
     let dir = Path.Build.parent_exn dir in
-    Action.Chdir (Path.build dir, Promote.Diff_action.diff input output)
+    Action.Chdir (Path.build dir, Action.diff input output)
   in
   Action_builder.paths [ input; Path.build output ]
   >>> Action_builder.return (Action.Full.make action)
@@ -33,8 +33,16 @@ end
 
 module Ocamlformat = struct
   let dev_tool_lock_dir_exists () =
-    let path = Dune_pkg.Lock_dir.dev_tool_lock_dir_path Ocamlformat in
-    Fs_memo.dir_exists (Path.source path |> Path.as_outside_build_dir_exn)
+    (* we assume that if lock_dev_tools is set, then the lock dir was created
+       via locking and can expect it to exist. If it doesn't, it's a bug
+    *)
+    match Config.get Compile_time.lock_dev_tools with
+    | `Enabled -> Memo.return true
+    | `Disabled ->
+      (* even if lock_dev_tools might be disabled, there might be a lock dir
+         created by `dune tools install` *)
+      let path = Lock_dir.dev_tool_external_lock_dir Ocamlformat in
+      Fs_memo.dir_exists (Path.Outside_build_dir.External path)
   ;;
 
   (* Config files for ocamlformat. When these are changed, running
@@ -136,7 +144,9 @@ let gen_rules_output
      let output = Path.Build.relative output_dir input_basename in
      let open Option.O in
      let* dialect, kind =
-       Path.Source.extension file |> Dialect.DB.find_by_extension dialects
+       Path.Source.extension file
+       |> Filename.Extension.Or_empty.extension
+       |> Option.bind ~f:(Dialect.DB.find_by_extension dialects)
      in
      let* () =
        Option.some_if (Format_config.includes config (Dialect (Dialect.name dialect))) ()

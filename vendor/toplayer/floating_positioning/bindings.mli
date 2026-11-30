@@ -114,10 +114,15 @@ module Middleware : sig
 
   module Auto_placement : sig
     module Options : sig
-      type t =
-        { alignment : Alignment.t option
-        ; padding : float option
-        }
+      type t
+
+      val create
+        :  ?alignment:Alignment.t
+        -> ?allowed_placements:Placement.t list
+        -> ?padding:float
+        -> unit
+        -> t
+      [@@js.builder]
     end
 
     val create : Options.t -> t [@@js.global "FloatingUIDOM.autoPlacement"]

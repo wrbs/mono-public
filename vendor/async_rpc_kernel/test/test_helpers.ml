@@ -306,7 +306,11 @@ let with_rpc_server_connection
   ?time_source
   ?provide_rpc_shapes
   ?(server_implementations = implementations)
+  ?(server_on_unknown_rpc : unit Rpc.Implementations.on_unknown_rpc = `Raise)
+  ?(server_on_exception = Rpc.On_exception.Log_on_background_exn)
   ?(client_implementations = [])
+  ?server_connection_metadata
+  ?client_connection_metadata
   ()
   ~server_header
   ~client_header
@@ -322,13 +326,14 @@ let with_rpc_server_connection
         ~implementations:
           (Rpc.Implementations.create_exn
              ~implementations:server_implementations
-             ~on_unknown_rpc:`Raise
-             ~on_exception:Log_on_background_exn)
+             ~on_unknown_rpc:server_on_unknown_rpc
+             ~on_exception:server_on_exception)
         ~initial_connection_state:(fun _ conn ->
           Ivar.fill_exn server_ivar conn;
           ())
         ~where_to_listen:Tcp.Where_to_listen.of_port_chosen_by_os
         ~identification:server_identification
+        ?connection_metadata:server_connection_metadata
         ())
   in
   let%bind taps, server_proxy = tap_server server in
@@ -341,6 +346,7 @@ let with_rpc_server_connection
       Rpc.Connection.client
         ~heartbeat_config:only_heartbeat_once_at_the_beginning
         ~identification:client_identification
+        ?connection_metadata:client_connection_metadata
         ~implementations:
           (T
              { connection_state = (fun _ -> ())

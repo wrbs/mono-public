@@ -690,15 +690,28 @@ end = struct
         output_byte ch 0x0B
     | Try (typ, l, catches) ->
         Feature.require exception_handling;
-        output_byte ch 0x06;
-        output_blocktype st.type_names ch typ;
-        List.iter ~f:(fun i' -> output_instruction st ch i') l;
-        List.iter
-          ~f:(fun (tag, l, ty) ->
-            output_byte ch 0x07;
-            output_uint ch (Code.Var.Hashtbl.find st.tag_names tag);
-            output_instruction st ch (Br (l + 1, Some (Pop ty))))
-          catches;
+        if Config.Flag.wasi ()
+        then (
+          output_byte ch 0x1f;
+          output_blocktype st.type_names ch typ;
+          output_uint ch (List.length catches);
+          List.iter
+            ~f:(fun (tag, l, _) ->
+              output_byte ch 0x00;
+              output_uint ch (Code.Var.Hashtbl.find st.tag_names tag);
+              output_uint ch l)
+            catches;
+          List.iter ~f:(fun i' -> output_instruction st ch i') l)
+        else (
+          output_byte ch 0x06;
+          output_blocktype st.type_names ch typ;
+          List.iter ~f:(fun i' -> output_instruction st ch i') l;
+          List.iter
+            ~f:(fun (tag, l, ty) ->
+              output_byte ch 0x07;
+              output_uint ch (Code.Var.Hashtbl.find st.tag_names tag);
+              output_instruction st ch (Br (l + 1, Some (Pop ty))))
+            catches);
         output_byte ch 0X0B
     | ExternConvertAny e' ->
         Feature.require gc;
@@ -1042,6 +1055,15 @@ end = struct
     in
     output_vec
       (with_size (fun ch (name, param_names, locals, body) ->
+           (* Emit a mapping at the very start of the function, before the
+              declaration of its local variables. This is the position V8
+              reports for the function in CPU profiles, and Binaryen
+              propagates a mapping at this position as the function's prolog
+              location. *)
+           (match body with
+           | Event Parse_info.{ src = Some src; line; col; _ } :: _ ->
+               push_event ch ~src ~line ~col
+           | _ -> ());
            let current_local_names = Code.Var.Hashtbl.create 8 in
            let idx =
              List.fold_left

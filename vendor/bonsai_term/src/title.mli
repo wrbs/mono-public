@@ -10,18 +10,18 @@ open! Core
     the bonsai term app started, though this may not work reliably on all terminal
     emulators. Only works on the ones that support "save" and "restore" with
     ["\x1b\[22;0t"] and ["\x1b\[23;0t"]. *)
-val set_title : local_ Bonsai.graph -> (string -> unit Effect.t) Bonsai.t
+val set_title : Bonsai.graph @ local -> (string -> unit Effect.t) Bonsai.t
 
 val register
   :  _ Term.t
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 module For_mock_tests : sig
   val register
     :  ?set_title:(string -> unit Effect.t)
-    -> (local_ Bonsai.graph -> 'a Bonsai.t)
-    -> local_ Bonsai.graph
+    -> (Bonsai.graph @ local -> 'a Bonsai.t)
+    -> Bonsai.graph @ local
     -> 'a Bonsai.t
 end

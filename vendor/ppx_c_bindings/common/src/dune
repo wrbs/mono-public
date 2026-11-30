@@ -3,4 +3,4 @@
  (public_name ppx_c_bindings.common)
  (libraries core janestreet_crc core_unix.filename_unix ppxlib ppxlib_jane)
  (preprocess
-  (pps ppx_jane ppxlib.metaquot)))
+  (pps ppx_jane ppxlib.metaquot -compare-require-explicit-locality)))

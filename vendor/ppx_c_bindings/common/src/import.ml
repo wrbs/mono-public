@@ -10,14 +10,14 @@ end
 module Location = struct
   include Location
 
-  let compare _ _ = 0
+  let%template[@mode m = (global, local)] compare (_ @ m) (_ @ m) = 0
   let sexp_of_t _ = [%sexp "_"]
 end
 
 module Loc = struct
   include Loc
 
-  let compare f a b = f a.txt b.txt
+  let%template[@mode m = (global, local)] compare f (a @ m) (b @ m) = f a.txt b.txt
   let sexp_of_t sexp_of_a t = sexp_of_a t.txt
 end
 
@@ -67,11 +67,15 @@ let sexp_of_variance : variance -> Sexp.t = function
   | NoVariance -> [%sexp "no variance"]
 ;;
 
-let compare_variance a b = Comparable.lift Sexp.compare ~f:sexp_of_variance a b
+let%template[@mode m = (global, local)] compare_variance (a @ m) (b @ m) =
+  Comparable.lift Sexp.compare ~f:sexp_of_variance a b
+;;
 
 let sexp_of_injectivity : injectivity -> Sexp.t = function
   | Injective -> [%sexp "injective"]
   | NoInjectivity -> [%sexp "no injectivity"]
 ;;
 
-let compare_injectivity a b = Comparable.lift Sexp.compare ~f:sexp_of_injectivity a b
+let%template[@mode m = (global, local)] compare_injectivity (a @ m) (b @ m) =
+  Comparable.lift Sexp.compare ~f:sexp_of_injectivity a b
+;;

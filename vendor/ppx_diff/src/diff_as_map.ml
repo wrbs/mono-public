@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 
 (* Diff a type that looks like [v ?([@diff.xxx]) Map_module.t] *)
 let create

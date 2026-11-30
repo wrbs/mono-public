@@ -1078,7 +1078,7 @@ module%test _ = struct
       | A
       | B of int
       | C of int * t
-    [@@deriving variants, sexp_of, compare]
+    [@@deriving variants ~fold, sexp_of, compare]
 
     let equal = [%compare.equal: t]
   end

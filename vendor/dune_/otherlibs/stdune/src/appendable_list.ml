@@ -17,7 +17,11 @@ let ( @ ) a b =
   | _, _ -> Append (a, b)
 ;;
 
-let cons x xs = Cons (x, xs)
+let cons x xs =
+  match xs with
+  | Empty -> Singleton x
+  | _ -> Cons (x, xs)
+;;
 
 let to_list_rev =
   let rec loop1 acc t stack =
@@ -39,6 +43,59 @@ let to_list_rev =
 
 let to_list xs = List.rev (to_list_rev xs)
 
+let length =
+  let rec loop1 len t stack =
+    match t with
+    | Empty -> loop0 len stack
+    | Singleton _ -> loop0 (len + 1) stack
+    | Cons (_, xs) -> loop1 (len + 1) xs stack
+    | List xs -> loop0 (len + List.length xs) stack
+    | Append (xs, ys) -> loop1 len xs (ys :: stack)
+    | Concat [] -> loop0 len stack
+    | Concat (x :: xs) -> loop1 len x (Concat xs :: stack)
+  and loop0 len stack =
+    match stack with
+    | [] -> len
+    | t :: stack -> loop1 len t stack
+  in
+  fun t -> loop1 0 t []
+;;
+
+let iter =
+  let rec loop1 f t stack =
+    match t with
+    | Empty -> loop0 f stack
+    | Singleton x ->
+      f x;
+      loop0 f stack
+    | Cons (x, xs) ->
+      f x;
+      loop1 f xs stack
+    | List xs ->
+      List.iter xs ~f;
+      loop0 f stack
+    | Append (xs, ys) -> loop1 f xs (ys :: stack)
+    | Concat [] -> loop0 f stack
+    | Concat (x :: xs) -> loop1 f x (Concat xs :: stack)
+  and loop0 f stack =
+    match stack with
+    | [] -> ()
+    | t :: stack -> loop1 f t stack
+  in
+  fun t ~f -> loop1 f t []
+;;
+
+let to_immutable_array (type a) (t : a t) =
+  let len = length t in
+  let arr = Array.make len (Obj.magic 0 : a) in
+  let i = ref 0 in
+  iter t ~f:(fun x ->
+    arr.(!i) <- x;
+    incr i);
+  assert (!i = len);
+  Array.Immutable.of_array_unsafe arr
+;;
+
 let rec is_empty = function
   | List (_ :: _) | Singleton _ | Cons _ -> false
   | Append (x, y) -> is_empty x && is_empty y
@@ -50,5 +107,24 @@ and is_empty_list = function
   | x :: xs -> is_empty x && is_empty_list xs
 ;;
 
-let concat list = Concat list
-let of_list x = List x
+let of_list = function
+  | [] -> Empty
+  | [ x ] -> Singleton x
+  | xs -> List xs
+;;
+
+let concat = function
+  | [] -> Empty
+  | [ x ] -> x
+  | xs -> Concat xs
+;;
+
+let rec exists t ~f =
+  match t with
+  | Empty -> false
+  | Singleton x -> f x
+  | Cons (x, xs) -> f x || exists xs ~f
+  | List xs -> List.exists xs ~f
+  | Append (x, y) -> exists x ~f || exists y ~f
+  | Concat xs -> List.exists ~f:(exists ~f) xs
+;;

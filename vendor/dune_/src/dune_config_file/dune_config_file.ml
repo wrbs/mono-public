@@ -1,16 +1,14 @@
+open Import
+
 module Dune_config = struct
   open Stdune
   open Dune_lang.Decoder
-  module Spawn = Dune_spawn.Spawn
   module Display = Display
-  module Scheduler = Dune_engine.Scheduler
   module Sandbox_mode = Dune_engine.Sandbox_mode
   module Console = Dune_console
   module Stanza = Dune_lang.Stanza
   module String_with_vars = Dune_lang.String_with_vars
   module Pform = Dune_lang.Pform
-  module Log = Dune_util.Log
-  module Config = Dune_config.Config
 
   (* the configuration file use the same version numbers as dune-project files for
      simplicity *)
@@ -26,9 +24,9 @@ module Dune_config = struct
 
     let equal t { authors; maintainers; maintenance_intent; license } =
       Option.equal (List.equal String.equal) t.authors authors
-      && Option.equal (List.equal String.equal) t.authors maintainers
-      && Option.equal (List.equal String.equal) t.authors maintenance_intent
-      && Option.equal (List.equal String.equal) t.authors license
+      && Option.equal (List.equal String.equal) t.maintainers maintainers
+      && Option.equal (List.equal String.equal) t.maintenance_intent maintenance_intent
+      && Option.equal (List.equal String.equal) t.license license
     ;;
 
     let decode =
@@ -53,11 +51,55 @@ module Dune_config = struct
   end
 
   module Pkg_enabled = struct
-    type t = bool
+    module Where = struct
+      type t =
+        | Cli
+        | Loc of Loc.t
 
-    let decode = enum' [ "enabled", return true; "disabled", return false ]
-    let equal = Bool.equal
-    let to_dyn = Dyn.bool
+      let equal x y =
+        match x, y with
+        | Cli, Cli -> true
+        | Loc x, Loc y -> Loc.equal x y
+        | _, _ -> false
+      ;;
+
+      let to_dyn = function
+        | Cli -> Dyn.variant "Cli" []
+        | Loc loc -> Dyn.variant "Loc" [ Loc.to_dyn loc ]
+      ;;
+    end
+
+    type where = Where.t =
+      | Cli
+      | Loc of Loc.t
+
+    type t =
+      | Set of where * Config.Toggle.t
+      | Unset
+
+    let decode =
+      let open Dune_lang.Decoder in
+      let+ loc, value = located (enum Config.Toggle.all) in
+      Set (Loc loc, value)
+    ;;
+
+    let equal x y =
+      match x, y with
+      | Set (x_loc, x_toggle), Set (y_loc, y_toggle) ->
+        Where.equal x_loc y_loc && Config.Toggle.equal x_toggle y_toggle
+      | Unset, Unset -> true
+      | _, _ -> false
+    ;;
+
+    let to_dyn = function
+      | Set (loc, toggle) ->
+        Dyn.variant "Set" [ Where.to_dyn loc; Config.Toggle.to_dyn toggle ]
+      | Unset -> Dyn.variant "Unset" []
+    ;;
+
+    let all where =
+      [ "enabled", Set (where, `Enabled); "disabled", Set (where, `Disabled) ]
+    ;;
   end
 
   module Terminal_persistence = struct
@@ -467,7 +509,7 @@ module Dune_config = struct
 
   let default =
     { display = Simple { verbosity = Quiet; status_line = not Execution_env.inside_dune }
-    ; concurrency = (if Execution_env.inside_dune then Fixed 1 else Auto)
+    ; concurrency = Auto
     ; terminal_persistence = Clear_on_rebuild
     ; sandboxing_preference = []
     ; cache_enabled = Enabled_except_user_rules
@@ -481,7 +523,7 @@ module Dune_config = struct
         ; maintenance_intent = None
         ; license = Some [ "LICENSE" ]
         }
-    ; pkg_enabled = false
+    ; pkg_enabled = Unset
     ; experimental = []
     }
   ;;
@@ -585,8 +627,9 @@ module Dune_config = struct
   let decode_fields_of_workspace_file = decode_generic ~min_dune_version:(3, 0)
 
   let user_config_file =
-    let config_dir = Xdg.config_dir (Lazy.force Dune_util.xdg) in
-    Path.relative (Path.of_filename_relative_to_initial_cwd config_dir) "dune/config"
+    lazy
+      (let config_dir = Xdg.config_dir (Lazy.force Dune_util.xdg) in
+       Path.relative (Path.of_filename_relative_to_initial_cwd config_dir) "dune/config")
   ;;
 
   include Dune_lang.Versioned_file.Make (struct
@@ -603,7 +646,8 @@ module Dune_config = struct
   ;;
 
   let load_user_config_file () =
-    if Path.exists user_config_file
+    let user_config_file = Lazy.force user_config_file in
+    if Fpath.exists (Path.to_string user_config_file)
     then load_config_file user_config_file
     else Partial.empty
   ;;
@@ -634,6 +678,7 @@ module Dune_config = struct
       | Preserve -> ()
       | Clear_on_rebuild -> Console.reset ()
       | Clear_on_rebuild_and_flush_history -> Console.reset_flush_history ());
+    Stdune.Io.set_copy_impl Config.(get copy_file);
     Log.verbose
     := match t.display with
        | Simple { verbosity = Verbose; _ } -> true
@@ -691,19 +736,19 @@ module Dune_config = struct
          loop commands))
   ;;
 
-  let for_scheduler (t : t) ~watch_exclusions stats ~print_ctrl_c_warning =
+  let for_scheduler (t : t) ~watch_exclusions ~print_ctrl_c_warning =
     let concurrency =
       match t.concurrency with
       | Fixed i -> i
       | Auto ->
         let n = Lazy.force auto_concurrency in
-        Log.info [ Pp.textf "Auto-detected concurrency: %d" n ];
+        Log.info "Auto-detected concurrency" [ "concurrency", Dyn.int n ];
         n
     in
     (Dune_engine.Clflags.display
      := match t.display with
         | Tui -> Dune_engine.Display.Quiet
         | Simple { verbosity; _ } -> verbosity);
-    { Scheduler.Config.concurrency; stats; print_ctrl_c_warning; watch_exclusions }
+    { Scheduler.Config.concurrency; print_ctrl_c_warning; watch_exclusions }
   ;;
 end

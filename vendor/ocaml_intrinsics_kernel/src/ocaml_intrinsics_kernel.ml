@@ -4,6 +4,8 @@ module Int = Int
 module Int32 = Int32
 module Int64 = Int64
 module Nativeint = Nativeint
+module Emu = Emu
+module Common = Common
 
 module For_testing = struct
   module Int = Emu.Int

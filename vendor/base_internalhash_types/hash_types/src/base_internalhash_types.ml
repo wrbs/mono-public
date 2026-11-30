@@ -40,7 +40,7 @@ external fold_int64
 
 external fold_int64_u
   :  state
-  -> (int64#[@unboxed])
+  -> (Basement.Int64_u.t[@unboxed])
   -> state
   @@ portable
   = "Base_internalhash_fold_int64" "Base_internalhash_fold_int64_unboxed"

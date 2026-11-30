@@ -236,7 +236,7 @@ let%expect_test "round" =
 ;;
 
 (* amd64, arm64, and wasm round-to-even, javascript does not *)
-let%expect_test ("round_current" [@tags "no-js"]) =
+let%expect_test ("round_current" [@tags "64-bits-only"]) =
   List.iter args ~f:(fun x ->
     printf "round_current %.19g = %.19g\n" x (I.round_current x));
   [%expect
@@ -282,7 +282,7 @@ let%expect_test ("round_current" [@tags "no-js"]) =
 ;;
 
 (* amd64, arm64, and wasm round-to-even, javascript does not *)
-let%expect_test ("iround_current" [@tags "no-js"]) =
+let%expect_test ("iround_current" [@tags "64-bits-only"]) =
   List.iter args ~f:(fun x ->
     (* [iround_current inf] is unspecified, and differs between amd64 and arm64. *)
     if Float.is_finite x then printf "iround_current %.19g = %Ld\n" x (I.iround_current x));

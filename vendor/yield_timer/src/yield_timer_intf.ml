@@ -67,6 +67,20 @@ module type S = sig
       -> f:('accum -> 'a -> 'accum)
       -> 'accum Monad.t
 
+    val fold_result
+      :  t
+      -> 'a Sequence.t
+      -> init:'accum
+      -> f:('accum -> 'a -> ('accum, 'e) Result.t Monad.t)
+      -> ('accum, 'e) Result.t Monad.t
+
+    val fold_result'
+      :  t
+      -> 'a Sequence.t
+      -> init:'accum
+      -> f:('accum -> 'a -> ('accum, 'e) Result.t)
+      -> ('accum, 'e) Result.t Monad.t
+
     (** Returns [true] if and only if there exists an element for which the provided
         function evaluates to [true]. This is a short-circuiting operation. *)
     val exists : t -> 'a Sequence.t -> f:('a -> bool Monad.t) -> bool Monad.t

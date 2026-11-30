@@ -1,6 +1,6 @@
 (library
  (name sync_blocking)
  (public_name await.sync_blocking)
- (libraries await_blocking_futex await_kernel capsule0.blocking_sync)
+ (libraries await_blocking_futex await_kernel basement capsule0.blocking_sync)
  (preprocess
   (pps ppx_jane -compare-require-explicit-locality)))

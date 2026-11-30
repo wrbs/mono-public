@@ -31,7 +31,11 @@ module Uid = Shape.Uid
 type constant =
     Const_int of int
   | Const_char of char
-  | Const_untagged_char of char
+  | Const_untagged_char of int
+    (* The payload is between -128 and 127, inclusive. [int] is used
+       instead of [char] since untagged chars have layout
+       [bits8], which are expected to be sign-extended, and [char] is
+       zero-extended. *)
   | Const_string of string * Location.t * string option
   | Const_float of string
   | Const_float32 of string
@@ -109,7 +113,36 @@ type unique_use = Mode.Uniqueness.r * Mode.Linearity.l
 
 val print_unique_use : Format.formatter -> unique_use -> unit
 
-type alloc_mode = Mode.Alloc.r
+type alloc_mode_r
+
+val create_alloc_mode_r : Mode.Locality.r -> alloc_mode_r
+
+val alloc_mode_r_zap_to_ceil : alloc_mode_r -> Mode.Locality.Const.t
+
+val alloc_mode_r_submode_err :
+  Mode.Hint.pinpoint -> Mode.Locality.l -> alloc_mode_r -> unit
+
+val alloc_mode_r_map : (Mode.Locality.r -> 'a) -> alloc_mode_r -> 'a
+
+val print_alloc_mode_r : Format.formatter -> alloc_mode_r -> unit
+
+type alloc_mode_l
+
+val create_alloc_mode_l : Mode.Locality.l -> alloc_mode_l
+
+val alloc_mode_l_zap_to_floor : alloc_mode_l -> Mode.Locality.Const.t
+
+val alloc_mode_l_map : (Mode.Locality.l -> 'a) -> alloc_mode_l -> 'a
+
+val print_alloc_mode_l : Format.formatter -> alloc_mode_l -> unit
+
+type return_mode
+
+val create_return_mode : Mode.Locality.l -> return_mode
+
+val return_mode_zap_to_floor_exn : return_mode -> Mode.Locality.Const.t
+
+val print_return_mode : Format.formatter -> return_mode -> unit
 
 (* CR-someday liam923: We'd like to split this into an arrow_modes and
    value_modes type. *)
@@ -124,7 +157,7 @@ type modalities = Typemode.modalities =
   }
 
 type texp_field_boxing =
-  | Boxing of alloc_mode * unique_use
+  | Boxing of alloc_mode_r * unique_use
   (** Projection requires boxing. [unique_use] describes the usage of the
       unboxed field as argument to boxing. *)
   | Non_boxing of unique_use
@@ -151,7 +184,11 @@ type label_ambiguity =
 
 type _ type_inspection =
   | Label_disambiguation : label_ambiguity -> [< `pat | `exp ] type_inspection
+  (** Label (e.g. record field or variant constructor) disambiguation *)
   | Polymorphic_parameter : 'a poly_param -> 'a type_inspection
+  (** Polymorphic parameter uses (e.g. polymorphic object method) *)
+  | Module_pack : Types.type_expr -> [< `pat | `exp ] type_inspection
+  (** Package types (first-class modules) *)
 
 and _ poly_param =
   | Param : Types.type_expr -> [ `pat ] poly_param
@@ -164,17 +201,6 @@ and _ poly_param =
   | Method : string loc * Types.type_expr -> [ `exp ] poly_param
   (** [Method (m, t)] is used when applying a polymorphic method [m]
       with type scheme [t] *)
-
-(** Sort information for all fields in a record, at the point where the record
-    is being matched against or projected from. Depending on whether the record
-    type has a field of kind `any`, this may differ from value to value. *)
-type record_sorts =
-  | Fixed
-  (** The sorts of this record's fields were determined when the type was
-      declared. Invariant: Every description in [lbl_all] for any field has a
-      [lbl_sort] that's [Some]. *)
-  | Variable of Jkind.Sort.Const.t array
-  (** This value has the specified sorts for its fields. *)
 
 type pattern = value general_pattern
 and 'k general_pattern = 'k pattern_desc pattern_data
@@ -192,7 +218,7 @@ and 'a pattern_data =
    }
 
 and pat_extra =
-  | Tpat_constraint of core_type * Mode.Alloc.Const.t modes
+  | Tpat_constraint of core_type option * Mode.Alloc.Const.t modes
         (** P : T          { pat_desc = P
                            ; pat_extra = (Tpat_constraint T, _, _) :: ... }
          *)
@@ -249,9 +275,9 @@ and 'k pattern_desc =
       lpoly: Types.Lpoly.t;
       (** The sort variables abstracted over by this compile-time function, and
       the allocation mode of the captured environment. [pending] during
-      type-checking; guaranteed [determined] of (potentially empty) generic sort
+      type-checking; guaranteed [determined] of a non-empty list of generic sort
       variables after [type_let] returns. *)
-      env_alloc_mode: alloc_mode;
+      env_alloc_mode: alloc_mode_r;
       (** The allocation mode of the environment captured by the layout
       function.
 
@@ -283,7 +309,8 @@ and 'k pattern_desc =
         (** #() *)
   | Tpat_unboxed_bool : bool -> value pattern_desc
         (** #false, #true *)
-  | Tpat_tuple : (string option * value general_pattern) list -> value pattern_desc
+  | Tpat_tuple :
+      (string option * value general_pattern) list -> value pattern_desc
         (** (P1, ..., Pn)                  [(None,P1); ...; (None,Pn)])
             (L1:P1, ... Ln:Pn)             [(Some L1,P1); ...; (Some Ln,Pn)])
             Any mix, e.g. (L1:P1, P2)      [(Some L1,P1); ...; (None,P2)])
@@ -300,7 +327,7 @@ and 'k pattern_desc =
             Invariant: n >= 2
          *)
   | Tpat_construct :
-      Longident.t loc * Types.constructor_description *
+      Longident.t loc * Data_types.constructor_description *
         Types.constructor_representation *
         (Jkind.sort * value general_pattern) list *
         ((Ident.t loc * Parsetree.jkind_annotation option) list * core_type)
@@ -325,8 +352,9 @@ and 'k pattern_desc =
             See {!Types.row_desc} for an explanation of the last parameter.
          *)
   | Tpat_record :
-      (Longident.t loc * Types.label_description * value general_pattern) list *
-        record_sorts * Types.record_representation * closed_flag ->
+      (Longident.t loc * Data_types.label_description * value general_pattern)
+        list *
+        Types.record_representation * closed_flag ->
       value pattern_desc
         (** { l1=P1; ...; ln=Pn }     (flag = Closed)
             { l1=P1; ...; ln=Pn; _}   (flag = Open)
@@ -334,10 +362,9 @@ and 'k pattern_desc =
             Invariant: n > 0
          *)
   | Tpat_record_unboxed_product :
-      (Longident.t loc * Types.unboxed_label_description *
+      (Longident.t loc * Data_types.unboxed_label_description *
          value general_pattern) list *
-        record_sorts * Types.record_unboxed_product_representation *
-        closed_flag ->
+        Types.record_unboxed_product_representation * closed_flag ->
       value pattern_desc
         (** #{ l1=P1; ...; ln=Pn }     (flag = Closed)
             #{ l1=P1; ...; ln=Pn; _}   (flag = Open)
@@ -345,7 +372,8 @@ and 'k pattern_desc =
             Invariant: n > 0
          *)
   | Tpat_array :
-      Types.mutability * Jkind.sort * value general_pattern list -> value pattern_desc
+      Types.mutability * Jkind.sort * value general_pattern list ->
+      value pattern_desc
         (** [| P1; ...; Pn |]    (flag = Mutable)
             [: P1; ...; Pn :]    (flag = Immutable) *)
   | Tpat_lazy : value general_pattern -> value pattern_desc
@@ -457,6 +485,7 @@ and expression_desc =
         desc : Types.value_description;
         kind : ident_kind;
         unique_use : unique_use;
+        staticity : Mode.Staticity.r;
         mode : Mode.Value.l }
         (** x
             M.x
@@ -482,19 +511,23 @@ and expression_desc =
   | Texp_function of
       { params : function_param list;
         body : function_body;
-        ret_mode : Mode.Alloc.l modes;
-        (* Mode where the function allocates, ie local for a function of
-           type 'a -> local_ 'b, and heap for a function of type 'a -> 'b *)
+        ret_mode : return_mode modes;
+        (* Whether the function may return a value allocated in its caller's
+           region: [local] for ['a -> 'b @ local], [global] for ['a -> 'b].
+           Becomes [Lambda.return_mode] via [Translmode.transl_ret_mode]. *)
         ret_sort : Jkind.sort;
-        alloc_mode : alloc_mode;
+        alloc_mode : alloc_mode_r;
         (* Mode at which the closure is allocated *)
+        yielding : Mode.Yielding.l;
+        (* Whether fully applying this function can perform a free effect. This
+           is the closure's own mode joined with its parameter modes. *)
         zero_alloc : Zero_alloc.t;
         (* zero-alloc attributes *)
       }
       (** fun P0 P1 -> function p1 -> e1 | p2 -> e2  (body = Tfunction_cases _)
           fun P0 P1 -> E                             (body = Tfunction_body _)
           This construct has the same arity as the originating
-          {{!Parsetree.Pexp_function}[Pexp_function]}.
+          {{!Parsetree.expression_desc.Pexp_function}[Pexp_function]}.
           Arity determines when side-effects for effectful parameters are run
           (e.g. optional argument defaults, matching against lazy patterns).
           Parameters' effects are run left-to-right when an n-ary function is
@@ -502,7 +535,7 @@ and expression_desc =
       *)
   | Texp_apply of
       expression * (arg_label * apply_arg) list * apply_position *
-        Mode.Locality.l * Zero_alloc.assume option
+        return_mode * Mode.Yielding.l * Zero_alloc.assume option
         (** E0 ~l1:E1 ... ~ln:En
 
             The expression can be Omitted if the expression is abstracted over
@@ -515,27 +548,38 @@ and expression_desc =
             The resulting typedtree for the application is:
             Texp_apply (Texp_ident "f/1037",
                         [(Nolabel, Omitted _);
-                         (Labelled "y", Some (Texp_constant Const_int 3))
+                         (Labelled "y", Arg (Texp_constant Const_int 3))
                         ])
+
+            The [Mode.Yielding.l] is the join of the yielding modes of the
+            applied function and all of its arguments; if it is [Unyielding],
+            the application can never perform a free effect.
 
             The [Zero_alloc.assume option] records the optional [@zero_alloc
             assume] attribute that may appear on applications. *)
-  | Texp_match of expression * Jkind.sort * computation case list * partial
+  | Texp_match of
+      expression * Jkind.sort * computation case list * value case list *
+      partial
         (** match E0 with
             | P1 -> E1
             | P2 | exception P3 -> E2
             | exception P4 -> E3
+            | effect P4 k -> E4
 
             [Texp_match (E0, sort_of_E0, [(P1, E1); (P2 | exception P3, E2);
-                              (exception P4, E3)], _)]
+                              (exception P4, E3)], [(P4, E4)], _)]
          *)
-  | Texp_try of expression * value case list
-        (** try E with P1 -> E1 | ... | PN -> EN *)
+  | Texp_try of expression * value case list * value case list
+        (** try E with
+          | P1 -> E1
+          | effect P2 k -> E2
+          [Texp_try (E, [(P1, E1)], [(P2, E2)])]
+        *)
   | Texp_unboxed_unit
         (** #() *)
   | Texp_unboxed_bool of bool
         (** #false, #true *)
-  | Texp_tuple of (string option * expression) list * alloc_mode
+  | Texp_tuple of (string option * expression) list * alloc_mode_r
         (** [Texp_tuple(el)] represents
             - [(E1, ..., En)]
                 when [el] is [(None, E1);...;(None, En)],
@@ -554,9 +598,9 @@ and expression_desc =
                 when [el] is [(Some L1, E1, s1); (None, E2, s2)]
           *)
   | Texp_construct of
-      Longident.t loc * Types.constructor_description *
+      Longident.t loc * Data_types.constructor_description *
       Types.constructor_representation * (Jkind.sort * expression) list *
-      alloc_mode option
+      alloc_mode_r option
         (** C                []
             C E              [E]
             C (E1, ..., En)  [E1;...;En]
@@ -565,18 +609,18 @@ and expression_desc =
             or [None] if the constructor is [Cstr_unboxed] or [Cstr_constant],
             in which case it does not need allocation.
          *)
-  | Texp_variant of label * (expression * alloc_mode) option
+  | Texp_variant of label * (expression * alloc_mode_r) option
         (** [alloc_mode] is the allocation mode of the variant,
             or [None] if the variant has no argument,
             in which case it does not need allocation.
           *)
   | Texp_record of {
       fields :
-        ( Types.label_description * Jkind.sort * record_label_definition )
+        ( Data_types.label_description * Jkind.sort * record_label_definition )
           array;
       representation : Types.record_representation;
       extended_expression : (expression * Jkind.sort * Unique_barrier.t) option;
-      alloc_mode : alloc_mode option
+      alloc_mode : alloc_mode_r option
     }
         (** { l1=P1; ...; ln=Pn }           (extended_expression = None)
             { E0 with l1=P1; ...; ln=Pn }   (extended_expression = Some E0)
@@ -593,7 +637,7 @@ and expression_desc =
             in which case it does not need allocation.
           *)
   | Texp_record_unboxed_product of {
-      fields : ( Types.unboxed_label_description * Jkind.sort *
+      fields : ( Data_types.unboxed_label_description * Jkind.sort *
                  record_label_definition ) array;
       representation : Types.record_unboxed_product_representation;
       extended_expression : (expression * Jkind.sort) option;
@@ -609,15 +653,20 @@ and expression_desc =
               { fields = [| l1, Kept t1; l2 Override P2 |]; representation;
                 extended_expression = Some E0 }
           *)
-  | Texp_atomic_loc of
-      expression * Jkind.sort * Longident.t loc * Types.label_description *
-      alloc_mode
+  | Texp_atomic_loc of {
+      record : expression;
+      record_sort : Jkind.sort;
+      record_repres : Types.record_representation;
+      lid : Longident.t loc;
+      label : Data_types.label_description;
+      alloc_mode : alloc_mode_r;
+    }
   | Texp_field of {
       record : expression;
       record_sort : Jkind.sort;
       record_repres : Types.record_representation;
       lid : Longident.t loc;
-      label : Types.label_description;
+      label : Data_types.label_description;
       boxing : texp_field_boxing;
       unique_barrier : Unique_barrier.t;
     }
@@ -628,23 +677,22 @@ and expression_desc =
   | Texp_unboxed_field of {
       record : expression;
       record_sort : Jkind.sort;
-      record_sorts : record_sorts;
       record_repres : Types.record_unboxed_product_representation;
       lid : Longident.t loc;
-      label : Types.unboxed_label_description;
+      label : Data_types.unboxed_label_description;
       unique_use : unique_use;
     }
   | Texp_setfield of {
       record : expression;
       record_repres : Types.record_representation;
-      record_sorts : record_sorts;
       modality : Mode.Locality.l;
       lid : Longident.t loc;
-      label : Types.label_description;
+      label : Data_types.label_description;
       newval : expression;
     }
     (** [alloc_mode] translates to the [modify_mode] of the record *)
-  | Texp_array of Types.mutability * Jkind.Sort.t * expression list * alloc_mode
+  | Texp_array of
+      Types.mutability * Jkind.Sort.t * expression list * alloc_mode_r
   | Texp_idx of block_access * unboxed_access list
   | Texp_list_comprehension of comprehension
   (* CR layouts-scannable: The sort here is no longer used. Instead, a layout is
@@ -708,16 +756,29 @@ and expression_desc =
        Position argument in function application *)
   | Texp_overwrite of expression * expression (** overwrite_ exp with exp *)
   | Texp_hole of unique_use (** _ *)
-  | Texp_quotation of expression
-  | Texp_antiquotation of expression
+  | Texp_quote of expression
+  | Texp_splice of expression
   (* merlin-specific: a [Texp_typed_hole] is a typed hole written by the user as a
       placeholder. This is in contrast to a Texp_hole, which is used in overwrite
       expressions *)
   | Texp_typed_hole
 
+and meth =
+    Tmeth_name of string
+  | Tmeth_val of Ident.t
+  | Tmeth_ancestor of Ident.t * Path.t
+
 and function_curry =
-  | More_args of { partial_mode : Mode.Alloc.l }
+  | More_args of { partial_mode : alloc_mode_l }
   | Final_arg
+
+and 'k case =
+    {
+     c_lhs: 'k general_pattern;
+     c_cont: (Ident.t * Types.value_description) option;
+     c_guard: expression option;
+     c_rhs: expression;
+    }
 
 and function_param =
   {
@@ -735,7 +796,7 @@ and function_param =
     *)
     fp_kind: function_param_kind;
     fp_sort: Jkind.sort;
-    fp_mode: Mode.Alloc.l modes;
+    fp_mode: alloc_mode_l modes;
     fp_curry: function_curry;
     fp_newtypes: (Ident.t * string loc *
                   Parsetree.jkind_annotation option * Uid.t) list;
@@ -776,7 +837,7 @@ and function_cases =
     (** [fc_env] contains entries from all parameters except
         for the last one being matched by the cases.
     *)
-    fc_arg_mode: Mode.Alloc.l;
+    fc_arg_mode: alloc_mode_l;
     fc_arg_sort: Jkind.sort;
     fc_ret_type : Types.type_expr;
     fc_partial: partial;
@@ -790,21 +851,22 @@ and function_cases =
 
 and ident_kind =
   | Id_value
-  | Id_prim of Mode.Locality.l option * Jkind.Sort.t option
-
-and meth =
-    Tmeth_name of string
-  | Tmeth_val of Ident.t
-  | Tmeth_ancestor of Ident.t * Path.t
+  | Id_prim of
+      Mode.Locality.l option * Jkind.Sort.t option * Mode.Yielding.l
+      (** The [Mode.Yielding.l] is the join of the yielding modes of the
+          primitive's parameters, for when the primitive is closed over rather
+          than directly applied. *)
 
 and block_access =
   | Baccess_field of
-      Longident.t loc * Types.label_description * Types.record_representation
-  | Baccess_block of mutable_flag * expression
+      Longident.t loc * Data_types.label_description
+      * Types.record_representation
+  | Baccess_block of access_flag * expression
 
 and unboxed_access =
   | Uaccess_unboxed_field of
-      Longident.t loc * Types.unboxed_label_description * record_sorts
+      Longident.t loc * Data_types.unboxed_label_description
+      * Types.record_unboxed_product_representation
 
 and comprehension =
   {
@@ -842,13 +904,6 @@ and comprehension_iterator =
       { pattern  : pattern
       ; sequence : expression }
 
-and 'k case =
-    {
-     c_lhs: 'k general_pattern;
-     c_guard: expression option;
-     c_rhs: expression;
-    }
-
 and record_label_definition =
   | Kept of Types.type_expr * Types.mutability * unique_use
   | Overridden of Longident.t loc * expression
@@ -872,14 +927,14 @@ and ('a, 'b) arg_or_omitted =
   | Arg of 'a (* an argument actually passed to a function *)
   | Omitted of 'b (* an argument not passed due to partial application *)
 
+and apply_arg = (expression * Jkind.sort, omitted_parameter) arg_or_omitted
+
 and omitted_parameter =
-  { mode_closure : Mode.Alloc.r;
-    mode_arg : Mode.Alloc.l;
-    mode_ret : Mode.Alloc.l;
+  { mode_closure : alloc_mode_r;
+    mode_arg : alloc_mode_l;
+    mode_ret : return_mode;
     sort_arg : Jkind.sort;
     sort_ret : Jkind.sort }
-
-and apply_arg = (expression * Jkind.sort, omitted_parameter) arg_or_omitted
 
 and apply_position =
   | Tail          (* must be tail-call optimised *)
@@ -977,12 +1032,41 @@ and functor_parameter =
   | Named of Ident.t option * string option loc * module_type *
              Mode.Alloc.Const.t modes
 
+
+(* Note [Staticity of functors]
+
+   There are two kinds of functors, whose machine representations are
+   constructed and consumed differently, making them incompatible:
+   1. regular functors, which take [dynamic] parameters;
+   2. template functors, which take [static] parameters.
+
+   This incompatibility must be reflected in the type system. Differentiating
+   them by the parameter's staticity alone is not sufficient, since the generic
+   mode weakening rule would allow (1) to be used as (2).
+
+   Our workaround is as follows. Upon functor definition, we equate the
+   staticity of the functor and its parameter, giving
+   [module F : (functor (M @ m) -> ...) @ m].
+
+   Upon application of [F : (functor (M @ m0) -> ...) @ m1], where [m0 <= m] and
+   [m1 >= m] due to weakening, we restore the original [m] by requiring
+   [m1 <= m0], which forces [m0 = m1 = m]. *)
+
 and module_expr_desc =
     Tmod_ident of Path.t * Longident.t loc
   | Tmod_structure of structure
-  | Tmod_functor of functor_parameter * module_expr
-  | Tmod_apply of module_expr * module_expr * module_coercion
-  | Tmod_apply_unit of module_expr
+  | Tmod_functor of functor_parameter * module_expr * Mode.Staticity.r
+    (** The [Mode.Staticity.r] specifies which kind of functor is constructed;
+        see Note [Staticity of functors]. *)
+  | Tmod_apply of
+      module_expr * module_expr * module_coercion * Mode.Yielding.l
+      * Mode.Staticity.r
+        (** The [Mode.Yielding.l] is the join of the yielding modes of the
+            functor and its argument: if it is [Unyielding], applying the
+            functor can never perform a free effect. The [Mode.Staticity.r]
+            specifies which kind of functor is applied; see Note [Staticity of
+            functors]. *)
+  | Tmod_apply_unit of module_expr * Mode.Yielding.l
   | Tmod_constraint of
       module_expr * Types.module_type * module_type_constraint * module_coercion
     (** ME          (constraint = Tmodtype_implicit)
@@ -1051,7 +1135,9 @@ and module_coercion =
       (* [pos] (the [int]s in [pos_cc_list] and [id_pos_list]) is an index into
          the list of fields in the input module *)
       }
-  | Tcoerce_functor of module_coercion * module_coercion
+  | Tcoerce_functor of module_coercion * module_coercion * Mode.Yielding.l
+  (** The [Mode.Yielding.l] is the yielding of an application of the coerced
+      functor *)
   | Tcoerce_primitive of primitive_coercion
   (** External declaration coerced to a regular value.
       {[
@@ -1066,6 +1152,9 @@ and module_coercion =
         struct module Sub = Some_alias end
       ]}
       Only occurs inside a [Tcoerce_structure] coercion. *)
+  | Tcoerce_invalid
+  (** This coercion is only constructed by the recursive module consistency
+      check, whose result is discarded. It's a bug if it shows up anywhere. *)
 
 and module_type =
   { mty_desc: module_type_desc;
@@ -1090,6 +1179,9 @@ and primitive_coercion =
     pc_type: Types.type_expr;
     pc_poly_mode: Mode.Locality.l option;
     pc_poly_sort: Jkind.Sort.t option;
+    pc_yielding: Mode.Yielding.l;
+    (** As the [Mode.Yielding.l] in [Id_prim]. *)
+    pc_zero_alloc_check: Zero_alloc.check option;
     pc_env: Env.t;
     pc_loc : Location.t;
   }
@@ -1178,6 +1270,7 @@ and include_kind =
   | Tincl_functor of
       { input_coercion : (Ident.t * module_coercion) list
       ; input_repr : Types.module_representation
+      ; yielding : Mode.Yielding.l
       }
       (* S1 -> S2 *)
       (* Since [Types.module_representation = Jkind.sort array], this could've
@@ -1187,8 +1280,15 @@ and include_kind =
   | Tincl_gen_functor of
       { input_coercion : (Ident.t * module_coercion) list
       ; input_repr : Types.module_representation
+      ; yielding : Mode.Yielding.l
       }
       (* S1 -> () -> S2 *)
+      (* In both functor cases, the [Mode.Yielding.l] is the join of the
+         yielding modes of the functor and of the enclosing structure it is
+         applied to: if it is [Unyielding], the application can never perform a
+         free effect. For includes in signatures there is no module expression
+         (and no runtime application), so the field is a conservative
+         [Yielding.max]. *)
 
 and 'a include_infos =
     {
@@ -1243,16 +1343,20 @@ and core_type_desc =
   | Ttyp_splice of core_type
   | Ttyp_repr of string list * core_type
   | Ttyp_newlayout of string loc list * core_type
+      (** [Ttyp_newlayout (vars, ty)] represents layout-polymorphic types in
+          which [vars] are generalised sort variables.
+          A variable in [vars] may have no associated location if it is freshly
+          created during type inference for [val poly_] value descriptions. *)
   | Ttyp_of_kind of Parsetree.jkind_annotation
   | Ttyp_call_pos
       (** [Ttyp_call_pos] represents the type of the value of a Position
           argument ([lbl:[%call_pos] -> ...]). *)
 
 and package_type = {
-  pack_path : Path.t;
-  pack_fields : (Longident.t loc * core_type) list;
-  pack_type : Types.module_type;
-  pack_txt : Longident.t loc;
+  tpt_path : Path.t;
+  tpt_cstrs : (Longident.t loc * core_type) list;
+  tpt_type : Types.module_type;
+  tpt_txt : Longident.t loc;
 }
 
 and row_field = {
@@ -1567,12 +1671,6 @@ val pat_bound_idents_full:
 val split_pattern:
   computation general_pattern -> pattern option * pattern option
 
-(** Returns a format document if the expression reads nicely as the subject of a
-    sentence in a error message. *)
-val nominal_exp_doc :
-  Longident.t Format_doc.printer -> expression
-  -> Format_doc.t option
-
 (** Calculates the syntactic arity of a function based on its parameters and body. *)
 val function_arity : function_param list -> function_body -> int
 
@@ -1586,25 +1684,44 @@ val min_mode_with_locks : mode_with_locks
 (** Get the mode, asserting no held locks. *)
 val mode_without_locks_exn : mode_with_locks -> Mode.Value.l
 
-(* Merlin specific *)
+val map_apply_arg:
+  ('a -> ' b) -> ('a, 'omitted) arg_or_omitted ->  ('b, 'omitted) arg_or_omitted
 
-(** Fold over the antiquotations in an expression. This function defines the
-    evaluation order of antiquotations. *)
-val fold_antiquote_exp : ('a -> expression -> 'a) -> 'a -> expression -> 'a
-
-(** Compute the sort of a label. Returns [None] when we can't determine the sort
-    for a representable record based off of the label alone, namely for a
-    [Record_unboxed]. In that case, the label has the same sort as the whole
-    record. *)
+(** Compute a label's sort. The label comes from a declaration, but the
+    representation should be the one stored at the label's use site (this errors
+    given [Record_undetermined] and [Record_unboxed_product_undetermined], which
+    only appear on declarations). *)
 val label_sort:
-  'rep Types.record_form -> 'rep Types.gen_label_description -> record_sorts
-  ->
-  [ `Sort of Jkind.Sort.Const.t | `Same_as_record_sort ]
+  'rep Data_types.record_form -> 'rep Data_types.gen_label_description
+  -> 'rep
+  -> record_sort:Jkind.sort
+  -> Jkind.sort
 
-(** Computes the sort of a label. Becuase the sepcial case above doesn't apply
-    to unboxed records, this doesn't return an option. *)
+(** Compute a label's sort given its finalized representation (from
+    [Typedecl.finalize_record_representation_and_sorts]) *)
+val finalized_label_sort:
+  Data_types.label_description -> Types.record_representation
+  -> record_sort:Jkind.Sort.Const.t
+  -> variable_sorts:Jkind.Sort.Const.t array option
+  -> Jkind.Sort.Const.t
+
+(** [label_sort] specialized to unboxed records; doesn't need to know the record
+    sort *)
 val unboxed_label_sort :
-  Types.unboxed_label_description -> record_sorts -> Jkind.Sort.Const.t
+  Data_types.unboxed_label_description ->
+  Types.record_unboxed_product_representation -> Jkind.sort
 
 val unboxed_label_all_sorts:
-  Types.unboxed_label_description -> record_sorts -> Jkind.Sort.Const.t array
+  Data_types.unboxed_label_description ->
+  Types.record_unboxed_product_representation
+  -> Jkind.sort array
+
+(** Whether an expression looks nice as the subject of a sentence in an error
+    message. *)
+val exp_is_nominal : expression -> bool
+
+
+(* Merlin specific *)
+
+val unpack_functor_me : module_expr -> functor_parameter * module_expr
+val unpack_functor_mty : module_type -> functor_parameter * module_type

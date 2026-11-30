@@ -1,5 +1,4 @@
-"Capitalization: naming conventions for multiple-word identifiers"
-==================================================================
+# Capitalization: naming conventions for multiple-word identifiers
 
 This library provides helper functions for formatting words using common naming
 conventions, such as snake_case, camelCase, and PascalCase.

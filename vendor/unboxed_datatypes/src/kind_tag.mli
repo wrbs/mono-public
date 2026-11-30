@@ -1,3 +1,5 @@
+@@ portable
+
 (** Types that correspond to kinds, e.g. for use in GADT tags.
 
     The standard way to reference a kind tag is via templating, e.g.

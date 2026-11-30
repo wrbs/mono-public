@@ -46,7 +46,12 @@ val with_rpc_server_connection
   :  ?time_source:[> read ] Time_source.T1.t
   -> ?provide_rpc_shapes:bool
   -> ?server_implementations:unit Rpc.Implementation.t list
+  -> ?server_on_unknown_rpc:unit Rpc.Implementations.on_unknown_rpc
+       (** Default [`Raise] *)
+  -> ?server_on_exception:Rpc.On_exception.t (** default [Log_on_background_exn] *)
   -> ?client_implementations:unit Rpc.Implementation.t list
+  -> ?server_connection_metadata:Async_rpc_kernel.Rpc_metadata.V2.t
+  -> ?client_connection_metadata:Async_rpc_kernel.Rpc_metadata.V2.t
   -> unit
   -> server_header:Header.t
   -> client_header:Header.t

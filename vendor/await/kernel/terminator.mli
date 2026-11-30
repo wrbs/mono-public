@@ -3,9 +3,11 @@
 (** A termination token represents an implicit and unexpected interrupt request to be used
     in case of panics. *)
 
+open! Base
+
 (** [t] is the type of termination tokens. Tokens become terminated by calls to
     [Source.terminate]. *)
-type t : value mod contended non_float portable
+type t : value mod aliased contended non_float portable
 
 (** [is_terminated t] is [true] if [t] has been terminated and [false] otherwise. Once
     [is_terminated t] is [true] it will never again become [false]. *)

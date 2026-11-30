@@ -1,12 +1,12 @@
-open! Stdune
-open! Fiber.O
+open Stdune
+open Fiber.O
 module Dune_rpc = Dune_rpc_private
 open Dune_rpc
 open Dune_rpc_server
 module Scheduler = Test_scheduler
 
 let () = Printexc.record_backtrace false
-let () = Dune_util.Log.init_disabled ()
+let () = Log.init No_log_file
 let print pp = Format.printf "%a@." Pp.to_fmt pp
 let print_dyn dyn = print (Dyn.pp dyn)
 
@@ -48,10 +48,7 @@ module Drpc = struct
       (struct
         include Chan
 
-        let write t = function
-          | None -> close t
-          | Some packets -> write t packets >>| Result.ok_exn
-        ;;
+        let write t packets = write t packets >>| Result.ok_exn
       end)
 
   module Server = Dune_rpc_server.Make (Chan)
@@ -82,7 +79,7 @@ let test ?(private_menu = []) ?(real_methods = true) ~client ~handler ~init () =
         Chan.close client_chan)
     in
     let server () =
-      let+ () = Drpc.Server.serve sessions None (Dune_rpc_server.make handler) in
+      let+ () = Drpc.Server.serve sessions (Dune_rpc_server.make handler) in
       printfn "server: finished."
     in
     Fiber.parallel_iter [ connect; client; server ] ~f:(fun f -> f ())
@@ -149,7 +146,7 @@ let request_exn client witness n =
 ;;
 
 let%expect_test "call method with matching versions" =
-  let decl = simple_request ~method_:"double" Conv.int Conv.int in
+  let decl = simple_request ~method_:(Method.Name.of_string "double") Conv.int Conv.int in
   let handler =
     let rpc = Handler.create ~on_init ~version:(1, 1) () in
     let () =
@@ -196,7 +193,7 @@ let%expect_test "call method with matching versions" =
 ;;
 
 let%expect_test "call method with no matching versions" =
-  let decl = simple_request ~method_:"double" Conv.int Conv.int in
+  let decl = simple_request ~method_:(Method.Name.of_string "double") Conv.int Conv.int in
   let handler =
     let rpc = Handler.create ~on_init ~version:(2, 0) () in
     let () =
@@ -219,7 +216,9 @@ let%expect_test "call method with no matching versions" =
     ; id = Id.make (Atom "test-client")
     }
   in
-  let decl' = simple_request ~method_:"double" ~version:2 Conv.int Conv.int in
+  let decl' =
+    simple_request ~method_:(Method.Name.of_string "double") ~version:2 Conv.int Conv.int
+  in
   test ~init ~client ~handler ~private_menu:[ Request decl' ] ();
   [%expect
     {|
@@ -302,8 +301,13 @@ module Add = struct
   ;;
 end
 
-let add_v1_only = Decl.Request.make ~method_:"add" ~generations:[ Add.v1_only ]
-let add_v1_v2 = Decl.Request.make ~method_:"add" ~generations:[ Add.v1; Add.v2 ]
+let add_v1_only =
+  Decl.Request.make ~method_:(Method.Name.of_string "add") ~generations:[ Add.v1_only ]
+;;
+
+let add_v1_v2 =
+  Decl.Request.make ~method_:(Method.Name.of_string "add") ~generations:[ Add.v1; Add.v2 ]
+;;
 
 let%expect_test "client is newer than server" =
   let handler =
@@ -570,7 +574,7 @@ let%test_module "long polling" =
 ;;
 
 let%expect_test "server to client request" =
-  let decl = simple_request ~method_:"double" Conv.int Conv.int in
+  let decl = simple_request ~method_:(Method.Name.of_string "double") Conv.int Conv.int in
   let client_finish = Fiber.Ivar.create () in
   let pool = Fiber.Pool.create () in
   let on_upgrade session _menu =
@@ -623,7 +627,10 @@ let%expect_test "server to client request" =
 
 let%test_module "finalization" =
   (module struct
-    let decl = simple_request ~method_:"double" Conv.unit Conv.unit
+    let decl =
+      simple_request ~method_:(Method.Name.of_string "double") Conv.unit Conv.unit
+    ;;
+
     let witness = Decl.Request.witness decl
 
     type callback =
@@ -765,7 +772,7 @@ let%test_module "finalization" =
         | Response.E
         |   { payload = Some [ [ "id"; [ "initialize" ] ] ]
         |   ; message =
-        |       "connection terminated. this request will never receive a response"
+        |       "Connection terminated. This request will never receive a response."
         |   ; kind = Connection_dead
         |   }
         \-----------------------------------------------------------------------
@@ -781,7 +788,7 @@ let%test_module "finalization" =
         | Response.E
         |   { payload = Some [ [ "id"; [ "initialize" ] ] ]
         |   ; message =
-        |       "connection terminated. this request will never receive a response"
+        |       "Connection terminated. This request will never receive a response."
         |   ; kind = Connection_dead
         |   }
         \-----------------------------------------------------------------------
@@ -807,7 +814,8 @@ let%test_module "finalization" =
         \-----------------------------------------------------------------------
 
 
-        --------------- |}]
+        ---------------
+        |}]
     ;;
   end)
 ;;

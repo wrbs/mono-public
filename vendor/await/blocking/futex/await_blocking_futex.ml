@@ -1,12 +1,10 @@
 (** A handle to a linux futex for waiting on a trigger. *)
-type t : immediate
+type t : value mod aliased contended many portable
 
 type count : immediate
 
-(** Returns a futex that may be used to wait on a trigger. A new futex may or may not be
-    returned by each call to [get]. *)
-external get : unit -> t @@ portable = "await_blocking_futex_get"
-[@@noalloc]
+(** Allocates a new futex that may be used to wait on a trigger. *)
+external create : unit -> t @@ portable = "await_blocking_futex_create"
 
 (** Returns the current count of the futex. *)
 external count : t -> count @@ portable = "await_blocking_futex_count"

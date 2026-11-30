@@ -19,7 +19,7 @@ type t
 val create
   :  ?time_source:Bonsai.Time_source.t
   -> name:string
-  -> component:(local_ Bonsai.graph -> 'r Bonsai.t)
+  -> component:(Bonsai.graph @ local -> 'r Bonsai.t)
   -> get_inject:('r -> 'a -> unit Effect.t)
   -> 'a Interaction.t
   -> t
@@ -29,7 +29,7 @@ val create
 val create_with_resetter
   :  ?time_source:Bonsai.Time_source.t
   -> name:string
-  -> component:(local_ Bonsai.graph -> 'r Bonsai.t)
+  -> component:(Bonsai.graph @ local -> 'r Bonsai.t)
   -> get_inject:('r -> 'a -> unit Effect.t)
   -> 'a Interaction.t
   -> t
@@ -39,7 +39,7 @@ val create_with_resetter
 val create_for_startup
   :  ?time_source:Bonsai.Time_source.t
   -> name:string
-  -> (local_ Bonsai.graph -> 'a Bonsai.t)
+  -> (Bonsai.graph @ local -> 'a Bonsai.t)
   -> t
 
 module Benchmark_set : sig

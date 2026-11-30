@@ -13,8 +13,8 @@ type t =
   | Int32
   | Int64
   | Float
-  | Value of core_type
-  | Local_value of core_type
+  | Value of core_type @@ global
+  | Local_value of core_type @@ global
   | U8
   | I8
   | U16
@@ -27,12 +27,12 @@ type t =
   | F64
   | Isize
   | Mem
-  | Ptr_ext of core_type
-  | Ptr_ext_imm of core_type
-  | Addr_ext of core_type
-  | Addr_ext_imm of core_type
+  | Ptr_ext of core_type @@ global
+  | Ptr_ext_imm of core_type @@ global
+  | Addr_ext of core_type @@ global
+  | Addr_ext_imm of core_type @@ global
   | Unboxed_tuple of (string option * t) list
-[@@deriving compare, sexp_of, variants]
+[@@deriving compare ~localize, sexp_of, variants ~iter]
 
 let of_core_type =
   let rec loop type_ ~in_unboxed_tuple =
@@ -143,7 +143,7 @@ module Locality = struct
     [ `Global
     | `Local
     ]
-  [@@deriving sexp_of, compare, equal]
+  [@@deriving sexp_of, compare ~localize, equal ~localize]
 
   let combine ~loc a b =
     if equal a b

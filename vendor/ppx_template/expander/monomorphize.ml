@@ -5,6 +5,24 @@ module Type = Language.Type
 open Result.Let_syntax
 include Monomorphize_intf.Definitions
 
+let set_redundant_modality_warning_attribute
+  (type item)
+  (attr_ctx : (item, _) Attribute_handler.Floating.Context.t)
+  set_to
+  ~loc
+  : item
+  =
+  let loc = { loc with loc_ghost = true } in
+  let payload =
+    match set_to with
+    | `Disable -> [%expr "-redundant-modality"]
+    | `Enable -> [%expr "+redundant-modality"]
+  in
+  match attr_ctx with
+  | Structure_item -> [%stri [@@@ocaml.warning [%e payload]]]
+  | Signature_item -> [%sigi: [@@@ocaml.warning [%e payload]]]
+;;
+
 module Context = struct
   module Defaults = struct
     type t = Value.Basic.packed list Explicitness.With.t Axis.Map.t
@@ -12,13 +30,65 @@ module Context = struct
     let empty = Axis.Map.empty
   end
 
+  module Modality_state = struct
+    type t =
+      | Cannot_disable_redundant_modalities
+      | Can_disable_redundant_modalities of { substituted_modalities : bool ref }
+  end
+
   type t =
     { ghostify : bool
     ; env : Env.t
     ; defaults : Defaults.t
+    ; modality_state : Modality_state.t
+    ; on_instance : (Location.t -> Compatibility.t -> unit) option
     }
 
-  let top = { ghostify = false; env = Env.initial; defaults = Defaults.empty }
+  let top () =
+    { ghostify = false
+    ; env = Lazy.force Env.initial
+    ; defaults = Defaults.empty
+    ; modality_state = Cannot_disable_redundant_modalities
+    ; on_instance = None
+    }
+  ;;
+
+  let with_compatibility ~on_instance =
+    let t = top () in
+    { t with on_instance = Some on_instance }
+  ;;
+
+  let on_instance t ~loc compatibility =
+    Option.iter t.on_instance ~f:(fun on_instance -> on_instance loc compatibility)
+  ;;
+
+  let substituted_a_modality t =
+    match t.modality_state with
+    | Cannot_disable_redundant_modalities -> ()
+    | Can_disable_redundant_modalities { substituted_modalities } ->
+      substituted_modalities := true
+  ;;
+
+  let maybe_disable_redundant_modality_warning t attr_ctx ~loc ~wrap ~f =
+    (* Mark the outer-most position in the ast where we consider inserting the attribute *)
+    match t.modality_state with
+    | Can_disable_redundant_modalities _ -> f t
+    | Cannot_disable_redundant_modalities ->
+      let substituted_modalities = ref false in
+      let t =
+        { t with
+          modality_state = Can_disable_redundant_modalities { substituted_modalities }
+        }
+      in
+      let res = f t in
+      (* only insert an attribute if we actually applied a modality at some point *)
+      (match !substituted_modalities with
+       | false -> res
+       | true ->
+         let before = set_redundant_modality_warning_attribute attr_ctx `Disable ~loc in
+         let after = set_redundant_modality_warning_attribute attr_ctx `Enable ~loc in
+         wrap before res after)
+  ;;
 end
 
 module Maybe_hide_in_docs = struct
@@ -51,6 +121,17 @@ let extract_attrs (type a) (ctx : a Attribute_handler.Context.poly) (node : a) =
   | Type_declaration -> node.ptype_attributes
   | Module_type_declaration -> node.pmtd_attributes
   | Include_infos -> node.pincl_attributes
+;;
+
+let combine_locs = function
+  | [] -> None
+  | hd :: tl ->
+    Some
+      (List.fold_left tl ~init:hd ~f:(fun loc1 loc2 ->
+         { loc_ghost = loc1.loc_ghost || loc2.loc_ghost
+         ; loc_start = Location.min_pos loc1.loc_start loc2.loc_start
+         ; loc_end = Location.max_pos loc1.loc_end loc2.loc_end
+         }))
 ;;
 
 type error =
@@ -131,14 +212,10 @@ let expand_explicit_plus_unmangled ({ node = _; env = _; manglers } as instance)
     (* we only generate the untemplated binding when *all* axes that are
        [Explicit_plus_unmangled] are strict defaults *)
     Axis.Map.for_all
-      (fun _ { explicitness; what = values } ->
+      (fun _ ({ explicitness; what = _ } as values) ->
         match explicitness with
-        | Explicitness.Explicit_plus_unmangled ->
-          List.for_all values ~f:(fun (Value.Basic.P v) ->
-            match Value.defaultness v with
-            | Actual_default -> true
-            | Default_for_standard_mangling | Not_a_default -> false)
-        | _ -> true)
+        | Explicit_plus_unmangled -> Value.all_default values
+        | Explicit | Drop_axis_if_all_defaults -> true)
       manglers
   in
   match explicit_plus_unmangled_requested && is_strict_default with
@@ -156,15 +233,21 @@ let expand_explicit_plus_unmangled ({ node = _; env = _; manglers } as instance)
     [ instance; { instance with manglers = dropped_manglers } ]
 ;;
 
-let instantiate poly_attributes ~env:(original_env : Env.t) =
-  Env.instantiate original_env poly_attributes
-  >>| Nonempty_list.map ~f:(fun (env, manglers) -> { node = (); env; manglers })
+let instantiate poly_attributes (ctx : Context.t) ~to_erase =
+  let+ instances = Env.instantiate ctx.env poly_attributes in
+  Option.iter to_erase ~f:(fun loc ->
+    let is_ocaml_compatible =
+      List.exists (Nonempty_list.to_list instances) ~f:(fun (_, manglers) ->
+        Axis.Map.for_all (fun _ values -> Value.all_default values) manglers)
+    in
+    (if is_ocaml_compatible then Ocaml_compatible else Oxcaml_only)
+    |> Context.on_instance ctx ~loc);
+  Nonempty_list.map instances ~f:(fun (env, manglers) -> { node = (); env; manglers })
 ;;
 
 let consume_poly
   (type a)
-  ~env
-  ~(defaults : Context.Defaults.t)
+  (ctx : Context.t)
   (attr_ctx : a Attribute_handler.Context.poly)
   (nodes : a Nonempty_list.t)
   : (a instance Nonempty_list.t, error) result
@@ -173,7 +256,14 @@ let consume_poly
     match extract_bindings attr_ctx node with
     | Error _ as err -> err
     | Ok (node, polys) ->
-      (match instantiate polys ~env with
+      (match
+         let to_erase =
+           Nonempty_list.to_list nodes
+           |> List.map ~f:(Attribute_handler.Context.location attr_ctx)
+           |> combine_locs
+         in
+         instantiate polys ctx ~to_erase
+       with
        | Error err ->
          Error
            { loc = extract_loc attr_ctx node; err; attrs = extract_attrs attr_ctx node }
@@ -188,7 +278,7 @@ let consume_poly
                    | None, None -> None
                    | _, Some _ -> manglers
                    | Some _, None -> defaults)
-                 defaults
+                 ctx.defaults
                  manglers
              in
              (* Associate node with the instance *)
@@ -391,20 +481,23 @@ let t :> Context.t t =
 
     method! jkind_annotation ctx ({ pjka_desc; pjka_loc } as jkind) =
       match pjka_desc with
-      | Pjk_abbreviation ({ txt = Lident kind; _ }, sa) ->
-        (match sa, Env.find ctx.env { ident = kind; type_ = Type.kind } with
-         | _ :: _, Some _ ->
-           Location.Error.raise
-             (Location.Error.createf
-                ~loc:pjka_loc
-                "[ppx_template] substitution of kind variables under scannable axes is \
-                 not supported")
-         | _, None -> super#jkind_annotation ctx jkind
-         | [], Some kind ->
+      | Pjk_abbreviation { txt = Lident kind; _ } ->
+        (match Env.find ctx.env { ident = kind; type_ = Type.kind } with
+         | None -> super#jkind_annotation ctx jkind
+         | Some kind ->
            let (Jkind_annotation kind) =
              Value.to_node ~loc:(self#location ctx pjka_loc) kind
            in
            kind)
+      | Pjk_operator ({ pjka_desc = Pjk_abbreviation { txt = Lident kind; _ }; _ }, _) ->
+        (match Env.find ctx.env { ident = kind; type_ = Type.kind } with
+         | None -> super#jkind_annotation ctx jkind
+         | Some _ ->
+           Location.Error.raise
+             (Location.Error.createf
+                ~loc:pjka_loc
+                "[ppx_template] substitution of kind variables under scannable axes is \
+                 not supported"))
       | Pjk_mod (base, modifiers) ->
         (* Even though [modifiers] is represented as a list of [mode]s, they conceptually
            act more like modalities. *)
@@ -435,6 +528,7 @@ let t :> Context.t t =
         match Env.find ctx.env { ident = modality; type_ = Type.modality } with
         | None -> { txt = Modality modality; loc }
         | Some modality ->
+          Context.substituted_a_modality ctx;
           let (Modality modality) = Value.to_node ~loc modality in
           modality)
 
@@ -586,7 +680,7 @@ let t :> Context.t t =
                   let x, res = Mangle.t#module_type ctx x in
                   Right x, res) )
         in
-        (match consume_poly ~env:ctx.env ~defaults:ctx.defaults attr_ctx nodes with
+        (match consume_poly ctx attr_ctx nodes with
          | Ok instances ->
            let instances =
              Nonempty_list.concat_map instances ~f:expand_explicit_plus_unmangled
@@ -598,9 +692,11 @@ let t :> Context.t t =
                let node, res = visit_mangle suffix node in
                let node =
                  visit_self
-                   { Context.ghostify = ctx.ghostify || i > 0
+                   { ctx with
+                     ghostify = ctx.ghostify || i > 0
                    ; env
                    ; defaults = Context.Defaults.empty
+                   ; on_instance = ctx.on_instance
                    }
                    node
                in
@@ -621,7 +717,7 @@ let t :> Context.t t =
     method
       private visit_floating_poly
       : type a.  a Attribute_handler.Floating.Context.poly
-                -> local_ (Context.t -> a list -> a list) =
+                -> (Context.t -> a list -> a list) @ local =
       fun attr_ctx -> exclave_
         let (visit : Context.t -> a -> a Nonempty_list.t) =
           match attr_ctx with
@@ -668,7 +764,16 @@ let t :> Context.t t =
                      loop { ctx with env } items
                    | Some (Poly { explicitness; what = { bindings; kind } }) ->
                      let* instances =
-                       instantiate [ { explicitness; what = bindings } ] ~env:ctx.env
+                       instantiate
+                         [ { explicitness; what = bindings } ]
+                         ctx
+                         ~to_erase:
+                           (match kind with
+                            | Never_add_mangler -> None
+                            | Always_add_mangler | Add_mangler_if_more_than_one_elt ->
+                              List.map items ~f:(fun item ->
+                                Attribute_handler.Floating.Context.location attr_ctx item)
+                              |> combine_locs)
                      in
                      let is_many = Nonempty_list.length instances > 1 in
                      let+ instances =
@@ -691,7 +796,7 @@ let t :> Context.t t =
                      in
                      List.concat_map instances ~f:(fun (i, env, defaults) ->
                        let ctx : Context.t =
-                         { ghostify = ctx.ghostify || i > 0; env; defaults }
+                         { ctx with ghostify = ctx.ghostify || i > 0; env; defaults }
                        in
                        loop ctx items)
                  in
@@ -707,173 +812,213 @@ let t :> Context.t t =
           in
           loop ctx nodes
 
-    method! structure ctx items = self#visit_floating_poly Structure_item ctx items
+    method! structure ctx items =
+      match items with
+      | [] -> items
+      | stri :: _ ->
+        Context.maybe_disable_redundant_modality_warning
+          ctx
+          Structure_item
+          ~loc:stri.pstr_loc
+          ~wrap:(fun before str after -> List.concat [ [ before ]; str; [ after ] ])
+          ~f:(fun ctx -> self#visit_floating_poly Structure_item ctx items)
+
+    method! signature ctx sg =
+      let shim_sg = Ppxlib_jane.Shim.Signature.of_parsetree sg in
+      Context.maybe_disable_redundant_modality_warning
+        ctx
+        Signature_item
+        ~loc:shim_sg.psg_loc
+        ~wrap:(fun before sg after ->
+          let sg = Ppxlib_jane.Shim.Signature.of_parsetree sg in
+          Ppxlib_jane.Shim.Signature.to_parsetree
+            { sg with psg_items = List.concat [ [ before ]; sg.psg_items; [ after ] ] })
+        ~f:(fun ctx -> super#signature ctx sg)
+
     method! signature_items ctx items = self#visit_floating_poly Signature_item ctx items
     method! structure_item _ _ = assert false
     method! structure_item_desc _ _ = assert false
 
-    method structure_item_inline ctx =
-      function
-      | [%stri [%%template.portable [%%i? { pstr_desc = Pstr_module mod_; _ }]]] as stri
-        ->
-        Portable_stateless.module_binding Portable ~loc:stri.pstr_loc ~mod_
-        |> self#structure_item_inline ctx
-      | [%stri [%%template.stateless [%%i? { pstr_desc = Pstr_module mod_; _ }]]] as stri
-        ->
-        Portable_stateless.module_binding Stateless ~loc:stri.pstr_loc ~mod_
-        |> self#structure_item_inline ctx
-      | { pstr_desc = desc; pstr_loc = loc } ->
-        let loc = self#location ctx loc in
-        let visit_poly attr_ctx ctx nodes ~f =
-          self#visit_poly attr_ctx ctx nodes ~f:(fun nodes : _ Nonempty_list.t ->
-            f (Nonempty_list.map nodes ~f:Maybe_hide_in_docs.node))
-        in
-        (match desc with
-         | Pstr_value (rec_flag, bindings) ->
-           Nonempty_list.of_list_exn bindings
-           |> visit_poly Value_binding ctx ~f:(fun bindings ->
-             [ Ast_builder.pstr_value
-                 ~loc
-                 (self#rec_flag ctx rec_flag)
-                 (Nonempty_list.to_list bindings)
-             ])
-         | Pstr_primitive desc ->
-           visit_poly Value_description ctx [ desc ] ~f:(fun descs ->
-             Nonempty_list.map descs ~f:(fun desc ->
-               Ast_builder.pstr_primitive ~loc:desc.pval_loc desc))
-         | Pstr_type (rec_flag, decls) ->
-           Nonempty_list.of_list_exn decls
-           |> visit_poly Type_declaration ctx ~f:(fun decls ->
-             [ Ast_builder.pstr_type
-                 ~loc
-                 (self#rec_flag ctx rec_flag)
-                 (deduplicate_deriving_attrs (Nonempty_list.to_list decls))
-             ])
-         | Pstr_module binding ->
-           visit_poly Module_binding ctx [ binding ] ~f:(fun bindings ->
-             Nonempty_list.map bindings ~f:(fun binding ->
-               Ast_builder.pstr_module ~loc:binding.pmb_loc binding))
-         | Pstr_recmodule bindings ->
-           Nonempty_list.of_list_exn bindings
-           |> visit_poly Module_binding ctx ~f:(fun bindings ->
-             [ Ast_builder.pstr_recmodule ~loc (Nonempty_list.to_list bindings) ])
-         | Pstr_modtype decl ->
-           visit_poly Module_type_declaration ctx [ decl ] ~f:(fun decls ->
-             Nonempty_list.map decls ~f:(fun decl ->
-               Ast_builder.pstr_modtype ~loc:decl.pmtd_loc decl))
-         | Pstr_include info ->
-           visit_poly
-             Include_infos
-             ctx
-             [ { info with pincl_mod = Left info.pincl_mod } ]
-             ~f:(fun infos ->
-               Nonempty_list.map infos ~f:(fun info ->
-                 Ast_builder.pstr_include
-                   ~loc:info.pincl_loc
-                   { info with
-                     pincl_mod =
-                       (match info.pincl_mod with
-                        | Left x -> x
-                        | Right _ -> assert false)
-                   }))
-         | desc ->
-           (* We reset the defaults here since they are supposed to act "shallowly", i.e.
-              they only apply to the current layer of structure items, not nested items.
-              In particular, this avoids poor interaction with [let%expect_test] items. *)
-           [ { pstr_loc = loc
-             ; pstr_desc =
-                 super#structure_item_desc
-                   { ctx with defaults = Context.Defaults.empty }
-                   desc
-             }
-           ])
+    method structure_item_inline ctx stri =
+      Context.maybe_disable_redundant_modality_warning
+        ctx
+        Structure_item
+        ~loc:stri.pstr_loc
+        ~wrap:(fun before stris after ->
+          Nonempty_list.concat [ [ before ]; stris; [ after ] ])
+        ~f:(fun ctx ->
+          match stri with
+          | [%stri [%%template.portable [%%i? { pstr_desc = Pstr_module mod_; _ }]]] ->
+            Portable_stateless.module_binding Portable ~loc:stri.pstr_loc ~mod_
+            |> self#structure_item_inline ctx
+          | [%stri [%%template.stateless [%%i? { pstr_desc = Pstr_module mod_; _ }]]] ->
+            Portable_stateless.module_binding Stateless ~loc:stri.pstr_loc ~mod_
+            |> self#structure_item_inline ctx
+          | { pstr_desc = desc; pstr_loc = loc } ->
+            let loc = self#location ctx loc in
+            let visit_poly attr_ctx ctx nodes ~f =
+              self#visit_poly attr_ctx ctx nodes ~f:(fun nodes : _ Nonempty_list.t ->
+                f (Nonempty_list.map nodes ~f:Maybe_hide_in_docs.node))
+            in
+            (match desc with
+             | Pstr_value (rec_flag, bindings) ->
+               Nonempty_list.of_list_exn bindings
+               |> visit_poly Value_binding ctx ~f:(fun bindings ->
+                 [ Ast_builder.pstr_value
+                     ~loc
+                     (self#rec_flag ctx rec_flag)
+                     (Nonempty_list.to_list bindings)
+                 ])
+             | Pstr_primitive desc ->
+               visit_poly Value_description ctx [ desc ] ~f:(fun descs ->
+                 Nonempty_list.map descs ~f:(fun desc ->
+                   Ast_builder.pstr_primitive ~loc:desc.pval_loc desc))
+             | Pstr_type (rec_flag, decls) ->
+               Nonempty_list.of_list_exn decls
+               |> visit_poly Type_declaration ctx ~f:(fun decls ->
+                 [ Ast_builder.pstr_type
+                     ~loc
+                     (self#rec_flag ctx rec_flag)
+                     (deduplicate_deriving_attrs (Nonempty_list.to_list decls))
+                 ])
+             | Pstr_module binding ->
+               visit_poly Module_binding ctx [ binding ] ~f:(fun bindings ->
+                 Nonempty_list.map bindings ~f:(fun binding ->
+                   Ast_builder.pstr_module ~loc:binding.pmb_loc binding))
+             | Pstr_recmodule bindings ->
+               Nonempty_list.of_list_exn bindings
+               |> visit_poly Module_binding ctx ~f:(fun bindings ->
+                 [ Ast_builder.pstr_recmodule ~loc (Nonempty_list.to_list bindings) ])
+             | Pstr_modtype decl ->
+               visit_poly Module_type_declaration ctx [ decl ] ~f:(fun decls ->
+                 Nonempty_list.map decls ~f:(fun decl ->
+                   Ast_builder.pstr_modtype ~loc:decl.pmtd_loc decl))
+             | Pstr_include info ->
+               visit_poly
+                 Include_infos
+                 ctx
+                 [ { info with pincl_mod = Left info.pincl_mod } ]
+                 ~f:(fun infos ->
+                   Nonempty_list.map infos ~f:(fun info ->
+                     Ast_builder.pstr_include
+                       ~loc:info.pincl_loc
+                       { info with
+                         pincl_mod =
+                           (match info.pincl_mod with
+                            | Left x -> x
+                            | Right _ -> assert false)
+                       }))
+             | desc ->
+               (* We reset the defaults here since they are supposed to act "shallowly",
+                  i.e. they only apply to the current layer of structure items, not nested
+                  items. In particular, this avoids poor interaction with
+                  [let%expect_test] items. *)
+               [ { pstr_loc = loc
+                 ; pstr_desc =
+                     super#structure_item_desc
+                       { ctx with defaults = Context.Defaults.empty }
+                       desc
+                 }
+               ]))
 
     method! signature_item _ _ = assert false
     method! signature_item_desc _ _ = assert false
 
-    method signature_item_inline ctx =
-      function
-      | [%sigi: [%%template.portable: [%%i? { psig_desc = Psig_module mod_; _ }]]] as sigi
-        ->
-        Portable_stateless.module_declaration Portable ~loc:sigi.psig_loc ~mod_
-        |> self#signature_item_inline ctx
-      | [%sigi: [%%template.stateless: [%%i? { psig_desc = Psig_module mod_; _ }]]] as
-        sigi ->
-        Portable_stateless.module_declaration Stateless ~loc:sigi.psig_loc ~mod_
-        |> self#signature_item_inline ctx
-      | { psig_desc = desc; psig_loc = loc } ->
-        let loc = self#location ctx loc in
-        let visit_poly attr_ctx ctx item ~f =
-          self#visit_poly attr_ctx ctx [ item ] ~f:(fun items ->
-            let loc = { loc with loc_ghost = true } in
-            Nonempty_list.to_list items
-            |> List.concat_map ~f:(fun { Maybe_hide_in_docs.node = desc; hide_in_docs } ->
-              let sig_ = [ f ~loc desc ] in
-              if hide_in_docs then Ppx_helpers.Docs.hide ~loc sig_ else sig_)
-            |> Ppx_helpers.Docs.simplify
-            |> Nonempty_list.of_list_exn)
-        in
-        (* It is difficult to isolate individual types in e.g. a [type ... and ...] group.
-           In particular, a [(**/**)] above the first item hides the entire group (and is
-           not disabled by a [(**/**)] inside the group). For now, it's probably enough to
-           hide the entire group if all items in it should be hidden, and to leave the
-           entire group otherwise. *)
-        let visit_poly_group attr_ctx ctx items ~f =
-          self#visit_poly attr_ctx ctx items ~f:(fun items ->
-            let items = Nonempty_list.to_list items in
-            let all_hidden = List.for_all items ~f:Maybe_hide_in_docs.hide_in_docs in
-            let nodes = List.map items ~f:(fun { node; hide_in_docs = _ } -> node) in
-            let sigi = f nodes in
-            let loc = { loc with loc_ghost = true } in
-            (if all_hidden
-             then Ppx_helpers.Docs.hide ~loc [ { psig_desc = sigi; psig_loc = loc } ]
-             else [ { psig_desc = sigi; psig_loc = loc } ])
-            |> Nonempty_list.of_list_exn)
-        in
-        (match Ppxlib_jane.Shim.Signature_item_desc.of_parsetree desc with
-         | Psig_value desc ->
-           visit_poly Value_description ctx desc ~f:Ast_builder.psig_value
-         | Psig_type (rec_flag, decls) ->
-           Nonempty_list.of_list_exn decls
-           |> visit_poly_group Type_declaration ctx ~f:(fun decls ->
-             Psig_type (self#rec_flag ctx rec_flag, deduplicate_deriving_attrs decls))
-         | Psig_typesubst decls ->
-           Nonempty_list.of_list_exn decls
-           |> visit_poly_group Type_declaration ctx ~f:(fun decls -> Psig_typesubst decls)
-         | Psig_module decl ->
-           visit_poly Module_declaration ctx decl ~f:Ast_builder.psig_module
-         | Psig_recmodule decls ->
-           Nonempty_list.of_list_exn decls
-           |> visit_poly_group Module_declaration ctx ~f:(fun decls ->
-             Psig_recmodule decls)
-         | Psig_modtype decl ->
-           visit_poly Module_type_declaration ctx decl ~f:Ast_builder.psig_modtype
-         | Psig_modtypesubst decl ->
-           visit_poly Module_type_declaration ctx decl ~f:Ast_builder.psig_modtypesubst
-         | Psig_include (info, moda) ->
-           visit_poly
-             Include_infos
-             ctx
-             { info with pincl_mod = Right info.pincl_mod }
-             ~f:(fun ~loc info ->
-               Ast_builder.psig_include
-                 ~loc
-                 { info with
-                   pincl_mod =
-                     (match info.pincl_mod with
-                      | Left _ -> assert false
-                      | Right x -> x)
+    method signature_item_inline ctx sigi =
+      Context.maybe_disable_redundant_modality_warning
+        ctx
+        Signature_item
+        ~loc:sigi.psig_loc
+        ~wrap:(fun before sigis after ->
+          Nonempty_list.concat [ [ before ]; sigis; [ after ] ])
+        ~f:(fun ctx ->
+          match sigi with
+          | [%sigi: [%%template.portable: [%%i? { psig_desc = Psig_module mod_; _ }]]] ->
+            Portable_stateless.module_declaration Portable ~loc:sigi.psig_loc ~mod_
+            |> self#signature_item_inline ctx
+          | [%sigi: [%%template.stateless: [%%i? { psig_desc = Psig_module mod_; _ }]]] ->
+            Portable_stateless.module_declaration Stateless ~loc:sigi.psig_loc ~mod_
+            |> self#signature_item_inline ctx
+          | { psig_desc = desc; psig_loc = loc } ->
+            let loc = self#location ctx loc in
+            let visit_poly attr_ctx ctx item ~f =
+              self#visit_poly attr_ctx ctx [ item ] ~f:(fun items ->
+                let loc = { loc with loc_ghost = true } in
+                Nonempty_list.to_list items
+                |> List.concat_map
+                     ~f:(fun { Maybe_hide_in_docs.node = desc; hide_in_docs } ->
+                       let sig_ = [ f ~loc desc ] in
+                       if hide_in_docs then Ppx_helpers.Docs.hide ~loc sig_ else sig_)
+                |> Ppx_helpers.Docs.simplify
+                |> Nonempty_list.of_list_exn)
+            in
+            (* It is difficult to isolate individual types in e.g. a [type ... and ...]
+               group. In particular, a [(**/**)] above the first item hides the entire
+               group (and is not disabled by a [(**/**)] inside the group). For now, it's
+               probably enough to hide the entire group if all items in it should be
+               hidden, and to leave the entire group otherwise. *)
+            let visit_poly_group attr_ctx ctx items ~f =
+              self#visit_poly attr_ctx ctx items ~f:(fun items ->
+                let items = Nonempty_list.to_list items in
+                let all_hidden = List.for_all items ~f:Maybe_hide_in_docs.hide_in_docs in
+                let nodes = List.map items ~f:(fun { node; hide_in_docs = _ } -> node) in
+                let sigi = f nodes in
+                let loc = { loc with loc_ghost = true } in
+                (if all_hidden
+                 then Ppx_helpers.Docs.hide ~loc [ { psig_desc = sigi; psig_loc = loc } ]
+                 else [ { psig_desc = sigi; psig_loc = loc } ])
+                |> Nonempty_list.of_list_exn)
+            in
+            (match Ppxlib_jane.Shim.Signature_item_desc.of_parsetree desc with
+             | Psig_value desc ->
+               visit_poly Value_description ctx desc ~f:Ast_builder.psig_value
+             | Psig_type (rec_flag, decls) ->
+               Nonempty_list.of_list_exn decls
+               |> visit_poly_group Type_declaration ctx ~f:(fun decls ->
+                 Psig_type (self#rec_flag ctx rec_flag, deduplicate_deriving_attrs decls))
+             | Psig_typesubst decls ->
+               Nonempty_list.of_list_exn decls
+               |> visit_poly_group Type_declaration ctx ~f:(fun decls ->
+                 Psig_typesubst decls)
+             | Psig_module decl ->
+               visit_poly Module_declaration ctx decl ~f:Ast_builder.psig_module
+             | Psig_recmodule decls ->
+               Nonempty_list.of_list_exn decls
+               |> visit_poly_group Module_declaration ctx ~f:(fun decls ->
+                 Psig_recmodule decls)
+             | Psig_modtype decl ->
+               visit_poly Module_type_declaration ctx decl ~f:Ast_builder.psig_modtype
+             | Psig_modtypesubst decl ->
+               visit_poly
+                 Module_type_declaration
+                 ctx
+                 decl
+                 ~f:Ast_builder.psig_modtypesubst
+             | Psig_include (info, moda) ->
+               visit_poly
+                 Include_infos
+                 ctx
+                 { info with pincl_mod = Right info.pincl_mod }
+                 ~f:(fun ~loc info ->
+                   Ast_builder.psig_include
+                     ~loc
+                     { info with
+                       pincl_mod =
+                         (match info.pincl_mod with
+                          | Left _ -> assert false
+                          | Right x -> x)
+                     }
+                     ~modalities:(self#modalities ctx moda))
+             | _ ->
+               (* We reset the defaults here since they are supposed to act "shallowly",
+                  i.e. they only apply to the current layer of structure items, not nested
+                  items. *)
+               [ { psig_loc = loc
+                 ; psig_desc =
+                     super#signature_item_desc
+                       { ctx with defaults = Context.Defaults.empty }
+                       desc
                  }
-                 ~modalities:(self#modalities ctx moda))
-         | _ ->
-           (* We reset the defaults here since they are supposed to act "shallowly", i.e.
-              they only apply to the current layer of structure items, not nested items. *)
-           [ { psig_loc = loc
-             ; psig_desc =
-                 super#signature_item_desc
-                   { ctx with defaults = Context.Defaults.empty }
-                   desc
-             }
-           ])
+               ]))
   end
 ;;

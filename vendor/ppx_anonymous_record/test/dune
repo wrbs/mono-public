@@ -3,4 +3,4 @@
  (libraries core expect_test_helpers_core)
  (ppx_runtime_libraries ppx_anonymous_record.runtime)
  (preprocess
-  (pps ppx_anonymous_record ppx_jane)))
+  (pps ppx_anonymous_record ppx_jane -compare-require-explicit-locality)))

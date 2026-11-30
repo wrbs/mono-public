@@ -40,13 +40,14 @@ val mangle
   -> 'a
 
 (** This is useful for ppxes outside of ppx_template, when they want to generate names
-    that are mangled based on jkind annotations and don't want to generate attribute and
+    that are mangled based on template axes and don't want to generate attribute and
     extension annotations to get that done.
 
     This is only for use by other ppxs: code in ppx_template should always use [Mangle.t]
     instead. *)
 val suffix_for_manual_mangling
-  :  ?modes:Explicitness.t * modes
+  :  ?allocs:Explicitness.t * string loc list
+  -> ?modes:Explicitness.t * modes
   -> ?kinds:Explicitness.t * jkind_annotation list
   -> unit
   -> (string, Syntax_error.t) result
@@ -55,3 +56,11 @@ val suffix_for_manual_mangling
     "[suffix_for_manual_mangling] is intended to allow other ppxs to produce names that \
      interoperate with [ppx_template]. Speak to a [ppx_template] reviewer if you believe \
      you have a reason to use [suffix_for_manual_mangling] in your ppx."]
+
+(** The set of suffixes generated for built-in names on single axes. Set names, [mod]
+    kinds, and product kinds excluded.
+
+    This can be used for heuristic detection and/or transformation of manually mangled
+    identifiers in code transformers, linters, etc. Lazy so it does not incur a startup
+    cost if not used. *)
+val expected_suffixes : string list Lazy.t

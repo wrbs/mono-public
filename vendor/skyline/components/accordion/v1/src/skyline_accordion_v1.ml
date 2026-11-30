@@ -121,7 +121,7 @@ module Style = struct
       |}]
 end
 
-module Sticky_scroll_hook = Vdom.Attr.Hooks.Make (struct
+module Sticky_scroll_hook = Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     open Js_of_ocaml
 
     module State = struct
@@ -279,7 +279,7 @@ let component
       Vdom.Node.button
         ~attrs:
           [ Style.toggle_show_contents
-          ; Vdom.Attr.on_click (const on_click)
+          ; Vdom.Attr.on_click_js_of_ocaml (const on_click)
           ; Test_selector.attr_of_opt test_selector
           ]
         [ chevron; label ]

@@ -3,6 +3,8 @@ module View = View
 module Attr = Attr
 module Event = Event
 module Effect = Effect
+module Debug = Console_debug
+module Default_exit_handler = Default_exit_handler
 module Cursor = Cursor
 module Title = Title
 module Captured_or_ignored = Captured_or_ignored
@@ -46,4 +48,5 @@ end
 module Expert = struct
   module Write_to_tty = Write_to_tty
   module For_other_bonsais = Loop.For_other_bonsais
+  module Console_debug = Console_debug.Private
 end

@@ -169,15 +169,17 @@ let __bin_read_t__ (type (a : k) (b : k)) _bin_read_a _bin_read_b _buf ~pos_ref 
 
 let bin_writer_t
   (type (a : k) (b : k))
-  (bin_writer_a : a Bin_prot.Type_class.writer)
-  (bin_writer_b : b Bin_prot.Type_class.writer)
+  (bin_writer_a : (a Bin_prot.Type_class.writer[@mode m]))
+  (bin_writer_b : (b Bin_prot.Type_class.writer[@mode m]))
+  : (_ Bin_prot.Type_class.writer[@mode m])
   =
-  { Bin_prot.Type_class.size =
-      (fun v -> (bin_size_t [@kind k]) bin_writer_a.size bin_writer_b.size v)
+  { size =
+      (fun v -> (bin_size_t [@kind k] [@mode m]) bin_writer_a.size bin_writer_b.size v)
   ; write =
-      (fun (buf @ local) ~pos v ->
-        (bin_write_t [@kind k]) bin_writer_a.write bin_writer_b.write buf ~pos v)
+      (fun buf ~pos v ->
+        (bin_write_t [@kind k] [@mode m]) bin_writer_a.write bin_writer_b.write buf ~pos v)
   }
+[@@mode m = (global, local)]
 ;;
 
 let bin_reader_t

@@ -366,12 +366,6 @@ module For_components = struct
     let styling ((module T) : Theme.t) = T.singleton#prt_styling
   end
 
-  module Changelog = struct
-    module Entry_type = For_changelog.Entry_type
-
-    let styling ((module T) : Theme.t) = T.singleton#changelog_styling
-  end
-
   module Toplayer = struct
     let tooltip_arrow ((module T) : Theme.t) = T.singleton#toplayer_tooltip_arrow
     let popover_arrow ((module T) : Theme.t) = T.singleton#toplayer_popover_arrow

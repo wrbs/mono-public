@@ -1,19 +1,19 @@
 (ox (
   (full_repo
-   git+https://github.com/oxcaml/opam-repository.git#afddc8337950dbc02863fe30ae58735a1cf2719f)
+   git+https://github.com/oxcaml/opam-repository.git#b55228f98b66180813286ab3b6719436efb29529)
   (single_file_http
-   https://raw.githubusercontent.com/oxcaml/opam-repository/afddc8337950dbc02863fe30ae58735a1cf2719f/)))
+   https://raw.githubusercontent.com/oxcaml/opam-repository/b55228f98b66180813286ab3b6719436efb29529/)))
 
 (dune-overlays (
   (full_repo
-   git+https://github.com/dune-universe/opam-overlays.git#632df22c65362cb34fd792f701d7d2a6518cdb60)
+   git+https://github.com/dune-universe/opam-overlays.git#393c219a4234da1b575581baf8bfa7b87869086a)
   (single_file_http
-   https://raw.githubusercontent.com/dune-universe/opam-overlays/632df22c65362cb34fd792f701d7d2a6518cdb60/)
+   https://raw.githubusercontent.com/dune-universe/opam-overlays/393c219a4234da1b575581baf8bfa7b87869086a/)
   (filter (
     Include (
-      cmdliner
       astring
       cmarkit
+      cmdliner
       findlib
       fmt
       fpath
@@ -30,6 +30,6 @@
 
 (opam (
   (full_repo
-   git+https://github.com/ocaml/opam-repository.git#2ffc3518756432a5bea7cda8ae467ea8b4e0362a)
+   git+https://github.com/ocaml/opam-repository.git#378cbf69d48ddfd03b359528011bf80d1a8d3118)
   (single_file_http
-   https://raw.githubusercontent.com/ocaml/opam-repository/2ffc3518756432a5bea7cda8ae467ea8b4e0362a/)))
+   https://raw.githubusercontent.com/ocaml/opam-repository/378cbf69d48ddfd03b359528011bf80d1a8d3118/)))

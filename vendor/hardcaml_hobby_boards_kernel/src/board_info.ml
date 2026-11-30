@@ -142,8 +142,8 @@ let nexys_a7_100t_dot_sexp =
   \   ((name SD9)                (loc A1)  (iostandard LVCMOS33))\n\
   \   ((name SD10)               (loc E2)  (iostandard LVCMOS33))\n\
   \   ; ps2\n\
-  \   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33))\n\
-  \   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33))\n\
+  \   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33) (pullup))\n\
+  \   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33) (pullup))\n\
   \   ; usb uart\n\
   \   ((name usb_uart_rxd)       (loc C4)  (iostandard LVCMOS33))\n\
   \   ((name usb_uart_txd)       (loc D4)  (iostandard LVCMOS33))\n\

@@ -1,6 +1,5 @@
 Package conflicts are ignored when dune-projects contains multiple conflicts
 
-  $ . ./helpers.sh
   $ mkrepo
   $ mkpkg bar
 
@@ -13,8 +12,9 @@ A package which depends on a single package and also conflicts with the same pac
   >  (depends bar)
   >  (conflicts bar))
   > EOF
-  Error: Unable to solve dependencies for the following lock directories:
-  Lock directory dune.lock:
+  Error:
+  Unable to solve dependencies while generating lock directory: dune.lock
+  
   Couldn't solve the package dependency formula.
   Selected candidates: foo.dev
   - bar -> (problem)
@@ -31,8 +31,9 @@ Now add an additional conflict on a non-existant package "baz". Dune should cont
   >  (depends bar)
   >  (conflicts bar baz))
   > EOF
-  Error: Unable to solve dependencies for the following lock directories:
-  Lock directory dune.lock:
+  Error:
+  Unable to solve dependencies while generating lock directory: dune.lock
+  
   Couldn't solve the package dependency formula.
   Selected candidates: foo.dev
   - bar -> (problem)

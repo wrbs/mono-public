@@ -8,7 +8,7 @@ open! Base
 
     It's part of the same family of libraries as `lib/float_u`, `lib/nativeint_u`, and
     `lib/int32_u`. They share similar project structures, conventions, and tests. *)
-type t = int64# [@@deriving globalize, quickcheck]
+type t = int64_u [@@deriving globalize, quickcheck]
 
 module Boxed = Base.Int64
 
@@ -20,8 +20,8 @@ module Boxed = Base.Int64
 
 (** Synonyms for [box] and [unbox]. *)
 
-external to_int64 : int64# -> (int64[@local_opt]) = "%box_int64"
-external of_int64 : (int64[@local_opt]) -> int64# = "%unbox_int64"
+external to_int64 : int64_u -> (int64[@local_opt]) = "%box_int64"
+external of_int64 : (int64[@local_opt]) -> int64_u = "%unbox_int64"
 
 (** {1 [Int_intf.S] inlined} *)
 
@@ -351,8 +351,8 @@ module O : sig
   (** Same as [shift_right_logical]. *)
   val ( lsr ) : t -> int -> t [@@zero_alloc]
 
-  external box : int64# -> (int64[@local_opt]) = "%box_int64"
-  external unbox : (int64[@local_opt]) -> int64# = "%unbox_int64"
+  external box : int64_u -> (int64[@local_opt]) = "%box_int64"
+  external unbox : (int64[@local_opt]) -> int64_u = "%unbox_int64"
 end
 
 include module type of O (** @inline *)
@@ -401,85 +401,6 @@ val rev_bits : t -> t [@@zero_alloc]
 (** Branchless, as [Bool.select]. *)
 val select : bool -> t -> t -> t [@@zero_alloc]
 
-(** {1 Indexing into an array} *)
-
-module Array_index : sig
-  external get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_safe_get_indexed_by_int64#"
-  [@@layout_poly]
-
-  external set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_safe_set_indexed_by_int64#"
-  [@@layout_poly]
-
-  external unsafe_get
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_unsafe_get_indexed_by_int64#"
-  [@@layout_poly]
-
-  external unsafe_set
-    : ('a : any mod separable).
-    ('a array[@local_opt]) -> (t[@local_opt]) -> 'a -> unit
-    = "%array_unsafe_set_indexed_by_int64#"
-  [@@layout_poly]
-end
-
-module Iarray_index : sig
-  external get
-    : ('a : any mod separable).
-    ('a iarray[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_safe_get_indexed_by_int64#"
-  [@@layout_poly]
-
-  external unsafe_get
-    : ('a : any mod separable).
-    ('a iarray[@local_opt]) -> (t[@local_opt]) -> 'a
-    = "%array_unsafe_get_indexed_by_int64#"
-  [@@layout_poly]
-end
-
-(** {1 An array of [_ : bits64]} *)
-
-module Array : sig
-  type ('a : bits64) t = 'a array [@@deriving sexp_of]
-
-  val equal : ('a -> 'a -> bool) -> local_ 'a t -> local_ 'a t -> bool
-  external length : ('a t[@local_opt]) -> int = "%array_length"
-  external get : ('a t[@local_opt]) -> int -> 'a = "%array_safe_get"
-  external set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_safe_set"
-  external unsafe_get : ('a t[@local_opt]) -> int -> 'a = "%array_unsafe_get"
-  external unsafe_set : ('a t[@local_opt]) -> int -> 'a -> unit = "%array_unsafe_set"
-  val map : 'a t -> f:local_ ('a -> 'b) -> 'b t
-  val init : int -> f:local_ (int -> 'a) -> 'a t
-
-  (** The contents of the created array are unspecified. *)
-  external unsafe_create_uninitialized
-    :  len:int
-    -> ('a : bits64) t
-    = "caml_make_unboxed_int64_vect_bytecode" "caml_make_unboxed_int64_vect"
-
-  external create_uninitialized
-    :  len:int
-    -> int64# t
-    = "caml_make_unboxed_int64_vect_bytecode" "caml_make_unboxed_int64_vect"
-
-  external unsafe_blit
-    :  src:('a t[@local_opt])
-    -> src_pos:int
-    -> dst:('a t[@local_opt])
-    -> dst_pos:int
-    -> len:int
-    -> unit
-    = "caml_array_blit" "caml_unboxed_int64_vect_blit"
-
-  val copy : 'a t @ local -> 'a t
-end
-
 module Stable : sig
   module V1 : sig
     type nonrec t = t [@@deriving stable_witness, globalize]
@@ -502,25 +423,25 @@ module Stable : sig
 end
 
 module Ref : sig
-  type i64 := int64#
+  type i64 := int64_u
   type ('a : bits64) t = { mutable contents : 'a }
 
   val create : 'a -> 'a t
-  val create_local : 'a -> local_ 'a t [@@zero_alloc]
-  val get : local_ 'a t -> 'a [@@zero_alloc]
-  val set : local_ 'a t -> 'a -> unit [@@zero_alloc]
-  val add : local_ i64 t -> i64 -> unit [@@zero_alloc]
-  val incr : local_ i64 t -> unit [@@zero_alloc]
-  val decr : local_ i64 t -> unit [@@zero_alloc]
+  val create_local : 'a -> 'a t @ local [@@zero_alloc]
+  val get : 'a t @ local -> 'a [@@zero_alloc]
+  val set : 'a t @ local -> 'a -> unit [@@zero_alloc]
+  val add : i64 t @ local -> i64 -> unit [@@zero_alloc]
+  val incr : i64 t @ local -> unit [@@zero_alloc]
+  val decr : i64 t @ local -> unit [@@zero_alloc]
 
   module O : sig
-    val ref : 'a -> local_ 'a t
-    val ( ! ) : local_ 'a t -> 'a [@@zero_alloc]
-    val ( := ) : local_ 'a t -> 'a -> unit [@@zero_alloc]
-    val ( += ) : local_ i64 t -> i64 -> unit [@@zero_alloc]
-    val ( |= ) : local_ i64 t -> i64 -> unit [@@zero_alloc]
-    val incr : local_ i64 t -> unit [@@zero_alloc]
-    val decr : local_ i64 t -> unit [@@zero_alloc]
+    val ref : 'a -> 'a t @ local
+    val ( ! ) : 'a t @ local -> 'a [@@zero_alloc]
+    val ( := ) : 'a t @ local -> 'a -> unit [@@zero_alloc]
+    val ( += ) : i64 t @ local -> i64 -> unit [@@zero_alloc]
+    val ( |= ) : i64 t @ local -> i64 -> unit [@@zero_alloc]
+    val incr : i64 t @ local -> unit [@@zero_alloc]
+    val decr : i64 t @ local -> unit [@@zero_alloc]
   end
 end
 

@@ -1,5 +1,8 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
+
+(** [Base.List.chunks_of], which [Base_lite] does not provide. *)
+val chunks_of : 'a list -> length:int -> 'a list list
 
 (** Raises an error related to unsupported use of this ppx. *)
 val unsupported_use : loc:location -> why:string -> 'a

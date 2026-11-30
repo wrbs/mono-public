@@ -28,7 +28,7 @@ module Encoding = struct
   type t =
     | Utf8
     | Ascii
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 end
 
 module Utf8 = struct

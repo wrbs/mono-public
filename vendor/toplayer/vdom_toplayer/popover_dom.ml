@@ -75,7 +75,7 @@ let portal_root class_ =
     div##setAttribute (Js.string "style") (Js.string "display: contents");
     (), (div :> Dom_html.element Js.t)
   in
-  Vdom.Node.widget ~id ~init ()
+  Vdom.Node.widget_js_of_ocaml ~id ~init ()
 ;;
 
 (* [nestable_popover_attr] should be set on the <div popover=... /> DOM element of Bonsai
@@ -91,7 +91,7 @@ let nestable_popover_attr = Vdom.Attr.create nestable_popover_const ""
    such that it can be used as the portal root for any child popover elements. *)
 let nested_popover_root = portal_root nested_popover_root_const
 
-module Show_on_mount = Vdom.Attr.Hooks.Make (struct
+module Show_on_mount = Vdom.Attr.Hooks.Make_js_of_ocaml (struct
     module State = Unit
 
     module Input = struct
@@ -206,7 +206,7 @@ module Restore_focus_on_close_hook_input = struct
 end
 
 module Restore_focus_on_close_hook =
-  Vdom.Attr.Hooks.Make (Restore_focus_on_close_hook_input)
+  Vdom.Attr.Hooks.Make_js_of_ocaml (Restore_focus_on_close_hook_input)
 
 let restore_focus_on_close_attr ~prevent_scroll =
   Vdom.Attr.create_hook
@@ -215,7 +215,7 @@ let restore_focus_on_close_attr ~prevent_scroll =
 ;;
 
 let focus_popover_on_open =
-  Vdom.Attr.on_toggle (fun evt ->
+  Vdom.Attr.on_toggle_js_of_ocaml (fun evt ->
     match Js.Unsafe.get evt "newState" |> Js.to_string with
     | "open" ->
       (match evt##.currentTarget |> Js.Opt.to_option with

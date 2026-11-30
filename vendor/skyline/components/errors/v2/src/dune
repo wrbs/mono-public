@@ -1,0 +1,13 @@
+(library
+ (name skyline_errors_v2)
+ (public_name skyline.errors_v2)
+ (preprocess
+  (pps ppx_jane js_of_ocaml-ppx bonsai.ppx_bonsai ppx_css ppx_html))
+ (libraries bonsai_web bonsai_web_components.icon core
+   bonsai_web_components.lucide private_skyline_prelude skyline_banner_v2
+   skyline_button_v2 skyline_intent skyline_size skyline_text_v2))
+
+(env
+ (_
+  (env-vars
+   (OCAMLPARAM w=-46,keywords=5.2,_))))

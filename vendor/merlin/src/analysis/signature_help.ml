@@ -23,8 +23,10 @@ let extract_ident (exp_desc : Typedtree.expression_desc) =
   let rec longident ppf : Longident.t -> unit = function
     | Lident s -> Format.fprintf ppf "%s" (Misc_utils.parenthesize_name s)
     | Ldot (p, s) ->
-      Format.fprintf ppf "%a.%s" longident p (Misc_utils.parenthesize_name s)
-    | Lapply (p1, p2) -> Format.fprintf ppf "%a(%a)" longident p1 longident p2
+      Format.fprintf ppf "%a.%s" longident p.txt
+        (Misc_utils.parenthesize_name s.txt)
+    | Lapply (p1, p2) ->
+      Format.fprintf ppf "%a(%a)" longident p1.txt longident p2.txt
   in
   match exp_desc with
   | Texp_ident { lid = { txt = li; _ }; _ } ->
@@ -82,9 +84,18 @@ let print_parameter_offset ~arg:argument ppf buffer env label ty =
   { label; param_start; param_end; argument }
 
 let omitted : Typedtree.omitted_parameter =
-  let mode_closure = Mode.Alloc.disallow_left Mode.Alloc.legacy in
-  let mode_arg = Mode.Alloc.disallow_right Mode.Alloc.legacy in
-  let mode_ret = Mode.Alloc.disallow_right Mode.Alloc.legacy in
+  let mode_closure =
+    Typedtree.create_alloc_mode_r
+      (Mode.Locality.disallow_left Mode.Locality.legacy)
+  in
+  let mode_arg =
+    Typedtree.create_alloc_mode_l
+      (Mode.Locality.disallow_right Mode.Locality.legacy)
+  in
+  let mode_ret =
+    Typedtree.create_return_mode
+      (Mode.Locality.disallow_right Mode.Locality.legacy)
+  in
   let sort_arg = Jkind.Sort.scannable in
   let sort_ret = Jkind.Sort.scannable in
   { mode_closure; mode_arg; mode_ret; sort_arg; sort_ret }
@@ -93,7 +104,7 @@ let omitted : Typedtree.omitted_parameter =
    arguments to the corresponding parameter. (They should always be in the correct
    order in the typedtree, even if they are not in order in the source file.) *)
 let separate_function_signature ~args (e : Typedtree.expression) =
-  Type_utils.Printtyp.reset ();
+  Out_type.reset ();
   let buffer = Buffer.create 16 in
   let ppf = Format.formatter_of_buffer buffer in
   let rec separate ?(parameters = []) args ty =
@@ -178,8 +189,9 @@ let application_signature ~prefix ~cursor = function
   | (_, Browse_raw.Expression arg)
     :: ( _,
          Expression
-           { exp_desc = Texp_apply (({ exp_type; _ } as e), args, _, _, _); _ }
-       )
+           { exp_desc = Texp_apply (({ exp_type; _ } as e), args, _, _, _, _);
+             _
+           } )
     :: _
     when is_arrow exp_type ->
     log ~title:"application_signature" "Last arg:\n%a" Logger.fmt (fun fmt ->

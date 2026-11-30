@@ -1,3 +1,5 @@
+@@ portable
+
 open Base
 
 (** An unboxed version of {!Base.Result} with layout [immediate & value].

@@ -1,4 +1,5 @@
-open Core
+open Base
+open Ocaml_common
 open Ppxlib
 open Angstrom
 open Angstrom.Let_syntax
@@ -24,7 +25,7 @@ module Locations : sig
     -> string
 end = struct
   type t =
-    { lines : position Int.Map.t
+    { lines : position Map.M(Int).t
     ; text : string
     }
 
@@ -34,7 +35,7 @@ end = struct
   ;;
 
   let create { loc_start; _ } text =
-    let lines = Int.Map.empty in
+    let lines = Map.empty (module Int) in
     let lines = Map.set lines ~key:0 ~data:loc_start in
     let lines =
       String.foldi text ~init:lines ~f:(fun i lines c ->
@@ -54,7 +55,14 @@ end = struct
   ;;
 
   let position { lines; text } i =
-    assert (0 <= i && i <= String.length text);
+    let () =
+      if not (0 <= i && i <= String.length text)
+      then
+        Location.raise_errorf
+          "Failed to retrieve position [%s] within text %s"
+          (Int.to_string i)
+          text
+    in
     position ~lines i
   ;;
 
@@ -122,11 +130,14 @@ end = struct
     let groups =
       (* We can assume that if snippets are within the same line, then they are contiguous
          with other snippets on the same line *)
-      List.fold snippets ~init:Int.Map.empty ~f:(fun acc (start, end_, msg) ->
-        let _, line_num = line_of_offset t start in
-        Map.update acc line_num ~f:(function
-          | None -> Reversed_list.[ start, end_, msg ]
-          | Some prev -> (start, end_, msg) :: prev))
+      List.fold
+        snippets
+        ~init:(Map.empty (module Int))
+        ~f:(fun acc (start, end_, msg) ->
+          let _, line_num = line_of_offset t start in
+          Map.update acc line_num ~f:(function
+            | None -> Reversed_list.[ start, end_, msg ]
+            | Some prev -> (start, end_, msg) :: prev))
     in
     let all_line_starts = line_starts t in
     let buf = Buffer.create (String.length t.text) in
@@ -243,7 +254,9 @@ module Error = struct
   end
 
   include T
-  include Sexpable.To_stringable (T)
+
+  let to_string t = Sexp.to_string (sexp_of_t t)
+  let of_string str = t_of_sexp (Parsexp.Single.parse_string_exn str)
 
   let of_string str =
     try of_string str with
@@ -285,10 +298,10 @@ let with_loc ~locs txt =
 
 let fail_but_we_know_location ~exn ~loc message =
   let message =
-    assert (String.is_empty (Format.flush_str_formatter ()));
-    Format.fprintf Format.str_formatter "%s\n" message;
-    Location.report_exception Format.str_formatter exn;
-    Format.flush_str_formatter ()
+    assert (String.is_empty (Stdlib.Format.flush_str_formatter ()));
+    Stdlib.Format.fprintf Stdlib.Format.str_formatter "%s\n" message;
+    Location.report_exception Stdlib.Format.str_formatter exn;
+    Stdlib.Format.flush_str_formatter ()
   in
   fail (Error.to_string { location = Some loc; message; snippet = None })
 ;;
@@ -306,10 +319,10 @@ let fail ?start ?end_ ~locs ?exn ?hint ?snippets message =
     match exn with
     | None -> message
     | Some exn ->
-      assert (String.is_empty (Format.flush_str_formatter ()));
-      Format.fprintf Format.str_formatter "%s\n" message;
-      Location.report_exception Format.str_formatter exn;
-      Format.flush_str_formatter ()
+      assert (String.is_empty (Stdlib.Format.flush_str_formatter ()));
+      Stdlib.Format.fprintf Stdlib.Format.str_formatter "%s\n" message;
+      Location.report_exception Stdlib.Format.str_formatter exn;
+      Stdlib.Format.flush_str_formatter ()
   in
   let formatted_snippet = Locations.format_code_snippets locs ~snippets ?hint () in
   fail
@@ -317,14 +330,28 @@ let fail ?start ?end_ ~locs ?exn ?hint ?snippets message =
        { location = Some location; message; snippet = Some formatted_snippet })
 ;;
 
-let string s =
-  let%map (_ : string) = string s in
-  ()
+let string ~locs s =
+  match%bind
+    choice
+      [ (let%map (_ : string) = string s in
+         `Ok)
+      ; return `Fail
+      ]
+  with
+  | `Ok -> return ()
+  | `Fail -> fail ~locs {%string|Expected [%{s}]|}
 ;;
 
-let char c =
-  let%map (_ : char) = char c in
-  ()
+let char ~locs c =
+  match%bind
+    choice
+      [ (let%map (_ : char) = char c in
+         `Ok)
+      ; return `Fail
+      ]
+  with
+  | `Ok -> return ()
+  | `Fail -> fail ~locs {%string|Expected [%{c#Char}]|}
 ;;
 
 let option s = option None (s >>| Option.some)
@@ -388,12 +415,12 @@ let identify_case_if_next_char_matches ~test ~case =
 let ( => ) string case = identify_case_if_string_is_peeked ~string ~case
 let ( >=> ) test case = identify_case_if_next_char_matches ~test ~case
 
-let parse_intepolation_kind : Model.Interpolation_kind.t t =
+let parse_intepolation_kind ~locs : Model.Interpolation_kind.t t =
   choice
-    [ string "%{" *> return Model.Interpolation_kind.Normal
-    ; string "?{" *> return Model.Interpolation_kind.Option
-    ; string "*{" *> return Model.Interpolation_kind.List
-    ; string "#{" *> return Model.Interpolation_kind.String
+    [ string ~locs "%{" *> return Model.Interpolation_kind.Normal
+    ; string ~locs "?{" *> return Model.Interpolation_kind.Option
+    ; string ~locs "*{" *> return Model.Interpolation_kind.List
+    ; string ~locs "#{" *> return Model.Interpolation_kind.String
     ]
 ;;
 
@@ -405,20 +432,18 @@ type interpolation =
 let parse_expr_common ~locs : interpolation Angstrom.t =
   with_loc'
     ~locs
-    (let%bind interpolation_kind = parse_intepolation_kind
+    (let%bind interpolation_kind = parse_intepolation_kind ~locs
      and start = pos
      and code = scan_through_ocaml_expression_until_unclosed_curly_brace ~locs
      and end_ = pos
-     and () = string "}" in
-     let interpolation_content_loc = Locations.location locs ~start ~end_ in
-     let code, to_t =
+     and () = string ~locs "}" in
+     let code, code_end, to_t =
        match Ocaml_parsing.rsplit_on_hash code with
-       | None -> code, None
+       | None -> code, end_, None
        | Some (code, to_t) ->
+         let hash_pos = end_ - String.length to_t - 1 in
          let to_t =
-           { txt = to_t
-           ; loc = Locations.location locs ~start:(end_ - String.length to_t - 1) ~end_
-           }
+           { txt = to_t; loc = Locations.location locs ~start:hash_pos ~end_ }
            |> ocaml_expression
            |> function
            | { pexp_desc = Pexp_construct (t, None); _ } ->
@@ -426,10 +451,13 @@ let parse_expr_common ~locs : interpolation Angstrom.t =
            | { pexp_loc; _ } ->
              Location.raise_errorf ~loc:pexp_loc "Expected a module identifier (e.g. Foo)"
          in
-         code, Some to_t
+         code, hash_pos, Some to_t
      in
+     let actual_code_loc = Locations.location locs ~start ~end_:code_end in
      let code =
-       { txt = "(" ^ code ^ ")"; loc = Locations.location locs ~start:(start - 1) ~end_ }
+       { txt = "(" ^ code ^ ")"
+       ; loc = Locations.location locs ~start:(start - 1) ~end_:(code_end + 1)
+       }
      in
      let%map (expr : Ppxlib.expression) =
        (* borrowed from [ppx_string] *)
@@ -449,12 +477,9 @@ let parse_expr_common ~locs : interpolation Angstrom.t =
            ~snippets:[ start, end_, "expression here" ]
            "Failed to parse OCaml expression"
      in
-     let expr = { expr with pexp_loc = interpolation_content_loc } in
-     let string_relative_location = { String_relative_location.start; end_ = end_ - 1 } in
+     let expr = { expr with pexp_loc = actual_code_loc } in
      fun loc ->
-       let expr =
-         { Expr.expr; code; to_t; loc; string_relative_location; escape_kind = Escaped }
-       in
+       let expr = { Expr.expr; code; to_t; loc; escape_kind = Escaped } in
        { expr; interpolation_kind })
 ;;
 
@@ -498,6 +523,43 @@ let parse_html_token ~locs : string Loc.t Angstrom.t =
     | c -> Char.is_alphanum c)
 ;;
 
+let only_allow_for
+  ~(these : Interpolation_kind.t list)
+  ~start
+  ~end_
+  ~locs
+  ~interpolation_kind
+  expr
+  =
+  match List.mem these interpolation_kind ~equal:Interpolation_kind.equal with
+  | true -> return expr
+  | false ->
+    let allowed =
+      List.map these ~f:(fun kind ->
+        let s =
+          match kind with
+          | Normal -> "%{}"
+          | Option -> "?{}"
+          | List -> "*{}"
+          | String -> "#{}"
+        in
+        [%string {|[%{s}]|}])
+      |> String.concat ~sep:", "
+    in
+    let is_or_are, letter_s =
+      match List.length these with
+      | 1 -> "is", ""
+      | _ -> "are", "s"
+    in
+    fail
+      ~start
+      ~end_
+      ~locs
+      ~snippets:[ start, end_, "invalid interpolation here" ]
+      [%string
+        {|%{interpolation_kind#Interpolation_kind} interpolation is not allowed here, only %{allowed} interpolation%{letter_s} %{is_or_are} allowed in this context.|}]
+;;
+
 let only_normal_interpolation_allowed ~start ~end_ ~locs ~interpolation_kind expr =
   match interpolation_kind with
   | Interpolation_kind.Normal -> return expr
@@ -512,16 +574,28 @@ let only_normal_interpolation_allowed ~start ~end_ ~locs ~interpolation_kind exp
         {|%{kind#Interpolation_kind} interpolation is not allowed here, only %{normal_interpolation} interpolation is allowed in this context.|}]
 ;;
 
-let parse_quote_expr ~locs =
+let parse_quote_expr ~attr_name ~locs =
   let%bind start = pos
   and { expr; interpolation_kind } = parse_expr_common ~locs
   and end_ = pos in
-  only_normal_interpolation_allowed
+  let allowed_interpolation_kinds =
+    match attr_name with
+    | { txt = "css"; _ } ->
+      (* [css] attrs allow [#{ }] because [ppx_css] allows it. *)
+      [ Interpolation_kind.Normal; String ]
+    | { txt = "style"; _ } ->
+      (* [ppx_html] rejects [style] during code generation, while [ppx_html_kernel]
+         retains its existing interpolation behavior. *)
+      [ Interpolation_kind.Normal; String ]
+    | _ -> [ Interpolation_kind.Normal ]
+  in
+  only_allow_for
+    ~these:allowed_interpolation_kinds
     ~start
     ~end_
-    ~locs
     ~interpolation_kind
-    (Model.Quote.Elt.Expr expr)
+    ~locs
+    (Model.Quote.Elt.Expr { expr; interpolation_kind })
 ;;
 
 let interpolation_case =
@@ -531,7 +605,7 @@ let interpolation_case =
 
 let argument_case = choice [ "~" => `Argument `Tilde; "?" => `Argument `Question_mark ]
 
-let parse_quote ~locs : Model.Quote.t Angstrom.t =
+let parse_quote ~attr_name ~locs : Model.Quote.t Angstrom.t =
   let quoted =
     match%bind
       choice
@@ -540,7 +614,7 @@ let parse_quote ~locs : Model.Quote.t Angstrom.t =
         ; return `Literal
         ]
     with
-    | `Expression -> parse_quote_expr ~locs
+    | `Expression -> parse_quote_expr ~attr_name ~locs
     | `Whitespace_literal ->
       let%map str = with_loc ~locs (take_while1 Char.is_whitespace) in
       Model.Quote.Elt.Literal str
@@ -550,31 +624,30 @@ let parse_quote ~locs : Model.Quote.t Angstrom.t =
           ~locs
           (consumed
              (skip_many1
-                (match%bind any_char with
-                 | '"' -> fail ~locs "End of string"
-                 | '\\' ->
-                   (* escape... *)
-                   let%map _ = any_char in
-                   ()
-                 | '%' ->
-                   let%bind c = peek_char_fail in
-                   if Char.( = ) c '{'
-                   then fail ~locs "Expected code block"
-                   else return ()
-                 | c ->
-                   if Char.is_whitespace c then fail ~locs "Whitespace" else return ()))
-           >>| Scanf.unescaped)
+                (match%bind choice [ interpolation_case; return `Char ] with
+                 | `Expression ->
+                   (* Parse for all interpolation kinds. Not doing so will cause this
+                      expression to be parsed as a literal string, which will prevent
+                      surfacing of errors that check to see if the interpolation kind is
+                      valid in an expression position *)
+                   fail ~locs "Expected code block"
+                 | `Char ->
+                   (match%bind any_char with
+                    | '"' -> fail ~locs "End of string"
+                    | '\\' ->
+                      (* escape... *)
+                      let%map _ = any_char in
+                      ()
+                    | c ->
+                      if Char.is_whitespace c then fail ~locs "Whitespace" else return ())))
+           >>| Stdlib.Scanf.unescaped)
       in
       Model.Quote.Elt.Literal str
   in
   with_loc
     ~locs
     (match%bind choice [ "\"" => `Quoted; return `Html_token ] with
-     | `Quoted ->
-       let%map () = string "\""
-       and t = many quoted
-       and () = string "\"" in
-       t
+     | `Quoted -> string ~locs "\"" *> many_till quoted (string ~locs "\"")
      | `Html_token ->
        let%map t = parse_html_token ~locs in
        [ Model.Quote.Elt.Literal t ])
@@ -592,11 +665,11 @@ let parse_attr_value_expr ~locs =
     (Model.Attr.Value.Expr expr)
 ;;
 
-let parse_value ~locs : Model.Attr.Value.t Angstrom.t =
+let parse_value ~attr_name ~locs : Model.Attr.Value.t Angstrom.t =
   match%bind choice [ interpolation_case; return `Literal ] with
   | `Expression -> parse_attr_value_expr ~locs
   | `Literal ->
-    let%map str = parse_quote ~locs in
+    let%map str = parse_quote ~attr_name ~locs in
     Model.Attr.Value.Literal str
 ;;
 
@@ -619,22 +692,19 @@ let parse_tag ~locs : Model.Tag.t Angstrom.t =
     let%map { txt = (); loc } = with_loc ~locs (return ()) in
     Model.Tag.Fragment loc
   | `Literal ->
-    let%map start = pos
-    and atom = parse_ocaml_name ~expected:"HTML tag" ~locs ~allow_dots:true
-    and end_ = pos in
+    let%map atom = parse_ocaml_name ~expected:"HTML tag" ~locs ~allow_dots:true in
     (match String.mem atom.txt '.' || is_capitalized atom.txt with
      | false -> Model.Tag.Literal (Literal atom)
      | true ->
-       let name = { atom with txt = Ppxlib.Longident.parse atom.txt }
-       and string_relative_location = { String_relative_location.start; end_ } in
-       Model.Tag.Literal (Component { name; string_relative_location; code = atom }))
+       let name = { atom with txt = Ppxlib.Longident.parse atom.txt } in
+       Model.Tag.Literal (Component { name; code = atom }))
 ;;
 
 let skip_opt_ws = skip_while Char.is_whitespace
 let skip_req_ws = skip_while1 Char.is_whitespace
 
-let skip_comment =
-  string "<!--"
+let skip_comment ~locs =
+  string ~locs "<!--"
   *> scan_string
        Reversed_list.[]
        (fun prev c ->
@@ -642,7 +712,7 @@ let skip_comment =
          match prev with
          | '>' :: '-' :: '-' :: _ -> None
          | _ -> Some prev)
-  *> string ">"
+  *> string ~locs ">"
   *> return ()
 ;;
 
@@ -662,10 +732,8 @@ let collapse_prefix_and_trailing_ws s =
   match (not (String.is_empty s)) && String.for_all s ~f:Char.is_whitespace with
   | true -> " "
   | false ->
-    let ws_prefix = String.take_while s ~f:Char.is_whitespace in
-    let ws_suffix =
-      String.take_while (String.rev s) ~f:Char.is_whitespace |> String.rev
-    in
+    let ws_prefix = String.prefix s (String.length s - String.length (String.lstrip s)) in
+    let ws_suffix = String.suffix s (String.length s - String.length (String.rstrip s)) in
     let s =
       match ws_prefix with
       | "" -> s
@@ -814,7 +882,7 @@ module Processed_node = struct
   ;;
 end
 
-let many_nodes ~parse_node =
+let many_nodes ~parse_node ~on_comment ~locs =
   fix (fun (many_nodes : Processed_node.t list t) ->
     match%bind
       choice
@@ -834,7 +902,10 @@ let many_nodes ~parse_node =
       and remaining = many_nodes in
       return (current_node :: remaining)
     | `Comment ->
-      let%bind () = skip_comment in
+      let%bind start = pos in
+      let%bind () = skip_comment ~locs in
+      let%bind end_ = pos in
+      on_comment (Locations.location locs ~start ~end_);
       many_nodes)
 ;;
 
@@ -877,7 +948,7 @@ let parse_attr_expr ~locs =
   Model.Attr.Expr { expr; interpolation_kind }
 ;;
 
-let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
+let rec parse_attr ~parse_node ~on_comment ~locs : Model.Attr.t Angstrom.t =
   with_loc'
     ~locs
     (match%bind choice [ interpolation_case; argument_case; return `Attr_name ] with
@@ -886,8 +957,8 @@ let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
        let%bind value =
          match%bind choice [ "=" => `Equal; return `No_equal ] with
          | `Equal ->
-           let%map () = char '='
-           and value = parse_value ~locs in
+           let%map () = char ~locs '='
+           and value = parse_value ~attr_name:name ~locs in
            Some value
          | `No_equal -> return None
        in
@@ -899,8 +970,8 @@ let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
        in
        let%map sigil =
          match sigil with
-         | `Tilde -> string "~" *> return Model.Attr.Sigil.Tilde
-         | `Question_mark -> string "?" *> return Model.Attr.Sigil.Question_mark
+         | `Tilde -> string ~locs "~" *> return Model.Attr.Sigil.Tilde
+         | `Question_mark -> string ~locs "?" *> return Model.Attr.Sigil.Question_mark
        and name = parse_attr_name ~expected:"argument name" ~locs
        and argument =
          match%bind
@@ -917,7 +988,7 @@ let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
                 ':' instead of '=' when providing a value"
              "Expected ':' to provide an argument value, but found '='"
          | `With_payload ->
-           let%bind () = string ":" *> return () in
+           let%bind () = string ~locs ":" *> return () in
            (match%bind
               choice
                 [ "%{" => `Interpolation
@@ -942,12 +1013,28 @@ let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
                 ~interpolation_kind
                 (Some (Attr.Argument.Expr expr))
             | `Element ->
-              let%bind () = char '('
-              and () = skip_opt_ws
-              and element = parse_element ~parse_node ~locs
-              and () = skip_opt_ws
-              and () = char ')' in
-              return (Some (Attr.Argument.Element element))
+              let%bind start = pos
+              and () = char ~locs '('
+              and () = skip_opt_ws in
+              (match%bind
+                 choice [ "<" => `Element; return `Fail_missing_elem_open_tag ]
+               with
+               | `Element ->
+                 let%bind element = parse_element ~parse_node ~on_comment ~locs
+                 and () = skip_opt_ws
+                 and () = char ~locs ')'
+                 and end_ = pos in
+                 let loc = Locations.location locs ~start ~end_ in
+                 return (Some (Attr.Argument.Element { element; loc }))
+               | `Fail_missing_elem_open_tag ->
+                 let%bind next_char = peek_string 1 in
+                 let%bind pos in
+                 fail
+                   ~locs
+                   ~snippets:[ pos, pos, "expected [<] here" ]
+                   ~hint:
+                     "If you meant to pass a tuple as an argument, wrap it in [%{...}]"
+                   {%string|Expected the start of an element, but got [%{next_char}]|})
             | `Fail_element_missing_parens ->
               let%bind pos in
               fail
@@ -985,30 +1072,30 @@ let rec parse_attr ~parse_node ~locs : Model.Attr.t Angstrom.t =
        let%map expr = parse_attr_expr ~locs in
        fun _ -> expr)
 
-and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.t =
+and parse_element ~(parse_node : Processed_node.t t) ~on_comment ~locs
+  : Element.t Angstrom.t
+  =
   with_loc'
     ~locs
-    (let%bind { txt = tag, attrs, closed, open_string_relative_location; loc = open_loc } =
+    (let%bind open_start = pos in
+     let%bind { txt = tag, attrs, closed; loc = open_loc } =
        with_loc
          ~locs
-         (let%bind start = pos in
-          let%bind () = char '<'
+         (let%bind () = char ~locs '<'
           and tag = parse_tag ~locs in
-          let%map attrs = many_attrs ~parse_node ~locs ~tag
+          let%map attrs = many_attrs ~parse_node ~on_comment ~locs ~tag
           and () = skip_opt_ws
-          and closed = option (char '/' *> skip_opt_ws) >>| Option.is_some
-          and end_ = pos
-          and () = char '>' in
-          tag, attrs, closed, { String_relative_location.start; end_ })
+          and closed = option (char ~locs '/' *> skip_opt_ws) >>| Option.is_some
+          and () = char ~locs '>' in
+          tag, attrs, closed)
      in
+     let%bind open_end = pos in
      let error_message =
        lazy
          (let tag =
             match tag with
             | Model.Tag.Literal
-                ( Literal { txt; _ }
-                | Component { name = _; code = { txt; _ }; string_relative_location = _ }
-                  ) -> txt
+                (Literal { txt; _ } | Component { name = _; code = { txt; _ } }) -> txt
             | Model.Tag.Expr { expr; _ } -> Pprintast.string_of_expression expr
             | Model.Tag.Fragment _ -> "fragment (<></>)"
           in
@@ -1018,7 +1105,7 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
        if closed
        then return (None, None)
        else (
-         let%bind inner = many_nodes ~parse_node
+         let%bind inner = many_nodes ~parse_node ~on_comment ~locs
          and close_start = pos in
          let inner =
            let whitespace_behavior =
@@ -1033,14 +1120,11 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
            List.map inner ~f:(Processed_node.finalize ~whitespace_behavior)
          in
          let fail_closing_tag ?extra_snippet error_message =
-           let start = open_string_relative_location.start in
-           (* We add 1 here because end_ is actually end_ - 1 for substring reasons *)
-           let end_ = open_string_relative_location.end_ + 1 in
            let snippets = Option.to_list extra_snippet in
            fail
-             ~start
-             ~end_
-             ~snippets:((start, end_, "opening tag found here") :: snippets)
+             ~start:open_start
+             ~end_:open_end
+             ~snippets:((open_start, open_end, "opening tag found here") :: snippets)
              ~locs
              error_message
          in
@@ -1049,9 +1133,7 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
            let fail_has_closing =
              let error_message = [%string "%{force error_message}, found EOF instead"] in
              let extra_snippet =
-               let opening_tag_line =
-                 Locations.line_number_of_offset locs open_string_relative_location.start
-               in
+               let opening_tag_line = open_loc.loc_start.pos_lnum in
                let eof_line = Locations.line_number_of_offset locs error_pos in
                (* If the file immediately ends on the same line, we don't print the second
                   caret to avoid clutter *)
@@ -1066,15 +1148,15 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
            | _ -> fail_has_closing
          in
          let%bind () =
-           let%map () = char '<'
-           and () = char '/' in
+           let%map () = char ~locs '<'
+           and () = char ~locs '/' in
            ()
          and () = skip_opt_ws
          and close_tag =
            option (parse_ocaml_name ~expected:"HTML tag" ~locs ~allow_dots:true)
          and () = skip_opt_ws
-         and close_end = pos
-         and () = char '>' <|> fail_with_closing_tag ~tag ~locs in
+         and () = char ~locs '>' <|> fail_with_closing_tag ~tag ~locs
+         and close_end = pos in
          let open struct
            (* NOTE: This is a bit complex. There are roughly three scenarios:
 
@@ -1095,16 +1177,14 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
          let expected_closing_tag =
            match tag with
            | Tag.Literal (Literal tag) -> String tag.txt
-           | Literal (Component { name; string_relative_location = _; code = _ }) ->
+           | Literal (Component { name; code = _ }) ->
              Empty_or_string (Ppxlib.Longident.name name.txt)
            | Expr _ -> Empty
            | Fragment _ -> Empty
          in
          let ok =
            lazy
-             (let loc =
-                { String_relative_location.start = close_start; end_ = close_end }
-              in
+             (let loc = Locations.location locs ~start:close_start ~end_:close_end in
               let is_fragment_like =
                 match close_tag with
                 | Some { txt = ""; loc = _ } | None -> true
@@ -1113,8 +1193,8 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
               return (Some inner, Some { Closing_tag.loc; is_fragment_like }))
          in
          let fail message =
-           fail_closing_tag (* We add one cause close_end is actually the end - 1 *)
-             ~extra_snippet:(close_start, close_end + 1, "invalid closing tag here")
+           fail_closing_tag
+             ~extra_snippet:(close_start, close_end, "invalid closing tag here")
              message
          in
          match expected_closing_tag with
@@ -1143,17 +1223,9 @@ and parse_element ~(parse_node : Processed_node.t t) ~locs : Element.t Angstrom.
               else
                 fail [%string "Expected closing tag </%{expected}>, but got </%{got}>."]))
      in
-     fun loc ->
-       { Element.tag
-       ; attrs
-       ; inner
-       ; loc
-       ; open_loc
-       ; open_string_relative_location
-       ; closing_tag
-       })
+     fun loc -> { Element.tag; attrs; inner; loc; open_loc; closing_tag })
 
-and many_attrs ~parse_node ~tag ~locs =
+and many_attrs ~parse_node ~tag ~on_comment ~locs =
   fix (fun many_attrs ->
     match%bind choice [ ">" => `End; "/>" => `End; return `Must_have_whitespace ] with
     | `End -> return []
@@ -1162,12 +1234,12 @@ and many_attrs ~parse_node ~tag ~locs =
       (match%bind choice [ ">" => `End; "/>" => `End; return `Maybe_attr ] with
        | `End -> return []
        | `Maybe_attr ->
-         let%map curr = parse_attr ~parse_node ~locs
+         let%map curr = parse_attr ~parse_node ~on_comment ~locs
          and rem = many_attrs in
          curr :: rem))
 ;;
 
-let string_until_interpolation_or_segment =
+let string_until_interpolation_or_segment ~locs =
   let maybe_take s = s => `Take s in
   fix (fun string_until_interpolation_or_segment ->
     match%bind
@@ -1182,17 +1254,17 @@ let string_until_interpolation_or_segment =
         ]
     with
     | `Finish -> return ()
-    | `Take s -> string s *> string_until_interpolation_or_segment
+    | `Take s -> string ~locs s *> string_until_interpolation_or_segment
     | `Consume ->
       (match%bind peek_char with
        | None -> return ()
-       | Some c -> char c *> string_until_interpolation_or_segment))
+       | Some c -> char ~locs c *> string_until_interpolation_or_segment))
 ;;
 
 let parse_text ~locs : string loc t =
   with_loc
     ~locs
-    (consumed string_until_interpolation_or_segment
+    (consumed (string_until_interpolation_or_segment ~locs)
      >>| fun s ->
      if String.for_all s ~f:Char.is_whitespace && String.mem s '\n'
      then ""
@@ -1204,12 +1276,12 @@ let parse_node_expr ~locs =
   Processed_node.Expression { expr; interpolation_kind }
 ;;
 
-let parse_node ~locs : Processed_node.t Angstrom.t =
+let parse_node ~on_comment ~locs : Processed_node.t Angstrom.t =
   fix (fun parse_node ->
     match%bind choice [ interpolation_case; "<" => `Element; return `Text ] with
     | `Expression -> parse_node_expr ~locs
     | `Element ->
-      let%map.Angstrom element = parse_element ~parse_node ~locs in
+      let%map.Angstrom element = parse_element ~parse_node ~on_comment ~locs in
       Processed_node.Element element
     | `Text ->
       let%map.Angstrom text = parse_text ~locs in
@@ -1240,8 +1312,10 @@ let map_filter_empty_text_nodes nodes =
   filter_empty_text_nodes nodes |> List.map ~f:map_nodes#node
 ;;
 
-let parse ~filter_empty_text_nodes ~locs =
-  let%bind nodes = many_nodes ~parse_node:(parse_node ~locs) in
+let parse ~filter_empty_text_nodes ~on_comment ~locs =
+  let%bind nodes =
+    many_nodes ~parse_node:(parse_node ~on_comment ~locs) ~on_comment ~locs
+  in
   let nodes =
     (* Top-level nodes should all be treated as [jsx] as by definition we cannot be inside
        a [script] tag since this is the top level *)
@@ -1274,9 +1348,20 @@ let parse ~filter_empty_text_nodes ~locs =
        fail ~locs "Unparsed input. Please report this bug to ppx_html maintainers.")
 ;;
 
-let of_string ?(filter_empty_text_nodes = true) ~loc str =
+let retrieve_error ~loc message =
+  let error =
+    let last =
+      String.lsplit2 ~on:':' message |> Option.value_map ~f:snd ~default:message
+    in
+    try Parsexp.Single.parse_string_exn last |> Error.t_of_sexp with
+    | _ -> Error.of_string last
+  in
+  Error.raise ~loc error
+;;
+
+let of_string ?(filter_empty_text_nodes = true) ?(on_comment = Fn.ignore) ~loc str =
   let locs = Locations.create loc str in
-  let parse = parse ~filter_empty_text_nodes ~locs in
+  let parse = parse ~filter_empty_text_nodes ~on_comment ~locs in
   match
     Angstrom.parse_string
       ~consume:All
@@ -1286,18 +1371,24 @@ let of_string ?(filter_empty_text_nodes = true) ~loc str =
       str
   with
   | Ok model -> model
-  | Error message ->
-    let error =
-      let last =
-        String.lsplit2 ~on:':' message |> Option.value_map ~f:snd ~default:message
-      in
-      try Sexp.of_string last |> Error.t_of_sexp with
-      | _ -> Error.of_string last
-    in
-    Error.raise ~loc error
+  | Error message -> retrieve_error ~loc message
 ;;
 
 module Private = struct
   let collapse_prefix_and_trailing_ws = collapse_prefix_and_trailing_ws
   let collapse_ws = collapse_ws
+end
+
+module For_testing = struct
+  module Locations = Locations
+
+  let dummy =
+    let loc = { pos_fname = "<test>"; pos_lnum = 0; pos_bol = 0; pos_cnum = 0 } in
+    { Location.loc_start = loc; loc_end = loc; loc_ghost = false }
+  ;;
+
+  let make_loc s = Locations.create dummy s
+  let retrieve_error = retrieve_error ~loc:dummy
+  let string = string
+  let char = char
 end

@@ -16,6 +16,15 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
+   (@if $portable-int
+   (@then
+      (import "portableint" "portable_int_val_32"
+         (func $portable_int_val_32 (param (ref eq)) (result i32)))
+   ))
+
+(@if (not $wasi)
+(@then
+
    ;; Imports from other wasm modules
    (import "fail" "caml_failwith" (func $caml_failwith (param (ref eq))))
    (import "fail" "caml_raise_with_arg"
@@ -99,7 +108,7 @@
    ;; Types
    (type $block (array (mut (ref eq))))
    (type $bytes (array (mut i8)))
-   (type $js (struct (field anyref)))
+   (type $js (struct (field $js anyref)))
 
    ;; String constants
    (@string $graphic_failure "Graphics.Graphic_failure")
@@ -129,9 +138,9 @@
    ;; --- Open / Close / Clear ---
 
    (func (export "caml_gr_open_graph")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (if (call $gr_open
-             (call $unwrap (call $caml_jsstring_of_string (local.get 0))))
+             (call $unwrap (call $caml_jsstring_of_string (local.get $s))))
          (then (call $caml_failwith (global.get $open_failed))))
       (ref.i31 (i32.const 0)))
 
@@ -172,154 +181,290 @@
    ;; --- Drawing with ints ---
 
    (func (export "caml_gr_set_color")
-      (param (ref eq)) (result (ref eq))
+      (param $c (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_set_color
-         (i31.get_s (ref.cast (ref i31) (local.get 0))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $c)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $c))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_plot")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_plot
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_point_color")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (ref.i31
          (call $gr_point_color
-            (i31.get_s (ref.cast (ref i31) (local.get 0)))
-            (i31.get_s (ref.cast (ref i31) (local.get 1))))))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $x)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $x)))
+            ))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $y)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $y))))))
+            ))
 
    (func (export "caml_gr_moveto")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_moveto
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_lineto")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_lineto
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_draw_rect")
-      (param (ref eq)) (param (ref eq)) (param (ref eq)) (param (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (param $w (ref eq)) (param $h (ref eq))
       (result (ref eq))
       (call $check_state)
       (call $gr_draw_rect
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2)))
-         (i31.get_s (ref.cast (ref i31) (local.get 3))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $w)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $w)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $h)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $h))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_fill_rect")
-      (param (ref eq)) (param (ref eq)) (param (ref eq)) (param (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (param $w (ref eq)) (param $h (ref eq))
       (result (ref eq))
       (call $check_state)
       (call $gr_fill_rect
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2)))
-         (i31.get_s (ref.cast (ref i31) (local.get 3))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $w)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $w)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $h)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $h))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_draw_arc")
-      (param (ref eq)) (param (ref eq)) (param (ref eq))
-      (param (ref eq)) (param (ref eq)) (param (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (param $rx (ref eq))
+      (param $ry (ref eq)) (param $a1 (ref eq)) (param $a2 (ref eq))
       (result (ref eq))
       (call $check_state)
       (call $gr_draw_arc
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2)))
-         (i31.get_s (ref.cast (ref i31) (local.get 3)))
-         (i31.get_s (ref.cast (ref i31) (local.get 4)))
-         (i31.get_s (ref.cast (ref i31) (local.get 5))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $rx)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $rx)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $ry)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $ry)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $a1)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $a1)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $a2)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $a2))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_fill_arc")
-      (param (ref eq)) (param (ref eq)) (param (ref eq))
-      (param (ref eq)) (param (ref eq)) (param (ref eq))
+      (param $x (ref eq)) (param $y (ref eq)) (param $rx (ref eq))
+      (param $ry (ref eq)) (param $a1 (ref eq)) (param $a2 (ref eq))
       (result (ref eq))
       (call $check_state)
       (call $gr_fill_arc
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2)))
-         (i31.get_s (ref.cast (ref i31) (local.get 3)))
-         (i31.get_s (ref.cast (ref i31) (local.get 4)))
-         (i31.get_s (ref.cast (ref i31) (local.get 5))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $rx)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $rx)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $ry)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $ry)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $a1)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $a1)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $a2)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $a2))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_set_line_width")
-      (param (ref eq)) (result (ref eq))
+      (param $w (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_set_line_width
-         (i31.get_s (ref.cast (ref i31) (local.get 0))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $w)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $w))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_resize_window")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $w (ref eq)) (param $h (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_resize_window
-         (i31.get_s (ref.cast (ref i31) (local.get 0)))
-         (i31.get_s (ref.cast (ref i31) (local.get 1))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $w)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $w)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $h)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $h))))
+         ))
       (ref.i31 (i32.const 0)))
 
    ;; --- Text / String operations ---
 
    (func (export "caml_gr_draw_char")
-      (param (ref eq)) (result (ref eq))
+      (param $c (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_draw_char
-         (i31.get_s (ref.cast (ref i31) (local.get 0))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $c)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $c))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_draw_string")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_draw_str
-         (call $unwrap (call $caml_jsstring_of_string (local.get 0))))
+         (call $unwrap (call $caml_jsstring_of_string (local.get $s))))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_set_font")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_set_font
-         (call $unwrap (call $caml_jsstring_of_string (local.get 0))))
+         (call $unwrap (call $caml_jsstring_of_string (local.get $s))))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_set_text_size")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_set_text_size
-         (i31.get_s (ref.cast (ref i31) (local.get 0))))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $s)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $s))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_set_window_title")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_set_window_title
-         (call $unwrap (call $caml_jsstring_of_string (local.get 0))))
+         (call $unwrap (call $caml_jsstring_of_string (local.get $s))))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_text_size")
-      (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (result (ref eq))
       (call $check_state)
       (array.new_fixed $block 3
          (ref.i31 (i32.const 0))
          (ref.i31
             (call $gr_text_size_w
-               (call $unwrap (call $caml_jsstring_of_string (local.get 0)))))
+               (call $unwrap (call $caml_jsstring_of_string (local.get $s)))))
          (ref.i31 (call $gr_text_size_h))))
 
    ;; --- Polygon ---
@@ -346,14 +491,26 @@
                (call $array_set (local.get $flat)
                   (i32.mul (local.get $i) (i32.const 2))
                   (call $from_int32
+                     (@if $portable-int
+                     (@then
+                        (call $portable_int_val_32
+                           (array.get $block (local.get $p) (i32.const 1))))
+                     (@else
                      (i31.get_s (ref.cast (ref i31)
                         (array.get $block (local.get $p) (i32.const 1))))))
+                     ))
                (call $array_set (local.get $flat)
                   (i32.add (i32.mul (local.get $i) (i32.const 2))
                      (i32.const 1))
                   (call $from_int32
+                     (@if $portable-int
+                     (@then
+                        (call $portable_int_val_32
+                           (array.get $block (local.get $p) (i32.const 2))))
+                     (@else
                      (i31.get_s (ref.cast (ref i31)
                         (array.get $block (local.get $p) (i32.const 2))))))
+                     ))
                (local.set $i (i32.add (local.get $i) (i32.const 1)))
                (br $loop))))
       (call $gr_fill_poly
@@ -363,29 +520,53 @@
    ;; --- Image operations ---
 
    (func (export "caml_gr_create_image")
-      (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $w (ref eq)) (param $h (ref eq)) (result (ref eq))
       (call $check_state)
       (struct.new $js
          (call $gr_create_image
-            (i31.get_s (ref.cast (ref i31) (local.get 0)))
-            (i31.get_s (ref.cast (ref i31) (local.get 1))))))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $w)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $w)))
+            ))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $h)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $h))))))
+            ))
 
    (func (export "caml_gr_draw_image")
-      (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $im (ref eq)) (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_draw_image
-         (call $unwrap (local.get 0))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2))))
+         (call $unwrap (local.get $im))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_blit_image")
-      (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $im (ref eq)) (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))
       (call $check_state)
       (call $gr_blit_image
-         (call $unwrap (local.get 0))
-         (i31.get_s (ref.cast (ref i31) (local.get 1)))
-         (i31.get_s (ref.cast (ref i31) (local.get 2))))
+         (call $unwrap (local.get $im))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $x)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $x)))
+         ))
+         (@if $portable-int
+         (@then (call $portable_int_val_32 (local.get $y)))
+         (@else
+         (i31.get_s (ref.cast (ref i31) (local.get $y))))
+         ))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_make_image")
@@ -419,10 +600,17 @@
                      (then
                         (call $array_set (local.get $flat) (local.get $idx)
                            (call $from_int32
+                              (@if $portable-int
+                              (@then
+                                 (call $portable_int_val_32 (array.get $block (local.get $row)
+                                       (i32.add (local.get $j)
+                                          (i32.const 1)))))
+                              (@else
                               (i31.get_s (ref.cast (ref i31)
                                  (array.get $block (local.get $row)
                                     (i32.add (local.get $j)
                                        (i32.const 1)))))))
+                              ))
                         (local.set $idx
                            (i32.add (local.get $idx) (i32.const 1)))
                         (local.set $j
@@ -483,21 +671,29 @@
       (call $wrap (call $gr_state)))
 
    (func (export "caml_gr_state_set")
-      (param (ref eq)) (result (ref eq))
-      (call $gr_state_set (call $unwrap (local.get 0)))
+      (param $s (ref eq)) (result (ref eq))
+      (call $gr_state_set (call $unwrap (local.get $s)))
       (ref.i31 (i32.const 0)))
 
    (func (export "caml_gr_state_create")
-      (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq))
+      (param $s (ref eq)) (param $w (ref eq)) (param $h (ref eq)) (result (ref eq))
       (call $wrap
          (call $gr_state_create
-            (call $unwrap (local.get 0))
-            (i31.get_s (ref.cast (ref i31) (local.get 1)))
-            (i31.get_s (ref.cast (ref i31) (local.get 2))))))
+            (call $unwrap (local.get $s))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $w)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $w)))
+            ))
+            (@if $portable-int
+            (@then (call $portable_int_val_32 (local.get $h)))
+            (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $h))))))
+            ))
 
    (func (export "caml_gr_doc_of_state")
-      (param (ref eq)) (result (ref eq))
-      (call $wrap (call $gr_doc_of_state (call $unwrap (local.get 0)))))
+      (param $s (ref eq)) (result (ref eq))
+      (call $wrap (call $gr_doc_of_state (call $unwrap (local.get $s)))))
 
    ;; --- Stubs returning unit ---
 
@@ -546,4 +742,5 @@
       (param (ref eq)) (result (ref eq))
       (call $caml_failwith (global.get $close_subwindow))
       (ref.i31 (i32.const 0)))
+))
 )

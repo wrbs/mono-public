@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 
 type t = label_declaration
@@ -87,6 +87,6 @@ let create_expression ~loc ~constructor_declarations ~local =
       pexp_let
         Immutable
         Nonrecursive
-        [ value_binding ~pat:(pvar pld_name.txt) ~expr ~modes:[] ]
+        [ value_binding ~pat:(pvar pld_name.txt) ~expr ~constraint_:None ~modes:[] ]
         acc)
 ;;

@@ -1,5 +1,7 @@
 @@ portable
 
+open! Base
+
 type ('a : value mod contended portable) t : value mod contended portable
 
 val singleton : 'a -> 'a t

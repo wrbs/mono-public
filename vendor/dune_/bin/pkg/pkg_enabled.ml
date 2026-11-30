@@ -3,8 +3,9 @@ open Import
 let term =
   let+ builder = Common.Builder.term in
   let common, config = Common.init builder in
-  Scheduler.go_with_rpc_server ~common ~config (fun () ->
+  Scheduler_setup.go_with_rpc_server ~common ~config (fun () ->
     Memo.run
+    (* CR-ElectreAAS: we should be using lock_dir_active *)
     @@
     let open Memo.O in
     let+ workspace = Workspace.workspace () in
@@ -14,12 +15,16 @@ let term =
         workspace
     in
     let any_lockdir_exists =
-      List.exists lock_dir_paths ~f:(fun lock_dir_path ->
-        Path.exists (Path.source lock_dir_path))
+      List.exists lock_dir_paths ~f:(fun p -> Fpath.exists (Path.Source.to_string p))
     in
     (* CR-Leonidas-from-XIV: change this logic when we stop detecting lock
        directories in the source tree *)
-    let enabled = any_lockdir_exists || workspace.config.pkg_enabled in
+    let enabled =
+      match workspace.config.pkg_enabled with
+      | Set (_, `Enabled) -> true
+      | Set (_, `Disabled) -> false
+      | Unset -> any_lockdir_exists
+    in
     match enabled with
     | true -> ()
     | false -> exit 1)

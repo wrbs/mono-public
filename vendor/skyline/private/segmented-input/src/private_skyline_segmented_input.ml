@@ -202,6 +202,39 @@ module Segment_spinbutton = struct
   ;;
 end
 
+module Fractional_second_precision = struct
+  type t =
+    | Ms
+    | Us
+    | Ns
+  [@@deriving sexp_of]
+
+  let digits = function
+    | Ms -> 3
+    | Us -> 6
+    | Ns -> 9
+  ;;
+
+  let max_value t = Int.pow 10 (digits t) - 1
+
+  (* PageUp/PageDown jump by a tenth of a second. *)
+  let step t = Int.pow 10 (digits t - 1)
+  let placeholder t = String.make (digits t) 'S'
+
+  let aria_label = function
+    | Ms -> "milliseconds"
+    | Us -> "microseconds"
+    | Ns -> "nanoseconds"
+  ;;
+
+  let of_parts t ({ ms; us; ns; _ } : Time_ns.Span.Parts.t) =
+    match t with
+    | Ms -> ms
+    | Us -> (ms * 1_000) + us
+    | Ns -> (ms * 1_000_000) + (us * 1_000) + ns
+  ;;
+end
+
 let display_value (spinbutton : Segment_spinbutton.t) =
   match spinbutton.state.value with
   | None -> Vdom.Node.text spinbutton.config.placeholder
@@ -214,11 +247,18 @@ module Content = struct
         { spinbutton : Segment_spinbutton.t
         ; attrs : Vdom.Attr.t list
         }
-    | Delimiter of char
+    | Delimiter of
+        { char : char
+        ; attrs : Vdom.Attr.t list
+        }
+    | Static of
+        { children : Vdom.Node.t list
+        ; attrs : Vdom.Attr.t list
+        }
 
   let focus_for_part t =
     match t with
-    | Delimiter _ -> None
+    | Delimiter _ | Static _ -> None
     | Segment { spinbutton; _ } -> Some spinbutton.focus
   ;;
 
@@ -229,7 +269,8 @@ module Content = struct
         <input type="date">) *)
   let render ~disabled ~focus_prev_part ~focus_next_part ~activate_action t : Vdom.Node.t =
     match t with
-    | Delimiter c -> {%html|<span>#{Char.to_string c}</span>|}
+    | Delimiter { char; attrs } -> {%html|<span *{attrs}>#{Char.to_string char}</span>|}
+    | Static { children; attrs } -> {%html|<div *{attrs}>*{children}</div>|}
     | Segment { spinbutton; attrs = caller_attrs } ->
       let { Segment_spinbutton.state = seg_state
           ; apply_action
@@ -322,9 +363,10 @@ module Content = struct
                    | Some v when String.length v >= config.width -> focus_next_part
                    | _ -> Effect.Ignore))
           in
-          let on_key_down_attr = Vdom.Attr.on_keydown on_key_down in
+          let on_key_down_attr = Vdom.Attr.on_keydown_js_of_ocaml on_key_down in
           let on_focus_attr =
-            Vdom.Attr.on_focus (fun _ -> apply_action Start_editing |> Effect.ignore_m)
+            Vdom.Attr.on_focus_js_of_ocaml (fun _ ->
+              apply_action Start_editing |> Effect.ignore_m)
           in
           let on_click_attr =
             (* Prevent the wrapping <label> (from Skyline_field_v2.view) from forwarding
@@ -333,7 +375,7 @@ module Content = struct
                redirecting focus to yyyy. Mouse focus already happens on mousedown (before
                click), so preventing default on click only suppresses the label forwarding
                without affecting normal focus behavior. *)
-            Vdom.Attr.on_click (fun event ->
+            Vdom.Attr.on_click_js_of_ocaml (fun event ->
               event##preventDefault;
               Effect.Ignore)
           in
@@ -347,11 +389,16 @@ module Content = struct
             ])
       in
       let value = display_value spinbutton in
-      {%html|<span *{caller_attrs} *{attrs}>%{value}</span>|}
+      {%html|
+        <span *{caller_attrs} *{attrs}>
+          %{value}
+        </span>
+      |}
   ;;
 
   let segment ?(attrs = []) ~segment () = Segment { spinbutton = segment; attrs }
-  let delimiter ~char () = Delimiter char
+  let delimiter ?(attrs = []) ~char () = Delimiter { char; attrs }
+  let static ?(attrs = []) children = Static { children; attrs }
 end
 
 module Action_element = struct
@@ -369,13 +416,13 @@ module Action_element = struct
       then []
       else (
         let on_click =
-          Vdom.Attr.on_click
+          Vdom.Attr.on_click_js_of_ocaml
             (fun (event : Js_of_ocaml.Dom_html.mouseEvent Js_of_ocaml.Js.t) ->
                Js_of_ocaml.Dom.preventDefault event;
                action_element.on_activate)
         in
         let on_keydown =
-          Vdom.Attr.on_keydown
+          Vdom.Attr.on_keydown_js_of_ocaml
             (fun (event : Js_of_ocaml.Dom_html.keyboardEvent Js_of_ocaml.Js.t) ->
                match Vdom_keyboard.Keystroke.Keyboard_code.of_event event with
                | Space -> action_element.on_activate
@@ -384,7 +431,11 @@ module Action_element = struct
         in
         [ on_click; on_keydown; Vdom.Attr.tabindex 0; Vdom.Attr.role "button" ])
     in
-    {%html|<div *{attrs} *{action_element.attrs}>*{action_element.children}</div>|}
+    {%html|
+      <div *{attrs} *{action_element.attrs}>
+        *{action_element.children}
+      </div>
+    |}
   ;;
 end
 
@@ -398,6 +449,7 @@ end
 let view
   ?test_selector
   ?(attrs = [])
+  ?(content_attrs = [])
   ?(disabled = false)
   ?action_element
   ?hidden_element
@@ -446,7 +498,9 @@ let view
     | None -> Vdom.Node.None
   in
   let on_focus =
-    if disabled then Vdom.Attr.empty else Vdom.Attr.on_focus (fun _ -> focus_first_part)
+    if disabled
+    then Vdom.Attr.empty
+    else Vdom.Attr.on_focus_js_of_ocaml (fun _ -> focus_first_part)
   in
   {%html|
     <div
@@ -455,10 +509,71 @@ let view
       %{Vdom.Attr.tabindex (-1)}
       %{on_focus}
     >
-      <div>*{children}</div>
-      %{action_element}%{hidden_element}
+      <div *{content_attrs}>*{children}</div>
+      %{action_element}
+      %{hidden_element}
     </div>
   |}
+;;
+
+module For_testing = struct
+  let platform = ref "Linux"
+
+  let set_platform (new_platform : [ `Mac | `Linux | `Windows ]) : unit =
+    let new_platform =
+      (* These values would come from [window.navigator.platform] in browsers. *)
+      match new_platform with
+      | `Mac -> "MacIntel"
+      | `Linux -> "Linux"
+      | `Windows -> "Win32"
+    in
+    platform := new_platform
+  ;;
+
+  let with_platform new_platform ~f =
+    let original_platform = !platform in
+    set_platform new_platform;
+    Exn.protect ~f ~finally:(fun () -> platform := original_platform)
+  ;;
+end
+
+let is_macos () =
+  let platform =
+    if am_running_test
+    then !For_testing.platform
+    else Js_of_ocaml.(Js.to_string Dom_html.window##.navigator##.platform)
+  in
+  (* If [navigator.platform] begins with "Mac", the OS is macOS. See:
+     https://developer.mozilla.org/en-US/docs/Web/API/Navigator/platform *)
+  String.is_prefix platform ~prefix:"Mac"
+;;
+
+let handle_select_all_keydown
+  (event : Js_of_ocaml.Dom_html.keyboardEvent Js_of_ocaml.Js.t)
+  =
+  let is_select_all_keystroke =
+    let open Vdom_keyboard.Keyboard_event in
+    match Keyboard_code.of_event event with
+    | KeyA ->
+      match_modifiers ~ctrl:true ~alt:false ~shift:false ~meta:false event
+      || (is_macos ()
+          && match_modifiers ~ctrl:false ~alt:false ~shift:false ~meta:true event)
+    | _ -> false
+  in
+  match is_select_all_keystroke with
+  | false -> Effect.Ignore
+  | true ->
+    let open Js_of_ocaml in
+    (let%bind.Option current_target = event##.currentTarget |> Js.Opt.to_option in
+     let%bind.Option window = Browser_expert.Global.window () in
+     let%bind.Option node = Browser_expert.coerce ~to_:window##._Node_t current_target in
+     let%map.Option selection = window##.document##getSelection |> Js.Opt.to_option in
+     node, selection)
+    |> Option.iter ~f:(fun (node, selection) ->
+      selection##selectAllChildren ~node;
+      event##preventDefault;
+      event##stopPropagation);
+    Effect.Ignore
 ;;
 
 module State = struct
@@ -489,8 +604,7 @@ module State = struct
         ~interactive_set
         graph
     in
-    let%arr spinbuttons
-    and value = external_value in
-    { spinbuttons; value }
+    let%arr spinbuttons and external_value in
+    { spinbuttons; value = external_value }
   ;;
 end

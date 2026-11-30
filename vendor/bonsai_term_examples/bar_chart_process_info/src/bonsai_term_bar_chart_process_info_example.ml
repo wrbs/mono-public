@@ -94,7 +94,7 @@ let make_view ~(dimensions : Dimensions.t Bonsai.t) (local_ graph) =
 
 let app ~dimensions (local_ graph) =
   let view = make_view ~dimensions graph in
-  let handler = Bonsai.return (fun _ -> Effect.Ignore) in
+  let handler = Bonsai.return (fun _ -> Captured_or_ignored.ignore) in
   ~view, ~handler
 ;;
 
@@ -102,5 +102,5 @@ let command =
   Async.Command.async_or_error
     ~summary:{|Show cpu usage by process|}
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

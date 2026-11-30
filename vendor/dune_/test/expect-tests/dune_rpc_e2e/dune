@@ -17,11 +17,11 @@
   csexp
   fiber
   dune_engine
+  dune_scheduler
   dune_rpc_impl
   csexp_rpc
   ;; This is because of the (implicit_transitive_deps false)
   ;; in dune-project
-  ppx_expect.config
   ppx_expect.config_types
   base
   ppx_inline_test.config)
@@ -37,10 +37,10 @@
  (libraries
   fiber
   stdune
+  re
   dune_rpc_client
   dune_rpc_e2e
   dune_rpc_private
-  dune_rpc_impl
   ;; This is because of the (implicit_transitive_deps false)
   ;; in dune-project
   ppx_expect.config
@@ -61,7 +61,7 @@
   dune_rpc_e2e
   dune_engine
   dune_rpc_impl
-  spawn
+  dune_scheduler
   stdune
   fiber
   xdg
@@ -89,7 +89,6 @@
   dune_rpc_client
   dune_rpc_e2e
   dune_rpc_private
-  dune_rpc_impl
   unix
   ;; This is because of the (implicit_transitive_deps false)
   ;; in dune-project

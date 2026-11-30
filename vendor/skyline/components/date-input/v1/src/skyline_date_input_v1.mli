@@ -14,7 +14,7 @@ val date
   -> ?max:Date.t Bonsai.t
   -> ?disabled:bool Bonsai.t
   -> ?autofocus:bool Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Date.t t Bonsai.t
 
 (** [time graph] renders a time input element.
@@ -30,7 +30,7 @@ val time
   -> ?max:Time_ns.Ofday.t Bonsai.t
   -> ?disabled:bool Bonsai.t
   -> ?autofocus:bool Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Time_ns.Ofday.t t Bonsai.t
 
 (** [date_time graph] renders an input element that allows selecting a specific point in
@@ -45,7 +45,7 @@ val date_time
   -> ?max:Time_ns.t Bonsai.t
   -> ?disabled:bool Bonsai.t
   -> ?autofocus:bool Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> Time_ns.t t Bonsai.t
 
 (** The text input element that can be renderd in the UI. *)

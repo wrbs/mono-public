@@ -40,12 +40,12 @@ module type To_incr_dom = sig
   val convert
     :  ?custom_connector:(Rpc_effect.Where_to_connect.Custom.t -> Rpc_effect.Connector.t)
     -> ?optimize:bool
-    -> ('input Bonsai.t -> local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+    -> ('input Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
     -> (module S with type Input.t = 'input and type Extra.t = unit)
 
   val convert_with_extra
     :  ?custom_connector:(Rpc_effect.Where_to_connect.Custom.t -> Rpc_effect.Connector.t)
     -> ?optimize:bool
-    -> ('input Bonsai.t -> local_ Bonsai.graph -> (Vdom.Node.t * 'extra) Bonsai.t)
+    -> ('input Bonsai.t -> Bonsai.graph @ local -> (Vdom.Node.t * 'extra) Bonsai.t)
     -> (module S with type Input.t = 'input and type Extra.t = 'extra)
 end

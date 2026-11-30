@@ -50,7 +50,7 @@ let app ?(initial_keybindings = `Standard) ~dimensions (local_ graph) =
       let%arr handler in
       ~handler, ~mode:None
     | `Vim ->
-      let%tydi { mode; handler } =
+      let%tydi { mode; handler; awaiting_next_key = _ } =
         Bonsai_term_text_editor.Vim.vim_keybindings_handler
           ~default_mode:Normal
           send_actions
@@ -177,6 +177,17 @@ let app ?(initial_keybindings = `Standard) ~dimensions (local_ graph) =
     in
     View.zcat [ view; backdrop ]
   in
+  let handler_for_click =
+    let%arr handler in
+    fun event -> Effect.ignore_m (handler event)
+  in
+  let handler =
+    Bonsai_term_click_handler.handler ~view ~handler:handler_for_click graph
+  in
+  let handler =
+    let%arr handler in
+    fun event -> Captured_or_ignored.capture (handler event)
+  in
   let toggle_keybindings_mode =
     let%arr toggle in
     toggle ()
@@ -207,7 +218,7 @@ let command =
     ~summary:{|Text editor example|}
     (let%map_open.Command () = return () in
      fun () ->
-       Bonsai_term.start (fun ~dimensions (graph @ local) ->
+       Bonsai_term_devtools_kernel.start (fun ~dimensions (graph @ local) ->
          let ( ~view
              , ~handler
              , ~toggle_keybindings_mode:_
@@ -219,16 +230,5 @@ let command =
            app ~dimensions graph
          in
          register_cursor ~view ~mode ~get_cursor_position graph;
-         (* NOTE: The click handler doesn't use Captured_or_ignored yet, so we wrap the
-            handler to drop the result. *)
-         let handler_for_click =
-           let%arr.Bonsai handler in
-           fun event ->
-             let%bind.Effect (_ : Captured_or_ignored.t) = handler event in
-             Effect.return ()
-         in
-         let handler =
-           Bonsai_term_click_handler.handler ~view ~handler:handler_for_click graph
-         in
          ~view, ~handler))
 ;;

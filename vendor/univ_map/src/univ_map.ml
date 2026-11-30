@@ -157,7 +157,8 @@ struct
 end
 
 module%template.portable
-  [@modality p] Make
+  [@modality p]
+  Make
     (Key : Key)
     (Data : sig
        type 'a t [@@deriving sexp_of]
@@ -185,6 +186,7 @@ struct
   let mem = M.mem
   let mem_by_id = M.mem_by_id
   let find = M.find
+  let find_or_null = M.find_or_null
   let find_exn = M.find_exn
   let add = M.add
   let add_exn = M.add_exn

@@ -3,6 +3,11 @@
       (func $Double_val (param (ref eq)) (result f64)))
    (import "env" "caml_copy_int64"
         (func $caml_copy_int64 (param i64) (result (ref eq))))
+   (@if $portable-int
+   (@then
+      (import "env" "bool_val"
+         (func $bool_val (param (ref eq)) (result i32)))
+   ))
 
    (type $float (struct (field f64)))
 
@@ -18,7 +23,11 @@
       (param $cond (ref eq)) (param $true (ref eq)) (param $false (ref eq))
       (result (ref eq))
       (select (local.get $true) (local.get $false)
-         (i31.get_s (ref.cast (ref i31) (local.get $cond)))))
+         (@if $portable-int
+         (@then (call $bool_val (local.get $cond)))
+         (@else
+            (i31.get_s (ref.cast (ref i31) (local.get $cond))))
+         )))
 
    (func (export "caml_simd_float64_min_bytecode")
       (param $x (ref eq)) (param $y (ref eq)) (result (ref eq))

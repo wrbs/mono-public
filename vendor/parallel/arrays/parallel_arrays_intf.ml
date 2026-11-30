@@ -115,14 +115,14 @@ module type%template Reduce = sig @@ portable
     -> combine:(Parallel_kernel.t @ local -> 'acc -> 'acc -> 'acc) @ shareable
     -> 'acc
 
-  [@@@mode.default m = (uncontended, shared)]
+  [@@@mode.default (m, p) = ((uncontended, portable), (shared, shareable))]
 
   (** [iter parallel t ~f] applies [f] to each element of [t]. *)
   val iter
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> 'a @ m -> unit) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ m -> unit) @ p
     -> unit
 
   (** [iteri parallel t ~f] applies [f] to each element of [t] and its index. *)
@@ -130,7 +130,7 @@ module type%template Reduce = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> unit) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> unit) @ p
     -> unit
 
   (** [find parallel t ~f] returns the first element of [t] for which [f] returns [true],
@@ -139,7 +139,7 @@ module type%template Reduce = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> 'a @ m -> bool) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ m -> bool) @ p
     -> ('a Option_u.t[@kind k]) @ m
 
   (** [findi parallel t ~f] returns the first element of [t] for which [f] returns [true],
@@ -148,7 +148,7 @@ module type%template Reduce = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> bool) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> bool) @ p
     -> ('a Option_u.t[@kind k]) @ m
 
   (** [reduce parallel t ~f] folds [f] over the elements of [t]. [f] must be associative.
@@ -193,7 +193,7 @@ module type%template Map = sig @@ portable
 
   include sig
     [@@@kind.default k1 = ks, k2 = ks]
-    [@@@mode.default m = (uncontended, shared)]
+    [@@@mode.default (m, p) = ((uncontended, portable), (shared, shareable))]
 
     (** [map parallel t ~f] initializes an array with the result of [f] applied to each
         element of [t].
@@ -204,7 +204,7 @@ module type%template Map = sig @@ portable
       : ('a : k1 mod portable separable) ('b : k2 mod non_float portable).
       Parallel_kernel.t @ local
       -> 'a t @ m
-      -> f:(Parallel_kernel.t @ local -> 'a @ m -> 'b) @ shareable
+      -> f:(Parallel_kernel.t @ local -> 'a @ m -> 'b) @ p
       -> 'b t
 
     (** [mapi parallel t ~f] initializes an array with the result of [f] applied to each
@@ -216,7 +216,7 @@ module type%template Map = sig @@ portable
       : ('a : k1 mod portable separable) ('b : k2 mod non_float portable).
       Parallel_kernel.t @ local
       -> 'a t @ m
-      -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> 'b) @ shareable
+      -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> 'b) @ p
       -> 'b t
   end
 end
@@ -286,7 +286,7 @@ module type%template Filter = sig @@ portable
   type ('a : any mod portable separable) t
 
   [@@@kind.default k = ks]
-  [@@@mode.default m = (uncontended, shared)]
+  [@@@mode.default (m, p) = ((uncontended, portable), (shared, shareable))]
 
   (** [filter parallel t ~f] initialises an array containing the elements of [t] that
       satisfy the predicate [f]. *)
@@ -294,7 +294,7 @@ module type%template Filter = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> 'a @ m -> bool) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ m -> bool) @ p
     -> 'a t @ m
 
   (** [filteri parallel t ~f] initialises an array containing the elements of [t] that,
@@ -303,7 +303,7 @@ module type%template Filter = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> bool) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> bool) @ p
     -> 'a t @ m
 end
 [@@kind_set ks = (value_or_null, base_or_null)]
@@ -311,7 +311,7 @@ end
 module type%template Filter_map = sig @@ portable
   type ('a : any mod portable separable) t
 
-  [@@@mode.default m = (uncontended, shared)]
+  [@@@mode.default (m, p) = ((uncontended, portable), (shared, shareable))]
 
   (** [filter_map parallel t ~f] initializes an array with the results of [f] applied to
       each element of [t], filtering out [Null]s. *)
@@ -319,7 +319,7 @@ module type%template Filter_map = sig @@ portable
     : ('a : value_or_null mod portable separable) ('b : value mod non_float portable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> 'a @ m -> 'b or_null) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ m -> 'b or_null) @ p
     -> 'b t
 
   (** [filter_mapi parallel t ~f] initializes an array with the result of [f] applied to
@@ -328,7 +328,7 @@ module type%template Filter_map = sig @@ portable
     : ('a : value_or_null mod portable separable) ('b : value mod non_float portable).
     Parallel_kernel.t @ local
     -> 'a t @ m
-    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> 'b or_null) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a @ m -> 'b or_null) @ p
     -> 'b t
 end
 
@@ -343,7 +343,7 @@ module type%template Inplace = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t
-    -> f:(Parallel_kernel.t @ local -> 'a -> 'a) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a -> 'a) @ portable
     -> unit
 
   (** [mapi_inplace parallel t ~f] overwrites an array with the result of [f] applied to
@@ -352,7 +352,7 @@ module type%template Inplace = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t
-    -> f:(Parallel_kernel.t @ local -> int -> 'a -> 'a) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a -> 'a) @ portable
     -> unit
 
   (** [init_inplace parallel t ~f] overwrites an array with the result of [f] applied to
@@ -362,7 +362,7 @@ module type%template Inplace = sig @@ portable
     : ('a : k mod portable separable).
     Parallel_kernel.t @ local
     -> 'a t
-    -> f:(Parallel_kernel.t @ local -> int -> 'a) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a) @ portable
     -> unit
 
   (** [sort_inplace parallel t ~compare] unstably sorts [t] with respect to [compare]. *)
@@ -372,7 +372,7 @@ module type%template Inplace = sig @@ portable
     -> 'a t
     -> compare:
          (Parallel_kernel.t @ local -> 'a @ local shared -> 'a @ local shared -> int)
-       @ shareable
+       @ portable
     -> unit
 
   (** [stable_sort_inplace parallel t ~compare] stably sorts [t] with respect to
@@ -383,7 +383,7 @@ module type%template Inplace = sig @@ portable
     -> 'a t
     -> compare:
          (Parallel_kernel.t @ local -> 'a @ local shared -> 'a @ local shared -> int)
-       @ shareable
+       @ portable
     -> unit
 
   (** [scan_inplace parallel t ~init ~f] overwrites [t] to contain the its exclusive
@@ -394,7 +394,7 @@ module type%template Inplace = sig @@ portable
     Parallel_kernel.t @ local
     -> 'a t
     -> init:'a
-    -> f:(Parallel_kernel.t @ local -> 'a @ shared -> 'a @ shared -> 'a) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ shared -> 'a @ shared -> 'a) @ portable
     -> 'a
 
   (** [scan_inclusive_inplace parallel t ~init ~f] overwrites [t] to contain its inclusive
@@ -405,7 +405,7 @@ module type%template Inplace = sig @@ portable
     Parallel_kernel.t @ local
     -> 'a t
     -> init:'a
-    -> f:(Parallel_kernel.t @ local -> 'a @ shared -> 'a @ shared -> 'a) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a @ shared -> 'a @ shared -> 'a) @ portable
     -> unit
 end
 [@@kind_set ks = (value_or_null, base_or_null)]
@@ -420,7 +420,7 @@ module type%template Slice0 = sig @@ portable
   val length : ('a : any mod portable separable). 'a t @ contended local -> int
 
   [@@@kind.default k = ks]
-  [@@@mode.default m = (uncontended, shared)]
+  [@@@mode.default (m, p) = ((uncontended, portable), (shared, shareable))]
 
   (** [slice ~i ~j array] is a slice representing [array\[i..j)]. *)
   val slice
@@ -471,8 +471,8 @@ module type%template Slice0 = sig @@ portable
     Parallel_kernel.t @ local
     -> ?pivot:int
     -> 'a t @ local m
-    -> (Parallel_kernel.t @ local -> 'a t @ local m -> 'b) @ forkable local once shareable
-    -> (Parallel_kernel.t @ local -> 'a t @ local m -> 'c) @ once shareable
+    -> (Parallel_kernel.t @ local -> 'a t @ local m -> 'b) @ forkable local once p
+    -> (Parallel_kernel.t @ local -> 'a t @ local m -> 'c) @ once p
     -> #('b * 'c)
 
   (** [for_ parallel ~pivots t ~f] splits the slice [t] into multiple sub-slices
@@ -484,7 +484,7 @@ module type%template Slice0 = sig @@ portable
     Parallel_kernel.t @ local
     -> pivots:int iarray
     -> 'a t @ local m
-    -> f:(Parallel_kernel.t @ local -> 'a t @ local m -> unit) @ shareable
+    -> f:(Parallel_kernel.t @ local -> 'a t @ local m -> unit) @ p
     -> unit
 
   (** [fori parallel ~pivots t ~f] splits the slice [t] into multiple sub-slices
@@ -496,7 +496,7 @@ module type%template Slice0 = sig @@ portable
     Parallel_kernel.t @ local
     -> pivots:int iarray
     -> 'a t @ local m
-    -> f:(Parallel_kernel.t @ local -> int -> 'a t @ local m -> unit) @ shareable
+    -> f:(Parallel_kernel.t @ local -> int -> 'a t @ local m -> unit) @ p
     -> unit
 end
 [@@kind_set ks = (value_or_null, base_or_null)] [@@mode c = (uncontended, contended)]

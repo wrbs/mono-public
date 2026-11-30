@@ -173,7 +173,7 @@ module Definitions = struct
     include Type_without_fold
 
     (** Produces a generic fold over [t], given a result type. *)
-    module%template.portable [@modality p] Fold (Acc : T2) :
+    module%template.portable [@modality p] (Fold @@ portable) (Acc : T2) :
       Fold
       [@modality p]
       with type ('whole, 'tree) acc := ('whole, 'tree) Acc.t

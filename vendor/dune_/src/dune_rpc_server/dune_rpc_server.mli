@@ -24,11 +24,15 @@ module Session : sig
   val prepare_notification
     :  _ t
     -> 'payload Decl.Notification.witness
-    -> ('payload Versioned.Staged.notification, Version_error.t) result
+    -> ('payload Versioned_intf.Staged.notification, Version_error.t) result
 
   (** [send_notification session n a] Send notification [a] defined by [n] to
       [session] *)
-  val send_notification : _ t -> 'a Versioned.Staged.notification -> 'a -> unit Fiber.t
+  val send_notification
+    :  _ t
+    -> 'a Versioned_intf.Staged.notification
+    -> 'a
+    -> unit Fiber.t
 
   (** [request t r id payload] sends a request [r] to [t] with [id] and
       [payload].
@@ -159,5 +163,5 @@ module Make (S : sig
     val name : t -> string
   end) : sig
   (** [serve sessions handler] serve all [sessions] using [handler] *)
-  val serve : S.t Fiber.Stream.In.t -> Dune_stats.t option -> t -> unit Fiber.t
+  val serve : S.t Fiber.Stream.In.t -> t -> unit Fiber.t
 end

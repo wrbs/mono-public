@@ -3,5 +3,5 @@
  (public_name ppx_rope)
  (kind ppx_rewriter)
  (ppx_runtime_libraries ppx_rope.runtime)
- (libraries base dedent ppx_string ppxlib)
+ (libraries dedent ppx_string ppxlib)
  (preprocess no_preprocessing))

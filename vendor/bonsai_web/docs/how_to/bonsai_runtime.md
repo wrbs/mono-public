@@ -1,14 +1,10 @@
 # Bonsai's Runtime
 
-```{=html}
-```
-```{=html}
-```
 A Bonsai web app is really just a giant file of JavaScript that
-[js_of_ocaml](./javascript_interop.md) compiles from your OCaml
-bytecode. When you open your web app in the browser, that JavaScript
-runs sequentially. Your web app starts because in your `main.ml`, you
-wrote:
+[js_of_ocaml](/docs/how_to/javascript_interop.md) compiles from your
+OCaml bytecode. When you open your web app in the browser, that
+JavaScript runs sequentially. Your web app starts because in your
+`main.ml`, you wrote:
 
 ``` ocaml
 let () = Bonsai_web.Start.start My_app.component
@@ -21,16 +17,14 @@ What does `Bonsai_web.Start.start` do?
 The first thing Bonsai does is run your
 `local_ graph -> Vdom.Node.t Bonsai.t` function. As it does so, it
 updates `graph` to create a static computation graph for your Bonsai
-program. This includes all the
-[state](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md#state),
-[lifecycles](./lifecycles.md), and other `Bonsai.*` APIs that take a
-`graph`. It also includes all the `let%arr`s and `match%sub`s in your
-Bonsai program: Bonsai's internals can get a `graph` implicitly.
-
-The result is an internal type to Bonsai called `Computation.t`. You
-don't need to worry about [how exactly it
-works](../advanced/how_bonsai_works.md), but it allows Bonsai to do some
-pre-processing / optimization.
+program. This includes all the [state](/docs/quick_start.md#state),
+[lifecycles](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events),
+and other `Bonsai.*` APIs that take a `graph`. It also includes all the
+`let%arr`s and `match%sub`s in your Bonsai program: Bonsai's internals
+can get a `graph` implicitly. The result is an internal type to Bonsai
+called `Computation.t`. You don't need to worry about [how exactly it
+works](/docs/advanced/how_bonsai_works.md), but it allows Bonsai to do
+some pre-processing / optimization.
 
 After that pre-processing step, Bonsai creates a single Incremental Var
 that stores your app's state, and a `Queue.t` for [pending
@@ -40,11 +34,9 @@ all the various leaves of state.
 
 Finally, Bonsai runs an Incremental stabilization to compute an initial
 `Vdom.Node.t`, converts that into a DOM node using `virtual_dom`, and
-attaches that into the DOM.
-
-It also sets up a [listener that transfers
-focus](./focus.md#bonsai-focus-stealer) from the `body` element to your
-app root.
+attaches that into the DOM. It also sets up a [listener that transfers
+focus](/docs/how_to/focus.md#bonsai-focus-stealer) from the `body`
+element to your app root.
 
 ## Runtime Loop
 
@@ -57,13 +49,13 @@ where it will:
 -   Run lifecycles
 -   Schedule the next frame
 
-forever. The rest of this doc will go into more detail about this
-runtime loop.
+This loop runs forever. The rest of this doc will go into more detail
+about this runtime loop.
 
 ### Clock Flush
 
 The first thing we do every frame is update our [internal
-clock](./time.md) to the "current time" as [reported by the
+clock](/docs/how_to/time.md) to the "current time" as [reported by the
 browser](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/now),
 then run any `Effect.t`s that were scheduled via the clock for a time
 that has passed.
@@ -73,10 +65,12 @@ that has passed.
 "Action Application" is when Bonsai updates all of its states and state
 machines. To understand actions, we need to clarify how `Effect.t`s run.
 
-When an `Effect.t` runs due to a [lifecycle event](./lifecycles.md), a
-DOM event listener, an [on_change](./edge_triggered_effects.md), or
-anything else that ultimately calls `Effect.Expert.handle` (do not use
-this outside of [hooks/widgets](./low_level_vdom.md)!):
+When an `Effect.t` runs due to a [lifecycle
+event](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events), a
+[DOM event listener](/docs/quick_start.md#attributes-and-arguments), an
+[on_change](/docs/guide/bonsais_lifecycle.md#how-do-i-run-code-when-a-bonsait-changes),
+or anything else that ultimately calls `Effect.Expert.handle` (do not
+use this outside of [hooks/widgets](/docs/how_to/low_level_vdom.md)!):
 
 -   If the effect is an `Effect.Ignore`, it completes immediately
 -   If the effect is a synchronous function (e.g. `Effect.of_sync_fun`,
@@ -126,24 +120,26 @@ guaranteed to end.
 ### Diff + Patch
 
 Virtual_dom diffs the new view against the previous one, and patches the
-DOM.
-
-Immediately after, any [hook `on_mount`s](./low_level_vdom.md#hooks)
-that use `` `Schedule_immediately_after_this_dom_patch_completes `` will
-run.
+DOM. Immediately after, any [hook
+`on_mount`s](/docs/how_to/low_level_vdom.md#hooks) that use
+`` `Schedule_immediately_after_this_dom_patch_completes `` will run.
 
 ### Lifecycles
 
 After diffing / patching the DOM, Bonsai will run any
 (non-`before_display`) lifecycle events scheduled for that frame. As a
-result, these [lifecycle events](./lifecycles.md) (which include
-[on_change](./edge_triggered_effects.md)) will only run once per frame.
+result, these [lifecycle
+events](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events)
+(which include
+[on_change](/docs/guide/bonsais_lifecycle.md#how-do-i-run-code-when-a-bonsait-changes))
+will only run once per frame.
 
 Note that we do not stabilize or apply actions after diffing + patching
 or lifecycle scheduling. This means that any state updates scheduled by
 these lifecycle events will only be applied in the next frame. This is
 one reason why it's preferable to avoid needing to [synchronize
-states](./organizing_state.md), or to use `before_display` instead.
+states](/docs/how_to/organizing_state.md), or to use `before_display`
+instead.
 
 ### Scheduling the Next Frame
 
@@ -153,3 +149,4 @@ API](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFra
 Because `requestAnimationFrame` might not run while the tab is
 backgrounded, we will also schedule the next frame via `setTimeout` for
 1000ms, and use whichever happens first.
+

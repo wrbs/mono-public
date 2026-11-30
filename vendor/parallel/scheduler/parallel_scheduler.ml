@@ -12,29 +12,6 @@ module Spawn = struct
       @@ global
     }
 
-  let thread =
-    let rec spawn
-      : type (r : value_or_null) a.
-        (r, a, Parallel_kernel.t) Concurrent.Scheduler.spawn_fn
-      =
-      fun scope #{ fn; name; affinity } resource ->
-      let task =
-        #{ Concurrent.Task.fn =
-             (fun scope () concurrent -> exclave_
-               fn scope Parallel_kernel.sequential (create (Concurrent.await concurrent)))
-         ; name
-         ; affinity
-         }
-      in
-      Concurrent_in_thread.scheduler.spawn scope task resource
-    and create await = exclave_
-      (Concurrent.create [@mode portable])
-        await
-        ~scheduler:((Concurrent.Scheduler.create [@mode portable] [@alloc stack]) ~spawn)
-    in
-    { create; spawn }
-  ;;
-
   let inject ~task ~subtask ~try_wake f r =
     (* SAFETY: [r] is either consumed by [f] or returned via [Failed]. *)
     let r = (Obj.magic_many [@mode contended portable unique]) r in
@@ -81,7 +58,7 @@ module Spawn = struct
     and create await = exclave_
       (Concurrent.create [@mode portable])
         await
-        ~scheduler:((Concurrent.Scheduler.create [@mode portable] [@alloc stack]) ~spawn)
+        ~scheduler:((Concurrent.Scheduler.create [@mode local portable]) ~spawn)
     in
     exclave_ { create; spawn }
   ;;
@@ -121,8 +98,11 @@ let with_workers ~workers ~on_root await f =
   (* When this scope returns, we know all queues are empty, so we may cancel the workers. *)
   (Concurrent.Scope.with_ await () ~f:(fun await scope ->
      spawn_workers ~workers ~queues ~on_root scope;
-     let concurrent = create await in
-     { many = f concurrent }))
+     (* Terminating user tasks must not stop the workers needed to unwind them. *)
+     Terminator.with_linked (Await.terminator await) (fun terminator ->
+       let concurrent = create (Await.with_terminator await terminator) in
+       { many = f concurrent })
+     [@nontail]))
     .many
 ;;
 
@@ -162,54 +142,46 @@ let with_concurrent ?max_workers f =
       ~sync:Sync.blocking
       ~terminator:Terminator.unkillable
   in
-  match workers ~max_workers with
-  | 1 when not (Basement.Stdlib_shim.runtime5 ()) ->
-    let%tydi { create; _ } = Spawn.thread in
-    f (create await) [@nontail]
-  | workers ->
-    with_workers
-      ~workers
-      ~on_root:(Some Concurrent_in_thread.scheduler)
-      await
-      (fun concurrent ->
-         Result.globalize
-           (Result.try_with (fun () ->
-              (Scheduler.with_heartbeat (fun () -> { aliased_many = f concurrent }))
-                .aliased_many)) [@nontail])
-    |> Result.ok_exn
+  let workers = workers ~max_workers in
+  with_workers
+    ~workers
+    ~on_root:(Some Concurrent_in_thread.scheduler)
+    await
+    (fun concurrent ->
+       Result.globalize
+         (Result.try_with (fun () ->
+            (Scheduler.with_heartbeat (fun () -> { aliased_many = f concurrent }))
+              .aliased_many)) [@nontail])
+  |> Result.ok_exn
 ;;
 
 let scheduler ?max_workers ?on_root () =
-  match workers ~max_workers with
-  | 1 when not (Basement.Stdlib_shim.runtime5 ()) ->
-    let%tydi { spawn; _ } = Spawn.thread in
-    (Concurrent.Scheduler.create [@mode portable]) ~spawn
-  | workers ->
-    let workers, on_root =
-      match workers, on_root with
-      | n, None when Multicore.max_domains () > n -> n + 1, None
-      | _ -> workers, on_root
-    in
-    let queues = Work_deqs.create ~workers in
-    let%tydi { spawn; _ } = Spawn.fiber ~queues in
-    let scope = Concurrent.Scope.Global.create () ~on_exit:(fun _ _ -> ()) in
-    (match workers, on_root with
-     | 1, None ->
-       spawn_workers ~workers ~queues ~on_root:(Some Concurrent_in_thread.scheduler) scope
-     | _ -> spawn_workers ~workers ~queues ~on_root scope);
-    (Concurrent.Scheduler.create [@mode portable])
-      ~spawn:(fun scope #{ fn; affinity; name } r ->
-        spawn
-          scope
-          #{ fn =
-               (fun scope ctx concurrent r ->
-                 (* We do not have an enclosing scope, so we must request heartbeats. *)
-                 Scheduler.with_heartbeat (fun () -> fn scope ctx concurrent r [@nontail])
-                 [@nontail])
-           ; affinity
-           ; name
-           }
-          r)
+  let workers = workers ~max_workers in
+  let workers, on_root =
+    match workers, on_root with
+    | n, None when Multicore.max_domains () > n -> n + 1, None
+    | _ -> workers, on_root
+  in
+  let queues = Work_deqs.create ~workers in
+  let%tydi { spawn; _ } = Spawn.fiber ~queues in
+  let scope = Concurrent.Scope.Expert.create_global () ~on_exit:(fun _ _ -> ()) in
+  (match workers, on_root with
+   | 1, None ->
+     spawn_workers ~workers ~queues ~on_root:(Some Concurrent_in_thread.scheduler) scope
+   | _ -> spawn_workers ~workers ~queues ~on_root scope);
+  (Concurrent.Scheduler.create [@mode portable])
+    ~spawn:(fun scope #{ fn; affinity; name } r ->
+      spawn
+        scope
+        #{ fn =
+             (fun scope ctx concurrent r ->
+               (* We do not have an enclosing scope, so we must request heartbeats. *)
+               Scheduler.with_heartbeat (fun () -> fn scope ctx concurrent r [@nontail])
+               [@nontail])
+         ; affinity
+         ; name
+         }
+        r)
 ;;
 
 let concurrent scheduler await f =

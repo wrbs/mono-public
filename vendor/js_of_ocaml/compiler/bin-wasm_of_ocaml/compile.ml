@@ -30,16 +30,19 @@ let debug_wat = Debug.find "wat"
 
 let () = Sys.catch_break true
 
-let update_sourcemap ~sourcemap_root ~sourcemap_don't_inline_content sourcemap_file =
-  if Option.is_some sourcemap_root || not sourcemap_don't_inline_content
-  then (
-    let open Source_map in
+let update_sourcemap ~sourcemap_root ~sourcemap_don't_inline_content ~wasm_file sourcemap_file =
+  (let open Source_map in
     let source_map =
       match Source_map.of_file sourcemap_file with
       | Index _ -> assert false
       | Standard sm -> sm
     in
     assert (List.is_empty (Option.value source_map.sources_content ~default:[]));
+    let source_map =
+      Wasm_source_map.add_function_start_mappings
+        ~function_offsets:(Link.Wasm_binary.function_start_offsets ~file:wasm_file)
+        source_map
+    in
     (* Add source file contents to source map *)
     let sources_content =
       if sourcemap_don't_inline_content
@@ -81,13 +84,15 @@ let preprocessor_variables () =
   [ ( "effects"
     , Wat_preprocess.String
         ((match Config.effects () with
-           | `Disabled ->
+           | `Disabled when not (Config.Flag.wasi ()) ->
                (* We are using the same runtime
                   [runtime-standard.wasm] in both cases. *)
                `Jspi
-           | (`Jspi | `Cps | `Native) as e -> e
+           | (`Disabled | `Jspi | `Cps | `Native) as e -> e
            | `Double_translation -> assert false)
         |> Build_info.string_of_effects_backend) )
+  ; "wasi", Wat_preprocess.Bool (Config.Flag.wasi ())
+  ; "portable-int", Wat_preprocess.Bool (Config.Flag.portable_int ())
   ]
 
 let with_runtime_files ~runtime_wasm_files f =
@@ -112,6 +117,10 @@ let build_runtime ~runtime_file =
   with
   | Some (_, contents) -> Fs.write_file ~name:runtime_file ~contents
   | None ->
+      (* Build the runtime from its sources: the [.wat] modules together with
+         the binary implementation modules they import from ([wasm_files]).
+         The latter are detected as binary and passed through the preprocessor
+         unchanged. *)
       let inputs =
         List.map
           ~f:(fun (module_name, contents) ->
@@ -119,7 +128,9 @@ let build_runtime ~runtime_file =
             ; file = module_name ^ ".wat"
             ; source = Contents contents
             })
-          Runtime_files.wat_files
+          (if Config.Flag.wasi ()
+           then ("libc", Runtime_files.wasi_libc) :: Runtime_files.wat_files
+           else Runtime_files.wat_files @ Runtime_files.wasm_files)
       in
       Runtime.build
         ~link_options:[ "-g" ]
@@ -127,13 +138,16 @@ let build_runtime ~runtime_file =
         ~variables
         ~allowed_imports:
           (Some
-             [ "bindings"
-             ; "Math"
-             ; "js"
-             ; "wasm:js-string"
-             ; "wasm:text-encoder"
-             ; "wasm:text-decoder"
-             ])
+             (if Config.Flag.wasi ()
+              then [ "wasi_snapshot_preview1"; "OCaml" ]
+              else
+                [ "bindings"
+                ; "Math"
+                ; "js"
+                ; "wasm:js-string"
+                ; "wasm:text-encoder"
+                ; "wasm:text-decoder"
+                ]))
         ~inputs
         ~output_file:runtime_file
 
@@ -150,7 +164,9 @@ let link_and_optimize
     (* Check that Binaryen supports the necessary sourcemaps options (requires
        version >= 118) *)
     match opt_sourcemap with
-    | Some _ when Sys.command "wasm-merge -osm foo 2> /dev/null" <> 0 -> None
+    | Some _
+      when Sys.command (Printf.sprintf "wasm-merge -osm foo 2> %s" Filename.null) <> 0 ->
+        None
     | Some _ | None -> opt_sourcemap
   in
   let enable_source_maps = Option.is_some opt_sourcemap_file in
@@ -192,7 +208,11 @@ let link_and_optimize
       ();
     if binaryen_times () then Format.eprintf "  binaryen opt: %a@." Timer.print t;
     Option.iter
-      ~f:(update_sourcemap ~sourcemap_root ~sourcemap_don't_inline_content)
+      ~f:
+        (update_sourcemap
+           ~sourcemap_root
+           ~sourcemap_don't_inline_content
+           ~wasm_file:output_file)
       opt_sourcemap_file;
     primitives
   in
@@ -214,7 +234,10 @@ let link_and_optimize
     let t = Timer.make ~get_time:Unix.time () in
     let primitives =
       Binaryen.dead_code_elimination
-        ~dependencies:Runtime_files.dependencies
+        ~dependencies:
+          (if Config.Flag.wasi ()
+           then Runtime_files.wasi_dependencies
+           else Runtime_files.dependencies)
         ~opt_input_sourcemap:opt_temp_sourcemap
         ~opt_output_sourcemap:opt_temp_sourcemap'
         ~input_file:temp_file
@@ -322,7 +345,14 @@ let build_js_runtime ~primitives ?runtime_arguments () =
     | _ -> assert false
   in
   let init_fun =
-    match Parse_js.parse `Script (Parse_js.Lexer.of_string Runtime_files.js_runtime) with
+    match
+      Parse_js.parse
+        `Script
+        (Parse_js.Lexer.of_string
+           (if Config.Flag.wasi ()
+            then Runtime_files.js_wasi_launcher
+            else Runtime_files.js_launcher))
+    with
     | [ (Expression_statement f, _) ] -> f
     | _ -> assert false
   in
@@ -374,6 +404,7 @@ let run
     ; output_file
     ; enable_source_maps
     ; params
+    ; static_env
     ; include_dirs
     ; sourcemap_root
     ; sourcemap_don't_inline_content
@@ -381,19 +412,22 @@ let run
     ; shape_files
     ; build_config
     ; apply_build_config
-    ; toplevel
     ; dynlink
     ; no_cmis
     ; export_file
     ; fs_files
     } =
-  Config.set_target `Wasm;
   Jsoo_cmdline.Arg.eval common;
+  Config.set_target `Wasm;
   Config.set_effects_backend effects;
   Jsoo_cmdline.Build_config.process
     `Wasm
     ~apply:apply_build_config
     ~print_and_exit:build_config;
+  (* [--toplevel] is turned into a config flag (see {!Cmd_arg}), so that it is
+     also picked up when it comes through [--apply-build-config] (e.g. when dune
+     compiles the library dependencies of a toplevel). *)
+  let toplevel = Config.Flag.toplevel () in
   Generate.init ();
   List.iter shape_files ~f:(fun s ->
       let z = Zip.open_in s in
@@ -410,6 +444,7 @@ let run
   let output_file = fst output_file in
   if debug_mem () then Debug.start_profiling output_file;
   List.iter params ~f:(fun (s, v) -> Config.Param.set s v);
+  List.iter static_env ~f:(fun (s, v) -> Eval.set_static_env s v);
   let t = Timer.make () in
   let include_dirs =
     List.filter_map (include_dirs @ [ "+stdlib/" ]) ~f:(fun d -> Findlib.find [] d)
@@ -473,10 +508,23 @@ let run
     | Some p -> p
     | None -> Profile.O1
   in
+  let env_instr () =
+    List.map static_env ~f:(fun (k, v) ->
+        Primitive.add_external "caml_set_static_env";
+        Code.(
+          Let
+            ( Var.fresh ()
+            , Prim (Extern ("caml_set_static_env", None), [ Pc (String k); Pc (String v) ])
+            )))
+  in
   let output (one : Parse_bytecode.one) ~unit_name ~wat_file ~file ~opt_source_map_file =
     check_debug one;
-    let code = one.code in
     let standalone = Option.is_none unit_name in
+    (* Seed the runtime environment with the --setenv bindings, so that
+       lookups that are not statically evaluated still see them. As in
+       js_of_ocaml, this is done in each compilation unit, so that it also
+       works with separate compilation. *)
+    let code = Code.prepend one.code (env_instr ()) in
     let ( Driver.
             { program
             ; variable_uses
@@ -609,6 +657,17 @@ let run
            ~input_file
            ~output_file:tmp_wasm_file
            ();
+         Option.iter opt_tmp_map_file ~f:(fun map_file ->
+             match Source_map.of_file map_file with
+             | Index _ -> ()
+             | Standard sm ->
+                 let sm =
+                   Wasm_source_map.add_function_start_mappings
+                     ~function_offsets:
+                       (Link.Wasm_binary.function_start_offsets ~file:tmp_wasm_file)
+                     sm
+                 in
+                 Source_map.to_file ~rewrite_paths:false (Standard sm) map_file);
          { Link.unit_name; unit_info; fragments }, shapes
        in
        cont unit_data unit_name tmp_wasm_file opt_tmp_map_file shapes cmi_files
@@ -689,9 +748,12 @@ let run
          if binaryen_times ()
          then Format.eprintf " link_and_optimize: %a@." Timer.print t2;
          let wasm_name =
-           Printf.sprintf
-             "code-%s"
-             (String.sub (Digest.to_hex (Digest.file tmp_wasm_file)) ~pos:0 ~len:20)
+           if Config.Flag.wasi ()
+           then "code"
+           else
+             Printf.sprintf
+               "code-%s"
+               (String.sub (Digest.to_hex (Digest.file tmp_wasm_file)) ~pos:0 ~len:20)
          in
          let tmp_wasm_file' = Filename.concat tmp_dir (wasm_name ^ ".wasm") in
          Sys.rename tmp_wasm_file tmp_wasm_file';

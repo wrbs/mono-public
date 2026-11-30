@@ -60,7 +60,7 @@ module Rx = struct
                   @@ else_ [ expect_preamble Wait_sfd ]
                 ] )
             ; Frame, [] (* pass through to downstream *)
-            ; Drop, [] (* wait for drop condition below*)
+            ; Drop, [] (* wait for drop condition below *)
             ]
         ; when_ (~:in_frame &: hw.rxerr) [ drop ]
         ; when_ ~:(hw.crsdv) [ sync_state.set_next Wait ]
@@ -99,8 +99,8 @@ module Rx = struct
 
   let create scope (i : _ I.t) : _ O.t =
     let reg_spec = Clocking.to_spec i.clocking in
-    (* prev code didn't know about preamble/sfd because claude lied, so just
-    patching in here *)
+    (* prev code didn't know about preamble/sfd because claude lied, so just patching in
+       here *)
     let hw_sync, ~drop = wait_for_sfd scope i.hw ~reg_spec in
     let%hw.Hw.Rx.Of_signal hw_sync in
     let i = { i with hw = hw_sync } in
@@ -170,7 +170,7 @@ module Tx_ll = struct
     type 'a t =
       { clocking : 'a Clocking.t
       ; data : 'a [@bits 8]
-      ; start : 'a (* pulse high to start packet*)
+      ; start : 'a (* pulse high to start packet *)
       ; stop_abort : 'a
       ; stop_with_crc : 'a
       }
@@ -310,25 +310,6 @@ module Tx_ll = struct
   let name = "rmii_tx_ll"
 
   include functor Component.Make
-end
-
-module Arbitrer = struct
-  module I = struct
-    type 'a t =
-      { clocking : 'a Clocking.t
-      ; data : 'a [@bits 8]
-      ; last_header_byte : 'a
-      }
-    [@@deriving hardcaml]
-  end
-
-  module O = struct
-    type 'a t =
-      { hw : 'a Hw.Tx.t
-      ; ready : 'a
-      }
-    [@@deriving hardcaml]
-  end
 end
 
 module Tx = struct

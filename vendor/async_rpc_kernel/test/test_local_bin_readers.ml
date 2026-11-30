@@ -35,12 +35,16 @@ let (all_messages : Payload.t Protocol.Message.t list) =
   let id = Protocol.Query_id.of_int_exn 1 in
   let impl_menu_index = Protocol.Impl_menu_index.some (Bin_prot.Nat0.of_int 5) in
   let data = { Payload.field = "hello world" } in
-  let menu =
-    [ ( { Rpc.Description.name = "my-rpc"; version = 1 }
-      , Async_rpc_kernel.Rpc_shapes.Just_digests.One_way
-          { msg = Bin_shape.Digest.of_md5 (Md5.digest_string "my-digest") } )
-    ]
+  let menu_with_kinds =
+    Menu.With_kinds.of_supported_rpcs_and_shapes
+      [ ( { Rpc.Description.name = "my-rpc"; version = 1 }
+        , Async_rpc_kernel.Rpc_kind.One_way
+        , Async_rpc_kernel.Rpc_shapes.Just_digests.One_way
+            { msg = Bin_shape.Digest.of_md5 (Md5.digest_string "my-digest") } )
+      ]
   in
+  let menu_v3_response = Menu.Stable.V4.to_v3_response (menu_with_kinds :> Menu.t) in
+  let menu_v2_response = Menu.Stable.V3.to_v2_response menu_v3_response in
   let identification = This (Bigstring.of_string "my client") in
   [ Protocol.Message.Heartbeat
   ; Query_v1 { tag; version = 10; id; data }
@@ -72,10 +76,9 @@ let (all_messages : Payload.t Protocol.Message.t list) =
       ; metadata =
           This
             (Async_rpc_kernel.Rpc_metadata.V2.singleton
-               Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               Async_rpc_kernel.Rpc_metadata.V2.Key.Query.tracing_span_key
                (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate
                   "test metadata v2"))
-          [@alert "-legacy_query_metadata"]
       ; data
       }
   ; Query_v4
@@ -84,10 +87,9 @@ let (all_messages : Payload.t Protocol.Message.t list) =
       ; metadata =
           This
             (Async_rpc_kernel.Rpc_metadata.V2.singleton
-               Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               Async_rpc_kernel.Rpc_metadata.V2.Key.Query.tracing_span_key
                (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate
                   "test metadata v2"))
-          [@alert "-legacy_query_metadata"]
       ; data
       }
   ; Query_v4
@@ -96,14 +98,13 @@ let (all_messages : Payload.t Protocol.Message.t list) =
       ; metadata =
           This
             (Async_rpc_kernel.Rpc_metadata.V2.singleton
-               Async_rpc_kernel.Rpc_metadata.V2.Key.default_for_legacy
+               Async_rpc_kernel.Rpc_metadata.V2.Key.Query.tracing_span_key
                (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate
                   "test metadata v2"))
-          [@alert "-legacy_query_metadata"]
       ; data
       }
     (* This allocates: bigstring cannot be allocated on the stack *)
-  ; Metadata { identification; menu = This menu }
+  ; Metadata { identification; menu = menu_v2_response }
     (* This allocates: Info.t is a global ref, and must be allocated globally *)
   ; Close_reason (Info.Portable.create_s [%message "my sexp info"])
     (* This allocates: Info.t is a global ref, and must be allocated globally *)
@@ -111,7 +112,22 @@ let (all_messages : Payload.t Protocol.Message.t list) =
       (Info.Portable.create_s [%message "my sexp info within Close_reason_duplicated"])
     (* This allocates: bigstrings cannot be allocated on the stack, and mutable arrays
        cannot have their elements allocated on the stack *)
-  ; Metadata_v2 { identification; menu = This (Menu.of_supported_rpcs_and_shapes menu) }
+  ; Metadata_v2 { identification; menu = This menu_v3_response }
+    (* This allocates: bigstrings cannot be allocated on the stack, and mutable arrays
+       cannot have their elements allocated on the stack *)
+  ; Metadata_v3 { identification; menu = This (menu_with_kinds :> Menu.t) }
+    (* This allocates: bigstrings cannot be allocated on the stack, and mutable arrays
+       cannot have their elements allocated on the stack *)
+  ; Metadata_v4
+      { identification
+      ; menu = This (menu_with_kinds :> Menu.t)
+      ; metadata =
+          This
+            (Async_rpc_kernel.Rpc_metadata.V2.singleton
+               Async_rpc_kernel.Rpc_metadata.V2.Key.Query.tracing_span_key
+               (Async_rpc_kernel.Rpc_metadata.V2.Payload.of_string_maybe_truncate
+                  "test connection metadata"))
+      }
   ; Close_started
     (* This allocates: Info.t is a global ref, and must be allocated globally *)
   ; Close_reason_v2
@@ -229,6 +245,23 @@ let%expect_test "Test reading different kinds of messages" =
     bin_read allocated
 
     Parsed message:
+    (Metadata_v3
+     ((identification ("my client"))
+      (menu
+       (((descriptions (((name my-rpc) (version 1)))) (kinds ((One_way)))
+         (digests (((One_way (msg dcc5e16520e06e38ccb56d065b8f46f0))))))))))
+    bin_read allocated
+
+    Parsed message:
+    (Metadata_v4
+     ((identification ("my client"))
+      (menu
+       (((descriptions (((name my-rpc) (version 1)))) (kinds ((One_way)))
+         (digests (((One_way (msg dcc5e16520e06e38ccb56d065b8f46f0))))))))
+      (metadata (((0 "test connection metadata"))))))
+    bin_read allocated
+
+    Parsed message:
     Close_started
     bin_read did not allocate
 
@@ -252,6 +285,6 @@ let%expect_test "Test read protocol version header locally" =
   |> [%globalize: Header.t]
   |> [%sexp_of: Header.t]
   |> print_s;
-  [%expect {| (4411474 1 2 3 4 5 6) |}];
+  [%expect {| (4411474 1 2 3 4 5 6 4674134) |}];
   ()
 ;;

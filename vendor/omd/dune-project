@@ -4,7 +4,7 @@
 
 (cram enable)
 
-(generate_opam_files)
+; (generate_opam_files)
 
 (license ISC)
 (authors "Philippe Wang <philippe.wang@gmail.com>"

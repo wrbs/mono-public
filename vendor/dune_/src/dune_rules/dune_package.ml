@@ -91,21 +91,24 @@ module Lib = struct
     let archives = Lib_info.archives info in
     let sub_systems = Lib_info.sub_systems info in
     let plugins = Lib_info.plugins info in
-    let requires = Lib_info.requires info in
+    let requires = Lib_info.requires info ~for_:Ocaml in
+    let parameters = Lib_info.parameters info in
     let foreign_objects =
       match Lib_info.foreign_objects info with
       | External e -> e
       | Local -> assert false
     in
     let modules =
-      match Lib_info.modules info with
-      | External ms -> ms
+      match Lib_info.modules_by_mode info with
+      | External modules ->
+        (match modules.ocaml, modules.melange with
+         | None, None -> assert false
+         | Some m, _ | _, Some m -> Some m)
       | Local -> None
     in
     let melange_runtime_deps = additional_paths (Lib_info.melange_runtime_deps info) in
     let jsoo_runtime = Lib_info.jsoo_runtime info in
     let wasmoo_runtime = Lib_info.wasmoo_runtime info in
-    let virtual_ = Lib_info.virtual_ info in
     let instrumentation_backend = Lib_info.instrumentation_backend info in
     let native_archives =
       match Lib_info.native_archives info with
@@ -124,7 +127,6 @@ module Lib = struct
     record_fields
     @@ [ field "name" Lib_name.encode name
        ; field "kind" Lib_kind.encode kind
-       ; field_b "virtual" virtual_
        ; field_o "synopsis" string synopsis
        ; field_o "orig_src_dir" path orig_src_dir
        ; mode_paths "archives" archives
@@ -140,7 +142,8 @@ module Lib = struct
        ; paths "jsoo_runtime" jsoo_runtime
        ; paths "wasmoo_runtime" wasmoo_runtime
        ; Lib_dep.L.field_encode requires ~name:"requires"
-       ; libs "ppx_runtime_deps" ppx_runtime_deps
+       ; field_l "parameters" (no_loc Lib_name.encode) parameters
+       ; libs "ppx_runtime_deps" ppx_runtime_deps.ocaml
        ; field_o "implements" (no_loc Lib_name.encode) implements
        ; field_o "default_implementation" (no_loc Lib_name.encode) default_implementation
        ; field_o "main_module_name" Module_name.encode main_module_name
@@ -192,7 +195,20 @@ module Lib = struct
        let+ synopsis = field_o "synopsis" string
        and+ loc = loc
        and+ modes = field_l "modes" Lib_mode.decode
-       and+ kind = field "kind" Lib_kind.decode
+       and+ kind =
+         let* kind = field "kind" Lib_kind.decode in
+         let+ virtual_ = field_b "virtual" in
+         match kind with
+         | (Dune_file Normal | Virtual) when virtual_ ->
+           (* Backward compatible support for dune-project files
+              that include the [(virtual)] field. *)
+           Lib_kind.Virtual
+         | incompatible_kind when virtual_ ->
+           Code_error.raise
+             "invalid combination of 'kind' and 'virtual' fields in library stanza of \
+              dune-package file"
+             [ "kind", Lib_kind.to_dyn incompatible_kind; "virtual", Dyn.Bool virtual_ ]
+         | otherwise -> otherwise
        and+ archives = mode_paths "archives"
        and+ plugins = mode_paths "plugins"
        and+ foreign_objects = paths "foreign_objects"
@@ -217,8 +233,8 @@ module Lib = struct
        and+ wasmoo_runtime = paths "wasmoo_runtime"
        and+ melange_runtime_deps = paths "melange_runtime_deps"
        and+ requires = field_l "requires" (Lib_dep.decode ~allow_re_export:true)
+       and+ parameters = field "parameters" ~default:[] (repeat (located Lib_name.decode))
        and+ ppx_runtime_deps = libs "ppx_runtime_deps"
-       and+ virtual_ = field_b "virtual"
        and+ sub_systems = Sub_system_info.record_parser
        and+ orig_src_dir = field_o "orig_src_dir" path
        and+ modules = field "modules" (Modules.decode ~src_dir:base)
@@ -241,20 +257,36 @@ module Lib = struct
            | Public (_, _) -> Lib_info.Status.Installed
          in
          let version = None in
+         let local_main_module_name = main_module_name in
          let main_module_name = Lib_info.Inherited.This main_module_name in
          let foreign_objects = Lib_info.Source.External foreign_objects in
          let public_headers = Lib_info.File_deps.External public_headers in
-         let preprocess = Preprocess.Per_module.no_preprocessing () in
+         let preprocess =
+           Compilation_mode.By_mode.both (Preprocess.Per_module.no_preprocessing ())
+         in
          let virtual_deps = [] in
          let dune_version = None in
-         let entry_modules = Modules.entry_modules modules |> List.map ~f:Module.name in
-         let modules = Modules.With_vlib.modules modules in
+         let modules =
+           { Compilation_mode.By_mode.ocaml = Some modules; melange = Some modules }
+         in
+         let entry_modules =
+           Compilation_mode.By_mode.map modules ~f:(fun ~for_:_ modules ->
+             Option.map modules ~f:(fun modules ->
+               Modules.entry_modules modules |> List.map ~f:Module.name))
+         in
+         let modules =
+           Compilation_mode.By_mode.map modules ~f:(fun ~for_:_ modules ->
+             Option.map modules ~f:(fun modules -> Modules.With_vlib.modules modules))
+         in
          let wrapped =
-           Some (Lib_info.Inherited.This (Modules.With_vlib.wrapped modules))
+           let any_modules = modules.ocaml |> Option.value_exn in
+           Some (Lib_info.Inherited.This (Modules.With_vlib.wrapped any_modules))
          in
          let entry_modules = Lib_info.Source.External (Ok entry_modules) in
-         let modules = Lib_info.Source.External (Some modules) in
+         let modules = Lib_info.Source.External modules in
          let melange_runtime_deps = Lib_info.File_deps.External melange_runtime_deps in
+         let requires = Compilation_mode.By_mode.both requires in
+         let ppx_runtime_deps = Compilation_mode.By_mode.both ppx_runtime_deps in
          Lib_info.create
            ~path_kind:External
            ~loc
@@ -268,13 +300,16 @@ module Lib = struct
            ~version
            ~synopsis
            ~main_module_name
+           ~local_main_module_name
            ~sub_systems
            ~requires
+           ~parameters
            ~foreign_objects
            ~public_headers
            ~plugins
            ~archives
            ~ppx_runtime_deps
+           ~allow_unused_libraries:[]
            ~foreign_archives
            ~native_archives:(Files native_archives)
            ~foreign_dll_files
@@ -284,7 +319,6 @@ module Lib = struct
            ~enabled
            ~virtual_deps
            ~dune_version
-           ~virtual_
            ~entry_modules
            ~implements
            ~default_implementation
@@ -295,6 +329,8 @@ module Lib = struct
            ~exit_module:None
            ~instrumentation_backend
            ~melange_runtime_deps
+           ~root_module:None
+         (* CR-someday rgrinberg: maybe we should add this to installed packages? *)
        in
        let external_location =
          let opam_dir = Path.parent_exn base in
@@ -398,7 +434,10 @@ module Entry = struct
   ;;
 end
 
-type path = [ `File | `Dir ] * Install.Entry.Dst.t
+type path =
+  { kind : Install.Entry.Expanded.kind
+  ; dst : Install.Entry.Dst.t
+  }
 
 let decode_path =
   let open Dune_lang.Decoder in
@@ -408,21 +447,22 @@ let decode_path =
     enter
     @@
     let* () = keyword "dir" in
-    let+ d = Install.Entry.Dst.decode in
-    `Dir, d
+    let+ dst = Install.Entry.Dst.decode in
+    { kind = Directory; dst }
   | _ ->
     let+ f = Install.Entry.Dst.decode in
-    `File, f
+    { kind = File; dst = f }
 ;;
 
 let encode_path = function
-  | `File, f -> Install.Entry.Dst.encode f
-  | `Dir, d -> Dune_lang.Encoder.constr "dir" Install.Entry.Dst.encode d
+  | { kind = Install.Entry.Expanded.File; dst = f } -> Install.Entry.Dst.encode f
+  | { kind = Directory; dst } ->
+    Dune_lang.Encoder.constr "dir" Install.Entry.Dst.encode dst
 ;;
 
 let path_to_dyn = function
-  | `File, f -> Install.Entry.Dst.to_dyn f
-  | `Dir, d -> Dyn.variant "dir" [ Install.Entry.Dst.to_dyn d ]
+  | { kind = Install.Entry.Expanded.File; dst = f } -> Install.Entry.Dst.to_dyn f
+  | { kind = Directory; dst } -> Dyn.variant "dir" [ Install.Entry.Dst.to_dyn dst ]
 ;;
 
 type t =
@@ -488,7 +528,7 @@ let prepend_version ~dune_version sexps =
   let list s = Dune_lang.List s in
   [ list
       [ Dune_lang.atom "lang"
-      ; string (Dune_lang.Syntax.name Stanza.syntax)
+      ; string (Dune_lang.Syntax.Name.to_string (Dune_lang.Syntax.name Stanza.syntax))
       ; Dune_lang.Syntax.Version.encode dune_version
       ]
   ]
@@ -592,11 +632,16 @@ module Or_meta = struct
 
   let parse file lexbuf =
     let dir = Path.parent_exn file in
+    let extensions = [ Dune_lang.Oxcaml.(syntax, latest_version) ] in
+    let with_extensions decoder =
+      List.fold_left extensions ~init:decoder ~f:(fun decoder (ext, version) ->
+        Syntax.set ext (Active version) decoder)
+    in
     match
       Vfile.parse_contents lexbuf ~f:(fun lang ->
         String_with_vars.set_decoding_env
-          (Pform.Env.initial ~stanza:lang.version ~extensions:[])
-          (decode ~lang ~dir))
+          (Pform.Env.initial ~stanza:lang.version ~extensions)
+          (with_extensions (decode ~lang ~dir)))
     with
     | contents -> Ok contents
     | exception User_error.E message -> Error message

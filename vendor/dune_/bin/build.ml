@@ -1,39 +1,7 @@
 open Import
 
-let with_metrics ~common f =
-  let start_time = Unix.gettimeofday () in
-  Fiber.finalize f ~finally:(fun () ->
-    let duration = Unix.gettimeofday () -. start_time in
-    if Common.print_metrics common
-    then (
-      let gc_stat = Gc.quick_stat () in
-      (* We reset Memo counters below, unconditionally. *)
-      let memo_counters_report = Memo.Metrics.report ~reset_after_reporting:false in
-      Console.print_user_message
-        (User_message.make
-           ([ Pp.textf "%s" memo_counters_report
-            ; Pp.textf
-                "(%.2fs total, %.1fM heap words)"
-                duration
-                (float_of_int gc_stat.heap_words /. 1_000_000.)
-            ; Pp.text "Timers:"
-            ]
-            @ List.map
-                ~f:(fun (timer, { Metrics.Timer.Measure.cumulative_time; count }) ->
-                  Pp.textf
-                    "%s - time spent = %.2fs, count = %d"
-                    timer
-                    cumulative_time
-                    count)
-                (String.Map.to_list (Metrics.Timer.aggregated_timers ())))));
-    Memo.Metrics.reset ();
-    Fiber.return ())
-;;
-
-let run_build_system ~common ~request =
-  let run ~(toplevel : unit Memo.Lazy.t) =
-    with_metrics ~common (fun () -> build (fun () -> Memo.Lazy.force toplevel))
-  in
+let run_build_system ~request =
+  let run ~(toplevel : unit Memo.Lazy.t) = build (fun () -> Memo.Lazy.force toplevel) in
   let open Fiber.O in
   Fiber.finalize
     (fun () ->
@@ -53,7 +21,7 @@ let run_build_system ~common ~request =
        (* CR-someday cmoseley: Can we avoid creating a new lazy memo node every
          time the build system is rerun? *)
        (* This top-level node is used for traversing the whole Memo graph. *)
-       let toplevel_cell, toplevel =
+       let _toplevel_cell, toplevel =
          Memo.Lazy.Expert.create ~name:"toplevel" (fun () ->
            let open Memo.O in
            let+ (), (_ : Dep.Fact.t Dep.Map.t) =
@@ -61,29 +29,18 @@ let run_build_system ~common ~request =
            in
            ())
        in
-       let* res = run ~toplevel in
-       let+ () =
-         match Common.dump_memo_graph_file common with
-         | None -> Fiber.return ()
-         | Some file ->
-           let path = Path.external_ file in
-           let+ graph =
-             Memo.dump_cached_graph
-               ~time_nodes:(Common.dump_memo_graph_with_timing common)
-               toplevel_cell
-           in
-           Graph.serialize graph ~path ~format:(Common.dump_memo_graph_format common)
-         (* CR-someday cmoseley: It would be nice to use Persistent to dump a
-           copy of the graph's internal representation here, so it could be used
-           without needing to re-run the build*)
-       in
-       res)
+       run ~toplevel)
     ~finally:(fun () ->
+      Fiber.Svar.read Build_system.errors
+      |> Build_system_error.Set.current
+      |> Build_system_error.Id.Map.values
+      |> List.filter_map ~f:Build_system_error.promotion
+      |> Dune_engine.Diff_promotion.register_failing;
       Hooks.End_of_build.run ();
       Fiber.return ())
 ;;
 
-let poll_handling_rpc_build_requests ~(common : Common.t) ~config =
+let poll_handling_rpc_build_requests ~(common : Common.t) =
   let open Fiber.O in
   let rpc =
     match Common.rpc common with
@@ -92,40 +49,52 @@ let poll_handling_rpc_build_requests ~(common : Common.t) ~config =
   in
   Scheduler.Run.poll_passive
     ~get_build_request:
-      (let+ (Build (targets, ivar)) = Dune_rpc_impl.Server.pending_build_action rpc in
+      (let+ { kind; outcome } = Dune_rpc_impl.Server.pending_action rpc in
        let request setup =
-         Target.interpret_targets (Common.root common) config setup targets
+         let root = Common.root common in
+         match kind with
+         | Build targets -> Target.interpret_targets (Common.root common) setup targets
+         | Runtest test_paths ->
+           Runtest_common.make_request
+             ~scontexts:setup.scontexts
+             ~to_cwd:root.to_cwd
+             ~test_paths
        in
-       run_build_system ~common ~request, ivar)
+       run_build_system ~request, outcome)
 ;;
 
 let run_build_command_poll_eager ~(common : Common.t) ~config ~request : unit =
-  Scheduler.go_with_rpc_server_and_console_status_reporting ~common ~config (fun () ->
-    let open Fiber.O in
-    (* Run two fibers concurrently. One is responible for rebuilding targets
+  Scheduler_setup.go_with_rpc_server_and_console_status_reporting
+    ~common
+    ~config
+    (fun () ->
+       let open Fiber.O in
+       (* Run two fibers concurrently. One is responible for rebuilding targets
        named on the command line in reaction to file system changes. The other
        is responsible for building targets named in RPC build requests. *)
-    let+ () = Scheduler.Run.poll (run_build_system ~common ~request)
-    and+ () = poll_handling_rpc_build_requests ~common ~config in
-    ())
+       let+ () = Scheduler.Run.poll (run_build_system ~request)
+       and+ () = poll_handling_rpc_build_requests ~common in
+       ())
 ;;
 
 let run_build_command_poll_passive ~common ~config ~request:_ : unit =
   (* CR-someday aalekseyev: It would've been better to complain if [request] is
      non-empty, but we can't check that here because [request] is a function.*)
-  Scheduler.go_with_rpc_server_and_console_status_reporting ~common ~config (fun () ->
-    poll_handling_rpc_build_requests ~common ~config)
+  Scheduler_setup.go_with_rpc_server_and_console_status_reporting
+    ~common
+    ~config
+    (fun () -> poll_handling_rpc_build_requests ~common)
 ;;
 
 let run_build_command_once ~(common : Common.t) ~config ~request =
   let open Fiber.O in
   let once () =
-    let+ res = run_build_system ~common ~request in
+    let+ res = run_build_system ~request in
     match res with
     | Error `Already_reported -> raise Dune_util.Report_error.Already_reported
     | Ok () -> ()
   in
-  Scheduler.go_with_rpc_server ~common ~config once
+  Scheduler_setup.go_with_rpc_server ~common ~config once
 ;;
 
 let run_build_command ~(common : Common.t) ~config ~request =
@@ -136,14 +105,6 @@ let run_build_command ~(common : Common.t) ~config ~request =
     ~common
     ~config
     ~request
-;;
-
-let build_via_rpc_server ~print_on_success ~targets =
-  Rpc_common.wrap_build_outcome_exn
-    ~print_on_success
-    (Rpc.Build.build ~wait:true)
-    targets
-    ()
 ;;
 
 let build =
@@ -162,12 +123,37 @@ let build =
         ]
     ]
   in
-  let name_ = Arg.info [] ~docv:"TARGET" in
+  (* CR-someday Alizter: document this option *)
+  let name_ = Arg.info [] ~docv:"TARGET" ~doc:None in
   let term =
     let+ builder = Common.Builder.term
     and+ targets = Arg.(value & pos_all dep [] name_)
-    and+ aliases_rec = Arg.(value & opt_all Dep.alias_rec_arg [] & info [ "alias-rec" ])
-    and+ aliases = Arg.(value & opt_all Dep.alias_arg [] & info [ "alias" ]) in
+    and+ aliases_rec =
+      Arg.(
+        value
+        & opt_all Dep.alias_rec_arg []
+        & info
+            [ "alias-rec" ]
+            ~docv:"ALIAS"
+            ~doc:
+              (Some
+                 "Build the alias $(docv) in its parent directory and all \
+                  subdirectories. Equivalent to the build target $(b,@)$(docv). Example: \
+                  $(b,--alias-rec dir/foo) builds the $(b,foo) alias in $(b,dir/) and \
+                  all its subdirectories. Repeatable."))
+    and+ aliases =
+      Arg.(
+        value
+        & opt_all Dep.alias_arg []
+        & info
+            [ "alias" ]
+            ~docv:"ALIAS"
+            ~doc:
+              (Some
+                 "Build $(docv) in its parent directory only. Equivalent to the build \
+                  target $(b,@@)$(docv). Example: $(b,--alias dir/foo) builds the \
+                  $(b,foo) alias in $(b,dir/) only. Repeatable."))
+    in
     let targets = List.concat [ targets; aliases; aliases_rec ] in
     let targets =
       match targets with
@@ -188,7 +174,7 @@ let build =
        the status of the lock by taking prevents a race condition where the
        state of the lock could otherwise change between checking it and taking
        it. *)
-    match Dune_util.Global_lock.lock ~timeout:None with
+    match Global_lock.lock ~timeout:None with
     | Error lock_held_by ->
       (* This case is reached if dune detects that another instance of dune
          is already running. Rather than performing the build itself, the
@@ -198,17 +184,19 @@ let build =
          an RPC server in the background to schedule the fiber which will
          perform the RPC call.
       *)
-      Rpc_common.run_via_rpc
-        ~builder
-        ~common
-        ~config
-        lock_held_by
-        (Rpc.Build.build ~wait:true)
-        targets
+      let targets = Rpc.Rpc_common.prepare_targets targets in
+      Scheduler_setup.go_without_rpc_server ~common ~config (fun () ->
+        let open Fiber.O in
+        Rpc.Rpc_common.fire_request
+          ~name:"build"
+          ~wait:true
+          ~lock_held_by
+          builder
+          Dune_rpc_impl.Decl.build
+          targets
+        >>| Rpc.Rpc_common.wrap_build_outcome_exn ~print_on_success:true)
     | Ok () ->
-      let request setup =
-        Target.interpret_targets (Common.root common) config setup targets
-      in
+      let request setup = Target.interpret_targets (Common.root common) setup targets in
       run_build_command ~common ~config ~request
   in
   Cmd.v (Cmd.info "build" ~doc ~man ~envs:Common.envs) term

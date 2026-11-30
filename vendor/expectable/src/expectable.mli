@@ -54,6 +54,10 @@ val print
   -> ?limit_width_to:int
   -> ?prefer_split_on_spaces:bool
   -> ?nested_columns:Column_display.t (** Defaults to [`auto]. *)
+  -> ?pull_out_invariant_fields:bool
+       (** Defaults to [false]. When [true], columns whose cells are the same in every row
+           are removed from the main table and shown in a separate
+           [invariant_field]/[constant_value] table above it. *)
   -> ?transpose:bool (** Defaults to [false]. *)
   -> Sexp.t list
   -> unit
@@ -84,6 +88,10 @@ val print_alist
   -> ?limit_width_to:int
   -> ?prefer_split_on_spaces:bool
   -> ?nested_columns:Column_display.t (** Defaults to [`auto]. *)
+  -> ?pull_out_invariant_fields:bool
+       (** Defaults to [false]. When [true], columns whose cells are the same in every row
+           are removed from the main table and shown in a separate
+           [invariant_field]/[constant_value] table above it. *)
   -> ?transpose:bool (** Defaults to [false]. *)
   -> ('a -> Sexp.t)
   -> (string * 'a) list
@@ -134,6 +142,10 @@ val print_record
   -> ?limit_width_to:int
   -> ?prefer_split_on_spaces:bool
   -> ?nested_columns:Column_display.t (** Defaults to [`auto]. *)
+  -> ?pull_out_invariant_fields:bool
+       (** Defaults to [false]. When [true], columns whose cells are the same in every row
+           are removed from the main table and shown in a separate
+           [invariant_field]/[constant_value] table above it. *)
   -> ?transpose:bool (** Defaults to [false]. *)
   -> Sexp.t
   -> unit
@@ -149,6 +161,7 @@ val print_record_transposed
   -> ?limit_width_to:int
   -> ?prefer_split_on_spaces:bool
   -> ?nested_columns:Column_display.t (** Defaults to [`auto]. *)
+  -> ?pull_out_invariant_fields:bool (** Defaults to [false]. *)
   -> Sexp.t
   -> unit
 
@@ -170,6 +183,7 @@ val print_cases
   -> ?limit_width_to:int
   -> ?prefer_split_on_spaces:bool
   -> ?nested_columns:Column_display.t (** Defaults to [`auto]. *)
+  -> ?pull_out_invariant_fields:bool (** Defaults to [false]. *)
   -> sexp_of_input:('input -> Sexp.t)
   -> sexp_of_output:('output -> Sexp.t)
   -> f:('input -> 'output)
@@ -188,6 +202,7 @@ module (Format @@ portable) : sig
     -> ?limit_width_to:int
     -> ?prefer_split_on_spaces:bool
     -> ?nested_columns:Column_display.t
+    -> ?pull_out_invariant_fields:bool
     -> ?transpose:bool
     -> Sexp.t list
     -> string
@@ -202,6 +217,7 @@ module (Format @@ portable) : sig
     -> ?limit_width_to:int
     -> ?prefer_split_on_spaces:bool
     -> ?nested_columns:Column_display.t
+    -> ?pull_out_invariant_fields:bool
     -> ?transpose:bool
     -> ('a -> Sexp.t)
     -> (string * 'a) list
@@ -216,6 +232,7 @@ module (Format @@ portable) : sig
     -> ?limit_width_to:int
     -> ?prefer_split_on_spaces:bool
     -> ?nested_columns:Column_display.t
+    -> ?pull_out_invariant_fields:bool
     -> ?transpose:bool
     -> Sexp.t
     -> string
@@ -229,6 +246,7 @@ module (Format @@ portable) : sig
     -> ?limit_width_to:int
     -> ?prefer_split_on_spaces:bool
     -> ?nested_columns:Column_display.t
+    -> ?pull_out_invariant_fields:bool
     -> Sexp.t
     -> string
 
@@ -243,6 +261,7 @@ module (Format @@ portable) : sig
     -> ?limit_width_to:int
     -> ?prefer_split_on_spaces:bool
     -> ?nested_columns:Column_display.t
+    -> ?pull_out_invariant_fields:bool
     -> sexp_of_input:('input -> Sexp.t)
     -> sexp_of_output:('output -> Sexp.t)
     -> f:('input -> 'output)

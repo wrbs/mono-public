@@ -10,7 +10,7 @@ module Key = Private_skyline_keyboard_shortcut.Key
 type t = Modifier.t * Key.t [@@deriving sexp_of, compare, equal]
 
 let install_listener_for_computation subtree graph =
-  Private_skyline_keyboard_shortcut.install_listener ~mode:`Local subtree graph
+  Private_skyline_keyboard_shortcut.install_listener subtree graph
 ;;
 
 let register' ?ignore_modifier ~effect key graph =

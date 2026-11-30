@@ -7,7 +7,7 @@ module _ : module type of Trie_stable = struct
   let%expect_test _ =
     let module T1 = V1 (Trie.Keychainable.Of_string) (String.Stable.V1) in
     let module T0 = struct
-      type t = int T1.t [@@deriving bin_io, compare, sexp]
+      type t = int T1.t [@@deriving bin_io, compare ~localize, sexp]
     end
     in
     let examples =

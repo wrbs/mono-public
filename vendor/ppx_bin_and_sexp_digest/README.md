@@ -1,10 +1,9 @@
-ppx\_bin\_and\_sexp\_digest
-===========================
+# ppx\_bin\_and\_sexp\_digest
 
 # Overview
 
 A ppx extension for hashing the sexp_grammar and bin_prot shape of a type. This is meant
-to be used in-place of `[%bin_digest: t]`. See `ppx_sexp_digest` and `ppx_bin_prot` for
+to be used in place of `[%bin_digest: t]`. See `ppx_sexp_digest` and `ppx_bin_prot` for
 more details about each ppx.
 
 # Example Usage

@@ -5,13 +5,13 @@ module Style = struct
   let horizontal ~width =
     {%css|
       box-sizing: border-box;
-      width: %{width#Css_gen.Length};
+      width: #{width#Css_gen.Length};
       height: 1px;
       margin: 0;
       padding: 0;
       border: 0 solid;
       border-top: 1px solid;
-      color: %{Colors.Border.default#Css_gen.Color};
+      color: %{Colors.Css_values.Border.default};
     |}
   ;;
 
@@ -19,19 +19,19 @@ module Style = struct
     {%css|
       box-sizing: border-box;
       width: 1px;
-      height: %{height#Css_gen.Length};
+      height: #{height#Css_gen.Length};
       margin: 0;
       padding: 0;
       border: 0 solid;
       border-left: 1px solid;
-      color: %{Colors.Border.default#Css_gen.Color};
+      color: %{Colors.Css_values.Border.default};
     |}
   ;;
 
   let symbol ~line_height =
     {%css|
-      color: %{Colors.Text.secondary#Css_gen.Color};
-      line-height: %{line_height#Css_gen.Length};
+      color: %{Colors.Css_values.Text.secondary};
+      line-height: #{line_height#Css_gen.Length};
       user-select: none;
     |}
   ;;
@@ -47,10 +47,14 @@ let vertical ?(attrs = []) ?(length = `Percent Percent.one_hundred_percent) () =
 
 let interpunct =
   {%html|
-    <span %{Style.symbol
+    <span
+      %{Style.symbol
         (* Set small line height so that the interpunct is centered correctly e.g. when in
            a flex container with [Small] text. *)
-          ~line_height:(`Px 4)}>#{"\u{00B7}"}</span>
+          ~line_height:(`Px 4)}
+    >
+      #{"\u{00B7}"}
+    </span>
   |}
 ;;
 

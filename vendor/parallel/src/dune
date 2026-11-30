@@ -4,4 +4,4 @@
  (libraries parallel_arrays parallel_capsule parallel_kernel parallel_map
    parallel_sequence)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

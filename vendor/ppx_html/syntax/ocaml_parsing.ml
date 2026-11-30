@@ -1,4 +1,4 @@
-open! Core
+open! Base
 open Ocaml_common
 
 let string_lexbuf string = Lexing.from_string string ~with_positions:true

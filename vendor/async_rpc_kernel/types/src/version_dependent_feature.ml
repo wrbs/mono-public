@@ -9,6 +9,8 @@ type t =
   | Close_started
   | Close_reason_v2
   | Query_v4
+  | Peer_metadata_v3
+  | Peer_metadata_v4
 [@@deriving enumerate]
 
 let minimum_version = function
@@ -20,6 +22,8 @@ let minimum_version = function
   | Close_started -> 9
   | Close_reason_v2 -> 10
   | Query_v4 -> 11
+  | Peer_metadata_v3 -> 12
+  | Peer_metadata_v4 -> 13
 ;;
 
 let is_supported t ~version = version >= minimum_version t

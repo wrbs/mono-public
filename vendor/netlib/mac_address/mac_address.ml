@@ -34,7 +34,7 @@ module Stable = struct
 
   module V2 = struct
     module Without_containers = struct
-      type t = Int63.V1.t [@@deriving bin_io, compare ~localize, stable_witness]
+      type t = Int63.V1.t [@@deriving bin_io ~localize, compare ~localize, stable_witness]
 
       let%expect_test _ =
         print_endline [%bin_digest: t];
@@ -377,7 +377,8 @@ let quickcheck_observer = Int63.quickcheck_observer
 let quickcheck_shrinker = Int63.quickcheck_shrinker
 
 module Unstable = struct
-  include%template Identifiable.Make_using_comparator [@modality portable] (struct
+  include%template
+    Identifiable.Make_using_comparator [@mode local] [@modality portable] (struct
       include Stable.Latest
 
       let module_name = "Mac_address"

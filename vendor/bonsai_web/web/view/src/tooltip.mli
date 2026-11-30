@@ -4,6 +4,7 @@ open! Import
 module Position : sig
   type t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left

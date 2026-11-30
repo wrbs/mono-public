@@ -122,7 +122,7 @@ module Handle : sig
     -> ?start_time:Time_ns.t
     -> ?optimize:bool
     -> ('result, 'incoming) Result_spec.t
-    -> (local_ Bonsai.graph -> 'result Bonsai.t)
+    -> (Bonsai.graph @ local -> 'result Bonsai.t)
     -> ('result, 'incoming) t
 
   val show_model : _ t -> unit
@@ -138,6 +138,15 @@ module Handle : sig
   val print_stabilizations : _ t -> unit
   val print_stabilization_tracker_stats : _ t -> unit
   val print_computation_structure : _ t -> unit
+
+  module Private : sig
+    (** Checks that [Bonsai.Private.Transform.map] visits exactly the node paths produced
+        by traversing the computation's skeleton, printing a CR and a patdiff of the two
+        sets if they differ. *)
+    val assert_node_paths_identical_between_transform_and_skeleton_nodepaths
+      :  'a Bonsai.Private.Computation.t
+      -> unit
+  end
 end
 
 module Expect_test_config : Expect_test_config_types.S with module IO = Monad.Ident

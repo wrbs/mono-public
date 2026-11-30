@@ -6,6 +6,7 @@ module Config = struct
   type t =
     { line_numbers : bool
     ; cpp : bool
+    ; function_entry_hook : string option
     }
 
   let param =
@@ -21,8 +22,15 @@ module Config = struct
           " Generate C++ output: wrap each generated binding in an [extern \"C\"] block \
            and emit [%%cpp ...] contents verbatim outside of it (without [-cpp], a \
            [%%cpp ...] block produces a compile-time [#error])"
+    and function_entry_hook =
+      flag
+        "function-entry-hook"
+        (optional string)
+        ~doc:
+          "FUNCTION call FUNCTION at the top of each generated binding; FUNCTION must \
+           not allocate through the OCaml runtime"
     in
-    { line_numbers; cpp }
+    { line_numbers; cpp; function_entry_hook }
   ;;
 end
 
@@ -336,12 +344,12 @@ let native_function ~config ~loc (code : C_expression.t) =
                   [%here]
                   [%string
                     {|
-                  #ifndef __cplusplus 
+                  #ifndef __cplusplus
                     // C99 requires a cast to use the array/struct initializer syntax
                     #define return return (%{return_type})
                   #else
                     // C++ doesn't allow the cast, but you can prefix with the struct name
-                    #define return return %{struct_name} 
+                    #define return return %{struct_name}
                   #endif
                 |}]
               | `Cleanup_at_end ->
@@ -369,7 +377,7 @@ let native_function ~config ~loc (code : C_expression.t) =
                     {|
                   #undef CAMLreturn
                   #define PPX_C_BINDINGS_VA_ARGS_TUPLE_WRAPPER(...) __VA_ARGS__
-                  #ifndef __cplusplus 
+                  #ifndef __cplusplus
                     // C99 requires a cast to use the array/struct initializer syntax
                     #define CAMLreturn(...) CAMLreturnT(%{return_type}, (%{return_type}) PPX_C_BINDINGS_VA_ARGS_TUPLE_WRAPPER ( __VA_ARGS__ ) )
                   #else
@@ -395,6 +403,9 @@ let native_function ~config ~loc (code : C_expression.t) =
     ~config
     loc.loc_start
     [%string "CAMLprim %{return_type} %{unique_name}(%{fn_args}) {"];
+  (* The hook runs before [CAMLparam], so it must not allocate through the OCaml runtime. *)
+  Option.iter config.function_entry_hook ~f:(fun hook ->
+    print_endline [%string "  %{hook}();"]);
   if not (C_expression.alloc code)
   then ()
   else (

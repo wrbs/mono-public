@@ -8,39 +8,39 @@ let empty       = create 0
 
 module BA1 = Bigarray.Array1
 
-let length t = BA1.dim t
+let length (t @ local) = BA1.dim t
 
-external get : t -> int -> char = "%caml_ba_ref_1"
-external set : t -> int -> char -> unit = "%caml_ba_set_1"
+external get : t @ local -> int -> char @@ portable = "%caml_ba_ref_1"
+external set : t @ local -> int -> char -> unit @@ portable = "%caml_ba_set_1"
 
-external unsafe_get : t -> int -> char         = "%caml_ba_unsafe_ref_1"
-external unsafe_set : t -> int -> char -> unit = "%caml_ba_unsafe_set_1"
+external unsafe_get : t @ local -> int -> char         @@ portable = "%caml_ba_unsafe_ref_1"
+external unsafe_set : t @ local -> int -> char -> unit @@ portable = "%caml_ba_unsafe_set_1"
 
-external unsafe_blit            : t       -> src_off:int -> t       -> dst_off:int -> len:int -> unit =
+external unsafe_blit            : t       @ local -> src_off:int -> t @ local -> dst_off:int -> len:int -> unit @@ portable =
   "bigstringaf_blit_to_bigstring" [@@noalloc]
 
-external unsafe_blit_to_bytes   : t       -> src_off:int -> Bytes.t -> dst_off:int -> len:int -> unit =
+external unsafe_blit_to_bytes   : t       @ local -> src_off:int -> Bytes.t @ local -> dst_off:int -> len:int -> unit @@ portable =
   "bigstringaf_blit_to_bytes"     [@@noalloc]
 
-external unsafe_blit_from_bytes : Bytes.t -> src_off:int -> t       -> dst_off:int -> len:int -> unit =
+external unsafe_blit_from_bytes : Bytes.t @ local -> src_off:int -> t @ local -> dst_off:int -> len:int -> unit @@ portable =
   "bigstringaf_blit_from_bytes"   [@@noalloc]
 
-external unsafe_blit_from_string : string -> src_off:int -> t       -> dst_off:int -> len:int -> unit =
+external unsafe_blit_from_string : string @ local -> src_off:int -> t @ local -> dst_off:int -> len:int -> unit @@ portable =
   "bigstringaf_blit_from_bytes"   [@@noalloc]
 
-external unsafe_memcmp : t -> int -> t -> int -> int -> int =
+external unsafe_memcmp : t @ local -> int -> t @ local -> int -> int -> int @@ portable =
   "bigstringaf_memcmp_bigstring" [@@noalloc]
 
-external unsafe_memcmp_string : t -> int -> string -> int -> int -> int =
+external unsafe_memcmp_string : t @ local -> int -> string @ local -> int -> int -> int @@ portable =
   "bigstringaf_memcmp_string" [@@noalloc]
 
-external unsafe_memchr : t -> int -> char -> int -> int =
+external unsafe_memchr : t @ local -> int -> char -> int -> int @@ portable =
   "bigstringaf_memchr" [@@noalloc]
 
 let sub t ~off ~len =
   BA1.sub t off len
 
-let[@inline never] invalid_bounds op buffer_len off len =
+let[@cold] invalid_bounds op buffer_len off len =
   let message =
     Printf.sprintf "Bigstringaf.%s invalid range: { buffer_len: %d, off: %d, len: %d }"
     op buffer_len off len
@@ -48,7 +48,7 @@ let[@inline never] invalid_bounds op buffer_len off len =
   raise (Invalid_argument message)
 ;;
 
-let[@inline never] invalid_bounds_blit op src_len src_off dst_len dst_off len =
+let[@cold] invalid_bounds_blit op src_len src_off dst_len dst_off len =
   let message =
     Printf.sprintf "Bigstringaf.%s invalid range: { src_len: %d, src_off: %d, dst_len: %d, dst_off: %d, len: %d }"
     op src_len src_off dst_len dst_off len
@@ -56,7 +56,7 @@ let[@inline never] invalid_bounds_blit op src_len src_off dst_len dst_off len =
   raise (Invalid_argument message)
 ;;
 
-let[@inline never] invalid_bounds_memcmp op buf1_len buf1_off buf2_len buf2_off len =
+let[@cold] invalid_bounds_memcmp op buf1_len buf1_off buf2_len buf2_off len =
   let message =
     Printf.sprintf "Bigstringaf.%s invalid range: { buf1_len: %d, buf1_off: %d, buf2_len: %d, buf2_off: %d, len: %d }"
     op buf1_len buf1_off buf2_len buf2_off len
@@ -86,7 +86,7 @@ let[@inline never] invalid_bounds_memcmp op buf1_len buf1_off buf2_len buf2_off 
  * inequality did. As long as there is a check to ensure that [off] is not
  * negative, it won't underflow either. *)
 
-let copy t ~off ~len =
+let copy (t @ local) ~off ~len =
   let buffer_len = length t in
   if len < 0 || off < 0 || buffer_len - off < len
   then invalid_bounds "copy" buffer_len off len;
@@ -95,7 +95,7 @@ let copy t ~off ~len =
   dst
 ;;
 
-let substring t ~off ~len =
+let substring (t @ local) ~off ~len =
   let buffer_len = length t in
   if len < 0 || off < 0 || buffer_len - off < len
   then invalid_bounds "substring" buffer_len off len;
@@ -104,14 +104,14 @@ let substring t ~off ~len =
   Bytes.unsafe_to_string b
 ;;
 
-let to_string t =
+let to_string (t @ local) =
   let len = length t in
   let b = Bytes.create len in
   unsafe_blit_to_bytes t ~src_off:0 b ~dst_off:0 ~len;
   Bytes.unsafe_to_string b
 ;;
 
-let of_string ~off ~len s =
+let of_string ~off ~len (s @ local) =
   let buffer_len = String.length s in
   if len < 0 || off < 0 || buffer_len - off < len
   then invalid_bounds "of_string" buffer_len off len;
@@ -120,7 +120,7 @@ let of_string ~off ~len s =
   b
 ;;
 
-let blit src ~src_off dst ~dst_off ~len =
+let blit (src @ local) ~src_off (dst @ local) ~dst_off ~len =
   let src_len = length src in
   let dst_len = length dst in
   if len < 0
@@ -132,7 +132,7 @@ let blit src ~src_off dst ~dst_off ~len =
   unsafe_blit src ~src_off dst ~dst_off ~len
 ;;
 
-let blit_from_string src ~src_off dst ~dst_off ~len =
+let blit_from_string (src @ local) ~src_off (dst @ local) ~dst_off ~len =
   let src_len = String.length src in
   let dst_len = length dst in
   if len < 0
@@ -144,7 +144,7 @@ let blit_from_string src ~src_off dst ~dst_off ~len =
   unsafe_blit_from_string src ~src_off dst ~dst_off ~len
 ;;
 
-let blit_from_bytes src ~src_off dst ~dst_off ~len =
+let blit_from_bytes (src @ local) ~src_off (dst @ local) ~dst_off ~len =
   let src_len = Bytes.length src in
   let dst_len = length dst in
   if len < 0
@@ -156,7 +156,7 @@ let blit_from_bytes src ~src_off dst ~dst_off ~len =
   unsafe_blit_from_bytes src ~src_off dst ~dst_off ~len
 ;;
 
-let blit_to_bytes src ~src_off dst ~dst_off ~len =
+let blit_to_bytes (src @ local) ~src_off (dst @ local) ~dst_off ~len =
   let src_len = length src in
   let dst_len = Bytes.length dst in
   if len < 0
@@ -168,7 +168,7 @@ let blit_to_bytes src ~src_off dst ~dst_off ~len =
   unsafe_blit_to_bytes src ~src_off dst ~dst_off ~len
 ;;
 
-let memcmp buf1 buf1_off buf2 buf2_off len =
+let memcmp (buf1 @ local) buf1_off (buf2 @ local) buf2_off len =
   let buf1_len = length buf1 in
   let buf2_len = length buf2 in
   if len < 0
@@ -180,7 +180,7 @@ let memcmp buf1 buf1_off buf2 buf2_off len =
   unsafe_memcmp buf1 buf1_off buf2 buf2_off len
 ;;
 
-let memcmp_string buf1 buf1_off buf2 buf2_off len =
+let memcmp_string (buf1 @ local) buf1_off (buf2 @ local) buf2_off len =
   let buf1_len = length buf1 in
   let buf2_len = String.length buf2 in
   if len < 0
@@ -192,7 +192,7 @@ let memcmp_string buf1 buf1_off buf2 buf2_off len =
   unsafe_memcmp_string buf1 buf1_off buf2 buf2_off len
 ;;
 
-let memchr buf buf_off chr len =
+let memchr (buf @ local) buf_off chr len =
   let buf_len = length buf in
   if len < 0
   then invalid_bounds "memchr" buf_len buf_off len;
@@ -202,38 +202,38 @@ let memchr buf buf_off chr len =
 
 (* Safe operations *)
 
-external caml_bigstring_set_16 : bigstring -> int -> int   -> unit = "%caml_bigstring_set16"
-external caml_bigstring_set_32 : bigstring -> int -> int32 -> unit = "%caml_bigstring_set32"
-external caml_bigstring_set_64 : bigstring -> int -> int64 -> unit = "%caml_bigstring_set64"
+external caml_bigstring_set_16 : bigstring @ local -> int -> int   -> unit @@ portable = "%caml_bigstring_set16"
+external caml_bigstring_set_32 : bigstring @ local -> int -> int32 -> unit @@ portable = "%caml_bigstring_set32"
+external caml_bigstring_set_64 : bigstring @ local -> int -> int64 -> unit @@ portable = "%caml_bigstring_set64"
 
-external caml_bigstring_get_16 : bigstring -> int -> int   = "%caml_bigstring_get16"
-external caml_bigstring_get_32 : bigstring -> int -> int32 = "%caml_bigstring_get32"
-external caml_bigstring_get_64 : bigstring -> int -> int64 = "%caml_bigstring_get64"
+external caml_bigstring_get_16 : bigstring @ local -> int -> int   @@ portable = "%caml_bigstring_get16"
+external caml_bigstring_get_32 : bigstring @ local -> int -> int32 @@ portable = "%caml_bigstring_get32"
+external caml_bigstring_get_64 : bigstring @ local -> int -> int64 @@ portable = "%caml_bigstring_get64"
 
 module Swap = struct
-  external bswap16 : int -> int = "%bswap16"
-  external bswap_int32 : int32 -> int32 = "%bswap_int32"
-  external bswap_int64 : int64 -> int64 = "%bswap_int64"
+  external bswap16 : int -> int @@ portable = "%bswap16"
+  external bswap_int32 : int32 -> int32 @@ portable = "%bswap_int32"
+  external bswap_int64 : int64 -> int64 @@ portable = "%bswap_int64"
 
-  let caml_bigstring_set_16 bs off i =
+  let caml_bigstring_set_16 (bs @ local) off i =
     caml_bigstring_set_16 bs off (bswap16 i)
 
-  let caml_bigstring_set_32 bs off i =
+  let caml_bigstring_set_32 (bs @ local) off i =
     caml_bigstring_set_32 bs off (bswap_int32 i)
 
-  let caml_bigstring_set_64 bs off i =
+  let caml_bigstring_set_64 (bs @ local) off i =
     caml_bigstring_set_64 bs off (bswap_int64 i)
 
-  let caml_bigstring_get_16 bs off =
+  let caml_bigstring_get_16 (bs @ local) off =
     bswap16 (caml_bigstring_get_16 bs off)
 
-  let caml_bigstring_get_32 bs off =
+  let caml_bigstring_get_32 (bs @ local) off =
     bswap_int32 (caml_bigstring_get_32 bs off)
 
-  let caml_bigstring_get_64 bs off =
+  let caml_bigstring_get_64 (bs @ local) off =
     bswap_int64 (caml_bigstring_get_64 bs off)
 
-  let get_int16_sign_extended x off =
+  let get_int16_sign_extended (x @ local) off =
     ((caml_bigstring_get_16 x off) lsl (Sys.int_size - 16)) asr (Sys.int_size - 16)
 end
 
@@ -257,7 +257,7 @@ let get_int16_le, get_int16_be =
   then Swap.caml_bigstring_get_16, caml_bigstring_get_16
   else caml_bigstring_get_16     , Swap.caml_bigstring_get_16
 
-let get_int16_sign_extended_noswap x off =
+let get_int16_sign_extended_noswap (x @ local) off =
   ((caml_bigstring_get_16      x off) lsl (Sys.int_size - 16)) asr (Sys.int_size - 16)
 
 let get_int16_sign_extended_le, get_int16_sign_extended_be  =
@@ -277,18 +277,18 @@ let get_int64_le, get_int64_be =
 
 (* Unsafe operations *)
 
-external caml_bigstring_unsafe_set_16 : bigstring -> int -> int   -> unit = "%caml_bigstring_set16u"
-external caml_bigstring_unsafe_set_32 : bigstring -> int -> int32 -> unit = "%caml_bigstring_set32u"
-external caml_bigstring_unsafe_set_64 : bigstring -> int -> int64 -> unit = "%caml_bigstring_set64u"
+external caml_bigstring_unsafe_set_16 : bigstring @ local -> int -> int   -> unit @@ portable = "%caml_bigstring_set16u"
+external caml_bigstring_unsafe_set_32 : bigstring @ local -> int -> int32 -> unit @@ portable = "%caml_bigstring_set32u"
+external caml_bigstring_unsafe_set_64 : bigstring @ local -> int -> int64 -> unit @@ portable = "%caml_bigstring_set64u"
 
-external caml_bigstring_unsafe_get_16 : bigstring -> int -> int   = "%caml_bigstring_get16u"
-external caml_bigstring_unsafe_get_32 : bigstring -> int -> int32 = "%caml_bigstring_get32u"
-external caml_bigstring_unsafe_get_64 : bigstring -> int -> int64 = "%caml_bigstring_get64u"
+external caml_bigstring_unsafe_get_16 : bigstring @ local -> int -> int   @@ portable = "%caml_bigstring_get16u"
+external caml_bigstring_unsafe_get_32 : bigstring @ local -> int -> int32 @@ portable = "%caml_bigstring_get32u"
+external caml_bigstring_unsafe_get_64 : bigstring @ local -> int -> int64 @@ portable = "%caml_bigstring_get64u"
 
 module USwap = struct
-  external bswap16 : int -> int = "%bswap16"
-  external bswap_int32 : int32 -> int32 = "%bswap_int32"
-  external bswap_int64 : int64 -> int64 = "%bswap_int64"
+  external bswap16 : int -> int @@ portable = "%bswap16"
+  external bswap_int32 : int32 -> int32 @@ portable = "%bswap_int32"
+  external bswap_int64 : int64 -> int64 @@ portable = "%bswap_int64"
 
   let caml_bigstring_unsafe_set_16 bs off i =
     caml_bigstring_unsafe_set_16 bs off (bswap16 i)

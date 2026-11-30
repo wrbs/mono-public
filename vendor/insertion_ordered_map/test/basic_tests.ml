@@ -66,7 +66,8 @@ let%test_unit "[change] removes when [f] returns [None]" =
   let insertion_ordered_map = Common.create_sequential_canonical ~size in
   Quickcheck.test Common.gen_int ~sexp_of:[%sexp_of: int] ~f:(fun int ->
     let insertion_ordered_map_changed =
-      Insertion_ordered_map.change insertion_ordered_map int ~f:(Fn.const None)
+      Insertion_ordered_map.change insertion_ordered_map int ~f:(fun (_ : int option) ->
+        None)
     in
     let insertion_ordered_map_removed =
       Insertion_ordered_map.remove insertion_ordered_map int

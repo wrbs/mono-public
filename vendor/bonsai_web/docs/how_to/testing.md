@@ -24,9 +24,9 @@ have some limitations:
 -   Expect tests run in Node, not in a browser. As a result, any APIs
     not provided by Node have to be mocked out.
 -   Events dispatched by `Handle.click_on`, etc. do not propogate.
--   The implementations of [Vdom hooks and widgets](./low_level_vdom.md)
-    do not run in tests. This includes global listeners, which are
-    implemented via hooks.
+-   The implementations of [Vdom hooks and
+    widgets](/docs/how_to/low_level_vdom.md) do not run in tests. This
+    includes global listeners, which are implemented via hooks.
 -   Some attributes, such as `@key` for vdom keys and `@on_*` for event
     listeners, will not be in the real DOM.
 
@@ -101,15 +101,19 @@ later.
 ### `show` vs `recompute_view` vs `recompute_view_until_stable`
 
 `Handle.recompute_view` will run "one frame" of the [Bonsai runtime
-loop](./bonsai_runtime.md). `Handle.show` runs `Handle.recompute_view`,
-and then prints the computed view.
+loop](/docs/how_to/bonsai_runtime.md).
+
+`Handle.show` runs `Handle.recompute_view`, and then prints the computed
+view.
 
 There's also a `Handle.recompute_view_until_stable` that will re-run
 `Handle.recompute_view` while there are pending [lifecycle
-events](./lifecycles.md) or [on_change](./edge_triggered_effects.md)s.
+events](/docs/guide/bonsais_lifecycle.md#what-are-lifecycle-events) or
+[on_changes](/docs/guide/bonsais_lifecycle.md#how-do-i-run-code-when-a-bonsait-changes).
 This is typically an antipattern, because if it takes more than one
 `recompute_view` to update your view, that's likely caused by [state
-synchronization](./organizing_state.md), which is preferable to avoid.
+synchronization](/docs/how_to/organizing_state.md), which is preferable
+to avoid.
 
 ### Handlers in vdom tests
 
@@ -206,8 +210,8 @@ let hello_user (name : string Bonsai.t) (local_ _graph) : Vdom.Node.t Bonsai.t =
 ;;
 ```
 
-We can use [Bonsai.Var.t](./var.md) to get a mutable handle on a
-`Bonsai.t`:
+We can use [Bonsai.Var.t](/docs/how_to/var.md) to get a mutable handle
+on a `Bonsai.t`:
 
 ``` ocaml
 let%expect_test "shows hello to a user" =
@@ -378,14 +382,10 @@ let%expect_test "shows hello to a specified user" =
 ;;
 ```
 
-```{=html}
-<aside>
-```
-Just like with `Result_spec.vdom`, `Handle.input_text` takes a function
-to extract the `Vdom.Node.t` from a `'a Bonsai.t` via `~get_vdom`.
-```{=html}
-</aside>
-```
+> Just like with `Result_spec.vdom`, `Handle.input_text` takes a
+> function to extract the `Vdom.Node.t` from a `'a Bonsai.t` via
+> `~get_vdom`.
+
 ## Testing state transitions directly
 
 Many Bonsai functions expose a `'a -> unit Effect.t` that can be used to
@@ -438,7 +438,8 @@ represents "input events" we can inject.
 
 ## Mocking time in tests
 
-In the [how-to on time](./time.md), we wrote a UI that depends on time:
+In the [how-to on time](/docs/how_to/time.md), we wrote a UI that
+depends on time:
 
 ``` ocaml
 let current_time (local_ graph) =
@@ -464,8 +465,9 @@ let%expect_test "test clock" =
 
 Bonsai support running `Async` tests, by opening `Bonsai_web_test_async`
 at the top of your test file. This is necessary for [testing
-RPCs](./rpcs.md#testing-rpcs), which must be asynchronous. Other than
-that, we highly recommend using a synchronous test handle, if possible.
+RPCs](/docs/how_to/rpcs.md#testing-rpcs), which must be asynchronous.
+Other than that, we highly recommend using a synchronous test handle, if
+possible.
 
 Our expect test architecture assumes that all inline tests can run
 synchronously. Native tests running `async` can be made synchronous by
@@ -486,3 +488,4 @@ problematic](https://joecreager.com/5-reasons-to-avoid-deasync-for-node-js/#:~:t
 In practice, we haven't ran into major correctness issues, but async
 Bonsai tests will be several magnitudes slower than the synchronous
 equivalent.
+

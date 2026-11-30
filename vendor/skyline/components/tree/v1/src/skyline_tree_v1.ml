@@ -1,5 +1,6 @@
 open! Core
 open! Bonsai_web
+module View = Bonsai_web_legacy_view
 open! Bonsai.Let_syntax
 module Layout = Layout
 
@@ -11,6 +12,13 @@ module Decoration = struct
     | Secondary
     | Inherit
   [@@deriving sexp_of]
+end
+
+module Chevron_alignment = struct
+  type t =
+    | Center
+    | First_line
+  [@@deriving sexp_of, compare, equal]
 end
 
 module Path = struct
@@ -157,6 +165,12 @@ module Style = struct
         .row-flex-grow {
           flex-grow: 1;
         }
+
+        /* Used when rows align their contents to the first line of (possibly wrapped)
+           text; the top margin centers the 16px chevron against an 18px line of text. */
+        .chevron-align-first-line {
+          margin-top: 1px;
+        }
       |}]
 
   let row ~alternating_row_background ~disabled =
@@ -246,7 +260,15 @@ let is_child_of_collapsed ~collapsed_paths row =
     | Parent _ | Leaf_parent _ | Leaf _ -> Set.mem collapsed_paths key)
 ;;
 
-let tree_row_contents ~collapsed ~disabled ~toggle_collapsed ~content key row =
+let tree_row_contents
+  ~chevron_alignment
+  ~collapsed
+  ~disabled
+  ~toggle_collapsed
+  ~content
+  key
+  row
+  =
   let indent =
     let non_empty_parents =
       List.count
@@ -261,12 +283,17 @@ let tree_row_contents ~collapsed ~disabled ~toggle_collapsed ~content key row =
   let toggle =
     match collapsed with
     | Some collapsed ->
+      let chevron =
+        match (chevron_alignment : Chevron_alignment.t) with
+        | Center -> Style.chevron
+        | First_line -> Vdom.Attr.many [ Style.chevron; Style.chevron_align_first_line ]
+      in
       let attrs =
         if disabled
-        then [ Style.chevron ]
+        then [ chevron ]
         else
-          [ Style.chevron
-          ; Vdom.Attr.on_click (fun event ->
+          [ chevron
+          ; Vdom.Attr.on_click_js_of_ocaml (fun event ->
               Js_of_ocaml.Dom_html.stopPropagation event;
               Js_of_ocaml.Dom.preventDefault event;
               toggle_collapsed key)
@@ -285,7 +312,10 @@ let tree_row_contents ~collapsed ~disabled ~toggle_collapsed ~content key row =
     [ indent
     ; Skyline_flex_v1.row
         ~gap:(`Px 4)
-        ~align:Center
+        ~align:
+          (match (chevron_alignment : Chevron_alignment.t) with
+           | Center -> Center
+           | First_line -> Flex_start)
         ~justify:Flex_start
         ~attrs:[ Style.row_flex_grow ]
         [ toggle; content ]
@@ -293,6 +323,7 @@ let tree_row_contents ~collapsed ~disabled ~toggle_collapsed ~content key row =
 ;;
 
 let tree_row
+  ~chevron_alignment
   ~collapsed_paths
   ~toggle_collapsed
   ~search
@@ -340,7 +371,9 @@ let tree_row
       ; (if disabled || disable_keyboard_navigation
          then Vdom.Attr.empty
          else Keyboard_navigation.row_attr ~on_enter:on_click)
-      ; (if disabled then Vdom.Attr.empty else Vdom.Attr.on_contextmenu on_contextmenu)
+      ; (if disabled
+         then Vdom.Attr.empty
+         else Vdom.Attr.on_contextmenu_js_of_ocaml on_contextmenu)
       ]
     in
     match disabled, on_click with
@@ -353,7 +386,9 @@ let tree_row
            :: attrs)
         contents
     | false, _ ->
-      Vdom.Node.button ~attrs:(Vdom.Attr.on_click (const on_click) :: attrs) contents
+      Vdom.Node.button
+        ~attrs:(Vdom.Attr.on_click_js_of_ocaml (const on_click) :: attrs)
+        contents
   in
   match%sub branch with
   | Empty _ -> Bonsai.return None
@@ -379,6 +414,7 @@ let tree_row
       ~on_contextmenu:(fun event -> on_contextmenu event key None)
       ~highlight
       [ tree_row_contents
+          ~chevron_alignment
           ~collapsed:(Some (Set.mem collapsed_paths key))
           ~disabled
           ~toggle_collapsed
@@ -411,6 +447,7 @@ let tree_row
       ~on_contextmenu:(fun event -> on_contextmenu event key (Some item))
       ~highlight
       [ tree_row_contents
+          ~chevron_alignment
           ~collapsed:(Some (Set.mem collapsed_paths key))
           ~disabled
           ~toggle_collapsed
@@ -441,7 +478,15 @@ let tree_row
       ~on_click:(on_click key (Some item))
       ~on_contextmenu:(fun event -> on_contextmenu event key (Some item))
       ~highlight
-      [ tree_row_contents ~collapsed:None ~disabled ~toggle_collapsed ~content key row ]
+      [ tree_row_contents
+          ~chevron_alignment
+          ~collapsed:None
+          ~disabled
+          ~toggle_collapsed
+          ~content
+          key
+          row
+      ]
     |> Option.return
 ;;
 
@@ -494,10 +539,14 @@ let list_row
   let attrs =
     [ Style.row ~alternating_row_background ~disabled
     ; highlight
-    ; (if disabled then Vdom.Attr.empty else Vdom.Attr.on_click (const on_click))
     ; (if disabled
        then Vdom.Attr.empty
-       else Vdom.Attr.on_contextmenu (fun event -> on_contextmenu event key (Some item)))
+       else Vdom.Attr.on_click_js_of_ocaml (const on_click))
+    ; (if disabled
+       then Vdom.Attr.empty
+       else
+         Vdom.Attr.on_contextmenu_js_of_ocaml (fun event ->
+           on_contextmenu event key (Some item)))
     ; (if disabled || disable_keyboard_navigation
        then Vdom.Attr.empty
        else Keyboard_navigation.row_attr ~on_enter:on_click)
@@ -754,6 +803,7 @@ let component
     fun _ data : Decoration.t -> if Option.is_some data then Primary else Secondary)
   ?(alternating_row_background = false)
   ?(disable_keyboard_navigation = false)
+  ?(chevron_alignment = Chevron_alignment.Center)
   ?(has_external_children = fun _ _ -> false)
   ?segment:(render_segment =
       fun _ segment (local_ _graph) ->
@@ -831,6 +881,7 @@ let component
           let%arr row
           and view =
             tree_row
+              ~chevron_alignment
               ~collapsed_paths
               ~toggle_collapsed
               ~search

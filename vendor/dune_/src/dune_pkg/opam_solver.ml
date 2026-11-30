@@ -15,6 +15,12 @@
 open Import
 open Fiber.O
 
+let with_test solver_env =
+  match Solver_env.get solver_env Package_variable_name.with_test with
+  | Some v -> Variable_value.equal v Variable_value.true_
+  | None -> true
+;;
+
 module Priority = struct
   (* A priority defines a package's position in the list of candidates
      fed to the solver. Any change to package selection should be reflected in
@@ -239,12 +245,11 @@ module Context = struct
       |> Package_name.of_opam_package_name
       |> Package_name.Map.mem (Lazy.force t.local_packages)
     in
+    let with_test = package_is_local && with_test t.solver_env in
     Solver_env.to_env t.solver_env
     |> Solver_stats.Updater.wrap_env t.stats_updater
     |> Lock_pkg.add_self_to_filter_env package
-    |> Resolve_opam_formula.apply_filter
-         ~with_test:package_is_local
-         ~formula:filtered_formula
+    |> Resolve_opam_formula.apply_filter ~with_test ~formula:filtered_formula
   ;;
 
   exception Found of Package_name.t
@@ -348,6 +353,8 @@ module Context = struct
   let user_restrictions : t -> OpamPackage.Name.t -> OpamFormula.version_constraint option
     =
     fun t pkg ->
+    (* This isn't really needed because we already pin dune, but it seems to
+       help the error messages *)
     if Package_name.equal Dune_dep.name (Package_name.of_opam_package_name pkg)
     then Some (`Eq, t.dune_version)
     else None
@@ -675,8 +682,8 @@ module Solver = struct
 
   module Solver = struct
     (* Copyright (C) 2013, Thomas Leonard
-     *See the README file for details, or visit http://0install.net.
-    *)
+     * See the README file for details, or visit http://0install.net.
+     *)
     module Sat = Sat.Make (Input.Impl)
 
     type decision_state =
@@ -1453,13 +1460,16 @@ let solve_package_list packages ~context =
   | Ok packages -> Fiber.return @@ Ok (Solver.packages_of_result packages)
   | Error (`Diagnostics e) ->
     let+ diagnostics = Solver.diagnostics context e in
-    Error (`Diagnostic_message diagnostics)
+    Error (`Solve_error diagnostics)
   | Error (`Exn exn) ->
     (match exn.exn with
      | OpamPp.(Bad_format _ | Bad_format_list _ | Bad_version _) as bad_format ->
        (* CR-rgrinberg: needs to include locations *)
-       User_error.raise [ Pp.text (OpamPp.string_of_bad_format bad_format) ]
-     | User_error.E _ -> Exn_with_backtrace.reraise exn
+       Fiber.return
+       @@ Error
+            (`Manifest_error
+                (User_error.make [ Pp.text (OpamPp.string_of_bad_format bad_format) ]))
+     | User_error.E message -> Fiber.return @@ Error (`Manifest_error message)
      | _ ->
        Code_error.raise
          "Unexpected exception raised while solving dependencies"
@@ -1557,10 +1567,11 @@ let reject_unreachable_packages =
                 Solver_env.to_env solver_env
                 |> Lock_pkg.add_self_to_filter_env opam_package
               in
+              let with_test = with_test solver_env in
               Dependency_formula.to_filtered_formula pkg.dependencies
               |> Resolve_opam_formula.filtered_formula_to_package_names
                    ~env
-                   ~with_test:true
+                   ~with_test
                    ~packages:
                      (Package_name.Map.set pkgs_by_version Dune_dep.name dune_version)
             with
@@ -1615,11 +1626,13 @@ let reject_unreachable_packages =
 ;;
 
 let files resolved_packages =
-  Resolved_package.get_opam_package_files resolved_packages
-  >>| List.map2 resolved_packages ~f:(fun resolved_package entries ->
+  let+ files = Resolved_package.get_opam_package_files resolved_packages in
+  let open Result.O in
+  let+ files = files in
+  List.map2 resolved_packages files ~f:(fun resolved_package entries ->
     let package = Resolved_package.package resolved_package in
     package, entries)
-  >>| List.filter_map ~f:(fun (package, entries) ->
+  |> List.filter_map ~f:(fun (package, entries) ->
     if List.is_empty entries
     then None
     else (
@@ -1628,7 +1641,7 @@ let files resolved_packages =
         OpamPackage.version package |> Package_version.of_opam_package_version
       in
       Some (package_name, Package_version.Map.singleton package_version entries)))
-  >>| Package_name.Map.of_list_exn
+  |> Package_name.Map.of_list_exn
 ;;
 
 let package_kind =
@@ -1648,6 +1661,62 @@ let package_kind =
     else `Non_compiler
 ;;
 
+let resolve_url (file_url : OpamFile.URL.t) =
+  let url = OpamFile.URL.url file_url in
+  let+ url : OpamUrl.t =
+    match url.backend with
+    | `git ->
+      let loc = Loc.none in
+      let+ mount = Mount.of_opam_url loc url in
+      (match Mount.backend mount with
+       | Path path ->
+         Code_error.raise
+           "Attempted to resolve git URL but loading it resolved to a local path"
+           [ "url", OpamUrl.to_dyn url; "path", Path.to_dyn path ]
+       | Git at_rev ->
+         let resolved_hash = at_rev |> Rev_store.At_rev.rev |> Rev_store.Object.to_hex in
+         (match !Dune_engine.Clflags.display, url.hash with
+          | Short, Some old_hash ->
+            (match String.equal resolved_hash old_hash with
+             | true -> ()
+             | false ->
+               User_warning.emit
+                 [ Pp.textf
+                     "Locking repository URL %s to commit %s"
+                     (OpamUrl.to_string url)
+                     resolved_hash
+                 ])
+          | _ -> ());
+         { url with hash = Some resolved_hash })
+    | _ -> Fiber.return url
+  in
+  OpamFile.URL.with_url url file_url
+;;
+
+let resolve_opam_packages opam_packages_to_lock candidates_cache =
+  let resolve_package name version =
+    let entry : Context.candidates = Table.find_exn candidates_cache name in
+    OpamPackage.Version.Map.find version entry.resolved
+  in
+  Fiber.parallel_map opam_packages_to_lock ~f:(fun opam_package ->
+    let name = OpamPackage.name opam_package |> Package_name.of_opam_package_name in
+    let version = OpamPackage.version opam_package in
+    let resolved_package = resolve_package name version in
+    (* resolve URLs *)
+    let+ resolved_package =
+      let opam_file = Resolved_package.opam_file resolved_package in
+      let+ opam_file =
+        match OpamFile.OPAM.url opam_file with
+        | None -> Fiber.return opam_file
+        | Some url ->
+          let+ url = resolve_url url in
+          OpamFile.OPAM.with_url url opam_file
+      in
+      Resolved_package.with_opam_file opam_file resolved_package
+    in
+    name, opam_package, resolved_package)
+;;
+
 let solve_lock_dir
       solver_env
       version_preference
@@ -1658,158 +1727,211 @@ let solve_lock_dir
       ~selected_depopts
       ~portable_lock_dir
   =
-  let pinned_package_names = Package_name.Set.of_keys pinned_packages in
-  let stats_updater = Solver_stats.Updater.init () in
-  let context =
-    let rec context =
-      lazy
-        (Context.create
-           ~pinned_packages
-           ~solver_env
-           ~repos
-           ~version_preference
-           ~local_packages:local_packages'
-           ~stats_updater
-           ~constraints)
-    and local_packages' =
-      lazy
-        (Package_name.Map.map local_packages ~f:(fun local ->
-           let opam_file = Local_package.For_solver.to_opam_file local in
-           let version =
-             Option.value opam_file.version ~default:Context.local_package_default_version
-           in
-           let deps =
-             lazy
-               (let opam_package =
-                  OpamPackage.create (OpamFile.OPAM.name opam_file) version
-                in
-                Context.filter_deps (Lazy.force context) opam_package)
-           in
-           let depends = lazy (Lazy.force deps (OpamFile.OPAM.depends opam_file)) in
-           let conflicts = lazy (Lazy.force deps (OpamFile.OPAM.conflicts opam_file)) in
-           { Context.opam_file; version; depends; conflicts; name = local.name }))
+  match Package_name.Map.add pinned_packages Dune_dep.name Resolved_package.dune with
+  | Error p ->
+    let loc = Resolved_package.loc p in
+    let message =
+      User_error.make
+        ~loc
+        [ Pp.text
+            "Dune cannot be pinned. The currently running version is the only one that \
+             may be used"
+        ]
     in
-    Lazy.force context
-  in
-  Package_name.Map.keys local_packages @ selected_depopts
-  |> List.map ~f:Package_name.to_opam_package_name
-  |> solve_package_list ~context
-  >>= function
-  | Error _ as e -> Fiber.return e
-  | Ok solution ->
-    let is_dune name = Package_name.equal Dune_dep.name name in
-    (* don't include local packages or dune in the lock dir *)
-    let opam_packages_to_lock =
-      let is_local_package = Package_name.Map.mem local_packages in
-      List.filter solution ~f:(fun package ->
-        let name = OpamPackage.name package |> Package_name.of_opam_package_name in
-        (not (is_local_package name)) && not (is_dune name))
-    in
-    let* candidates_cache = Fiber_cache.to_table context.candidates_cache in
-    let resolve_package name version =
-      (Table.find_exn candidates_cache name).resolved
-      |> OpamPackage.Version.Map.find version
-    in
-    let pkgs_by_name =
-      let pkgs =
-        let version_by_package_name =
-          Package_name.Map.of_list_map_exn solution ~f:(fun (package : OpamPackage.t) ->
-            ( Package_name.of_opam_package_name (OpamPackage.name package)
-            , Package_version.of_opam_package_version (OpamPackage.version package) ))
-        in
-        List.map opam_packages_to_lock ~f:(fun opam_package ->
-          let name = OpamPackage.name opam_package |> Package_name.of_opam_package_name in
-          let resolved_package =
-            resolve_package name (OpamPackage.version opam_package)
-          in
-          Lock_pkg.opam_package_to_lock_file_pkg
-            solver_env
-            stats_updater
-            version_by_package_name
-            opam_package
-            ~pinned:(Package_name.Set.mem pinned_package_names name)
-            resolved_package
-            ~portable_lock_dir)
+    Fiber.return (Error (`Manifest_error message))
+  | Ok pinned_packages ->
+    let pinned_package_names = Package_name.Set.of_keys pinned_packages in
+    let stats_updater = Solver_stats.Updater.init () in
+    let context =
+      let rec context =
+        lazy
+          (Context.create
+             ~pinned_packages
+             ~solver_env
+             ~repos
+             ~version_preference
+             ~local_packages:local_packages'
+             ~stats_updater
+             ~constraints)
+      and local_packages' =
+        lazy
+          (Package_name.Map.map local_packages ~f:(fun local ->
+             let opam_file = Local_package.For_solver.to_opam_file local in
+             let version =
+               Option.value
+                 opam_file.version
+                 ~default:Context.local_package_default_version
+             in
+             let deps =
+               lazy
+                 (let opam_package =
+                    OpamPackage.create (OpamFile.OPAM.name opam_file) version
+                  in
+                  Context.filter_deps (Lazy.force context) opam_package)
+             in
+             let depends = lazy (Lazy.force deps (OpamFile.OPAM.depends opam_file)) in
+             let conflicts = lazy (Lazy.force deps (OpamFile.OPAM.conflicts opam_file)) in
+             { Context.opam_file; version; depends; conflicts; name = local.name }))
       in
-      match Package_name.Map.of_list_map pkgs ~f:(fun pkg -> pkg.info.name, pkg) with
-      | Error (name, _pkg1, _pkg2) ->
-        Code_error.raise
-          "Solver selected multiple versions for the same package"
-          [ "name", Package_name.to_dyn name ]
-      | Ok pkgs_by_name ->
-        let reachable =
-          reject_unreachable_packages
-            solver_env
-            ~dune_version:(Package_version.of_opam_package_version context.dune_version)
-            ~local_packages
-            ~pkgs_by_name
-        in
-        Package_name.Map.filteri pkgs_by_name ~f:(fun name _ ->
-          Package_name.Set.mem reachable name)
+      Lazy.force context
     in
-    let ocaml =
-      (* This doesn't allow the compiler to live in the source tree. Oh
+    Package_name.Map.keys local_packages @ selected_depopts
+    |> List.map ~f:Package_name.to_opam_package_name
+    |> solve_package_list ~context
+    >>= (function
+     | Error _ as e -> Fiber.return e
+     | Ok solution ->
+       let is_dune name = Package_name.equal Dune_dep.name name in
+       (* don't include local packages or dune in the lock dir *)
+       let opam_packages_to_lock =
+         let is_local_package = Package_name.Map.mem local_packages in
+         List.filter solution ~f:(fun package ->
+           let name = OpamPackage.name package |> Package_name.of_opam_package_name in
+           (not (is_local_package name)) && not (is_dune name))
+       in
+       let* candidates_cache = Fiber_cache.to_table context.candidates_cache in
+       let resolve_package name version =
+         (Table.find_exn candidates_cache name).resolved
+         |> OpamPackage.Version.Map.find version
+       in
+       let* pkgs_by_name =
+         let+ pkgs =
+           let version_by_package_name =
+             Package_name.Map.of_list_map_exn
+               solution
+               ~f:(fun (package : OpamPackage.t) ->
+                 ( Package_name.of_opam_package_name (OpamPackage.name package)
+                 , Package_version.of_opam_package_version (OpamPackage.version package) ))
+           in
+           let+ resolved_pkgs =
+             resolve_opam_packages opam_packages_to_lock candidates_cache
+           in
+           List.map resolved_pkgs ~f:(fun (name, opam_package, resolved_package) ->
+             Lock_pkg.opam_package_to_lock_file_pkg
+               solver_env
+               stats_updater
+               version_by_package_name
+               opam_package
+               ~pinned:(Package_name.Set.mem pinned_package_names name)
+               resolved_package
+               ~portable_lock_dir)
+           |> Result.List.all
+         in
+         Result.map pkgs ~f:(fun pkgs ->
+           match Package_name.Map.of_list_map pkgs ~f:(fun pkg -> pkg.info.name, pkg) with
+           | Error (name, _pkg1, _pkg2) ->
+             Code_error.raise
+               "Solver selected multiple versions for the same package"
+               [ "name", Package_name.to_dyn name ]
+           | Ok pkgs_by_name ->
+             let reachable =
+               reject_unreachable_packages
+                 solver_env
+                 ~dune_version:
+                   (Package_version.of_opam_package_version context.dune_version)
+                 ~local_packages
+                 ~pkgs_by_name
+             in
+             Package_name.Map.filteri pkgs_by_name ~f:(fun name _ ->
+               Package_name.Set.mem reachable name))
+       in
+       let ocaml =
+         let open Result.O in
+         let* pkgs_by_name = pkgs_by_name in
+         (* This doesn't allow the compiler to live in the source tree. Oh
          well, it's not possible now anyway. *)
-      match
-        Package_name.Map.filter_map pkgs_by_name ~f:(fun (pkg : Lock_dir.Pkg.t) ->
-          match
-            let version = Package_version.to_opam_package_version pkg.info.version in
-            resolve_package pkg.info.name version |> package_kind
-          with
-          | `Compiler -> Some pkg.info.name
-          | `Non_compiler -> None)
-        |> Package_name.Map.values
-      with
-      | [] -> None
-      | [ x ] -> Some (Loc.none, x)
-      | _ ->
-        User_error.raise
-          (* CR rgrinberg: needs to include locations *)
-          [ Pp.text "multiple compilers selected" ]
-          ~hints:[ Pp.text "add a conflict" ]
-    in
-    let lock_dir =
-      Package_name.Map.iter
-        pkgs_by_name
-        ~f:(fun { Lock_dir.Pkg.depends; info = { name; _ }; _ } ->
-          Lock_dir.Conditional_choice.choose_for_platform depends ~platform:solver_env
-          |> Option.iter ~f:(fun depends ->
-            List.iter depends ~f:(fun { Lock_dir.Dependency.name = dep_name; loc } ->
-              if (not (is_dune dep_name)) && Package_name.Map.mem local_packages dep_name
-              then
-                User_error.raise
-                  ~loc
-                  [ Pp.textf
-                      "Dune does not support packages outside the workspace depending on \
-                       packages in the workspace. The package %S is not in the workspace \
-                       but it depends on the package %S which is in the workspace."
-                      (Package_name.to_string name)
-                      (Package_name.to_string dep_name)
-                  ])));
-      let expanded_solver_variable_bindings =
-        let stats = Solver_stats.Updater.snapshot stats_updater in
-        Solver_stats.Expanded_variable_bindings.of_variable_set
-          stats.expanded_variables
-          solver_env
-      in
-      Lock_dir.create_latest_version
-        pkgs_by_name
-        ~local_packages:(Package_name.Map.values local_packages)
-        ~ocaml
-        ~repos:(Some repos)
-        ~expanded_solver_variable_bindings
-        ~solved_for_platform:(Some solver_env)
-    in
-    let+ files =
-      Package_name.Map.to_list_map pkgs_by_name ~f:(fun name (package : Lock_dir.Pkg.t) ->
-        Package_version.to_opam_package_version package.info.version
-        |> resolve_package name)
-      |> files
-    in
-    Ok
-      { Solver_result.lock_dir
-      ; files
-      ; pinned_packages = pinned_package_names
-      ; num_expanded_packages = Context.count_expanded_packages context
-      }
+         match
+           Package_name.Map.filter_map pkgs_by_name ~f:(fun (pkg : Lock_dir.Pkg.t) ->
+             match
+               let version = Package_version.to_opam_package_version pkg.info.version in
+               resolve_package pkg.info.name version |> package_kind
+             with
+             | `Compiler -> Some pkg.info.name
+             | `Non_compiler -> None)
+           |> Package_name.Map.values
+         with
+         | [] -> Ok None
+         | [ x ] -> Ok (Some (Loc.none, x))
+         | _ ->
+           Error
+             (User_error.make
+                (* CR rgrinberg: needs to include locations *)
+                [ Pp.text "multiple compilers selected" ]
+                ~hints:[ Pp.text "add a conflict" ])
+       in
+       let lock_dir =
+         let open Result.O in
+         let* pkgs_by_name = pkgs_by_name
+         and* ocaml = ocaml in
+         let+ () =
+           Package_name.Map.values pkgs_by_name
+           |> Result.List.map ~f:(fun { Lock_dir.Pkg.depends; info = { name; _ }; _ } ->
+             match
+               Lock_dir.Conditional_choice.choose_for_platform
+                 depends
+                 ~platform:solver_env
+             with
+             | None -> Ok ()
+             | Some depends ->
+               Result.List.map
+                 depends
+                 ~f:(fun { Lock_dir.Dependency.name = dep_name; loc } ->
+                   match
+                     (not (is_dune dep_name))
+                     && Package_name.Map.mem local_packages dep_name
+                   with
+                   | false -> Ok ()
+                   | true ->
+                     Error
+                       (User_error.make
+                          ~loc
+                          [ Pp.textf
+                              "Dune does not support packages outside the workspace \
+                               depending on packages in the workspace. The package %S is \
+                               not in the workspace but it depends on the package %S \
+                               which is in the workspace."
+                              (Package_name.to_string name)
+                              (Package_name.to_string dep_name)
+                          ]))
+               |> Result.map ~f:(fun (_ : unit list) -> ()))
+           |> Result.map ~f:(fun (_ : unit list) -> ())
+         in
+         let expanded_solver_variable_bindings =
+           let stats = Solver_stats.Updater.snapshot stats_updater in
+           Solver_stats.Expanded_variable_bindings.of_variable_set
+             stats.expanded_variables
+             solver_env
+         in
+         Lock_dir.create_latest_version
+           pkgs_by_name
+           ~local_packages:(Package_name.Map.values local_packages)
+           ~ocaml
+           ~repos:(Some repos)
+           ~expanded_solver_variable_bindings
+           ~solved_for_platform:(Some solver_env)
+           ~portable_lock_dir
+       in
+       let+ files =
+         match pkgs_by_name with
+         | Error e -> Fiber.return (Error e)
+         | Ok pkgs_by_name ->
+           let+ files =
+             Package_name.Map.to_list_map
+               pkgs_by_name
+               ~f:(fun name (package : Lock_dir.Pkg.t) ->
+                 Package_version.to_opam_package_version package.info.version
+                 |> resolve_package name)
+             |> files
+           in
+           files
+       in
+       (match Result.both lock_dir files with
+        | Error e -> Error (`Manifest_error e)
+        | Ok (lock_dir, files) ->
+          Ok
+            { Solver_result.lock_dir
+            ; files
+            ; pinned_packages = pinned_package_names
+            ; num_expanded_packages = Context.count_expanded_packages context
+            }))
 ;;

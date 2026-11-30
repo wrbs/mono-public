@@ -74,7 +74,7 @@ module Col = struct
     | Cell :
         { heading : string
         ; tooltip : string option
-        ; icon : Codicons.t option
+        ; icon : Bonsai_web_icon.t option
         ; align : Alignment.t
         ; cell : 'a -> Vdom.Node.t
         }
@@ -190,7 +190,7 @@ let table_head ~padding cols =
               [ Skyline_text_v1.span ~style:Bold ~size:Small heading
               ; Option.value_map
                   icon
-                  ~f:(Codicons.svg ~size:(`Px 14))
+                  ~f:(fun icon -> Bonsai_web_icon.view ~size:(`Px 14) ~icon ())
                   ~default:Vdom.Node.none
               ]
           ]
@@ -199,13 +199,7 @@ let table_head ~padding cols =
     | Lift (_, col) -> unroll_column col
   in
   let rec should_render_heading : type a. a Col.t -> bool = function
-    | Cell { heading; icon; _ } ->
-      let has_icon =
-        match icon with
-        | None | Some Blank -> false
-        | Some _ -> true
-      in
-      (not (String.is_empty heading)) || has_icon
+    | Cell { heading; icon; _ } -> (not (String.is_empty heading)) || Option.is_some icon
     | Group columns -> List.exists columns ~f:should_render_heading
     | Lift (_, col) -> should_render_heading col
   in

@@ -1,5 +1,7 @@
 @@ portable
 
+open Basement.Primitives
+
 (** [count_leading_zeros n] returns the number of most-significant zero bits before the
     most significant set bit in [n]. If [n] is 0, the result is the number of bits in [n],
     that is 32. *)
@@ -34,7 +36,7 @@ val shift_right_logical : int32 @ local -> int32 @ local -> int32 @ local
 
 (** Intrinsics for unboxed types. *)
 module Unboxed : sig
-  val count_leading_zeros : int32# -> int32#
-  val count_trailing_zeros : int32# -> int32#
-  val count_set_bits : int32# -> int32#
+  val count_leading_zeros : Int32_u.t -> Int32_u.t
+  val count_trailing_zeros : Int32_u.t -> Int32_u.t
+  val count_set_bits : Int32_u.t -> Int32_u.t
 end

@@ -189,15 +189,16 @@ let keyboard_handler ~inject ~model (local_ _graph) =
   fun (event : Event.t) ->
     match event with
     | Key_press { key = ASCII ' '; mods = [] } ->
-      (match model.Model.timer_state with
-       | Stopped -> inject Action.Start
-       | Running -> inject Pause
-       | Paused -> inject Start)
+      Captured_or_ignored.capture
+        (match model.Model.timer_state with
+         | Stopped -> inject Action.Start
+         | Running -> inject Pause
+         | Paused -> inject Start)
     | Key_press { key = ASCII 'r'; mods = [] } | Key_press { key = ASCII 'R'; mods = [] }
-      -> inject Reset
+      -> Captured_or_ignored.capture (inject Reset)
     | Key_press { key = ASCII 'n'; mods = [] } | Key_press { key = ASCII 'N'; mods = [] }
-      -> inject Next_phase
-    | _ -> Effect.Ignore
+      -> Captured_or_ignored.capture (inject Next_phase)
+    | _ -> Captured_or_ignored.ignore
 ;;
 
 let timer_ticker ~inject (local_ graph) =
@@ -237,5 +238,5 @@ let command =
   Command.async_or_error
     ~summary:"A tiny pomodoro timer TUI application"
     (let%map_open.Command () = return () in
-     fun () -> Bonsai_term.start app)
+     fun () -> Bonsai_term_devtools_kernel.start app)
 ;;

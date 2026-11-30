@@ -3,4 +3,4 @@
  (public_name bonsai_concrete.ui_incr)
  (libraries core incr_map incr_select incremental)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

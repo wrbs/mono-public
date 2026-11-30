@@ -25,7 +25,9 @@ let trim_broken_metadata_entries ~trimmed_so_far =
     Version.Metadata.all
     ~init:trimmed_so_far
     ~f:(fun trimmed_so_far version ->
-      let metadata_entries = Layout.Versioned.list_metadata_entries version in
+      let metadata_entries =
+        Lazy.force (Layout.Versioned.list_metadata_entries version)
+      in
       let file_path =
         Layout.Versioned.file_path (Version.Metadata.file_version version)
       in
@@ -51,8 +53,8 @@ let trim_broken_metadata_entries ~trimmed_so_far =
                | Metadata.Artifacts { entries; _ } ->
                  List.exists entries ~f:(function
                    | { Artifacts.Metadata_entry.digest = Some file_digest; path = _ } ->
-                     let reference = file_path ~file_digest in
-                     not (Path.exists reference)
+                     let reference = Lazy.force (file_path ~file_digest) in
+                     not (Fpath.exists (Path.to_string reference))
                      (* no digest means it's a directory. *)
                    | { digest = None; path = _ } -> false))
           in
@@ -64,7 +66,7 @@ let trim_broken_metadata_entries ~trimmed_so_far =
                (* If another process deletes [path] and the [unlink_no_err] below
                   is a no-op, we take the credit and increase
                   [trimmed_so_far]. *)
-               Path.unlink_no_err path;
+               Fpath.unlink_no_err (Path.to_string path);
                Trimming_result.add trimmed_so_far ~bytes
              | Error _ ->
                (* Alas, here we can't take any (non-zero) credit, since we don't
@@ -79,7 +81,7 @@ let garbage_collect () =
 
 let files_in_cache_for_all_supported_versions () =
   List.concat_map Version.File.all ~f:(fun file_version ->
-    Layout.Versioned.list_file_entries file_version)
+    Lazy.force (Layout.Versioned.list_file_entries file_version))
 ;;
 
 (* We call a cached file "unused" if there are currently no hard links to it
@@ -118,7 +120,7 @@ let trim ~goal =
     if trimmed_so_far.trimmed_bytes >= goal
     then trimmed_so_far
     else (
-      Path.unlink_no_err path;
+      Fpath.unlink_no_err (Path.to_string path);
       (* CR-someday amokhov: We should really be using block_size * #blocks
          because that's how much we save actually. *)
       Trimming_result.add trimmed_so_far ~bytes)
@@ -132,7 +134,7 @@ let overhead_size () =
   let stats =
     let f p =
       try
-        let stats = Path.stat_exn p in
+        let stats = Unix.stat (Path.to_string p) in
         if file_exists_and_is_unused ~stats then Int64.of_int stats.st_size else 0L
       with
       | Unix.Unix_error (Unix.ENOENT, _, _) -> 0L

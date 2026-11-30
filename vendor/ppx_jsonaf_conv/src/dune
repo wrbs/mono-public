@@ -4,4 +4,6 @@
  (kind ppx_rewriter)
  (libraries ppxlib ppx_jsonaf_conv_expander capitalization.ppx_configuration)
  (preprocess
-  (pps ppx_jane -compare-require-explicit-locality)))
+  (pps ppxlib.metaquot))
+ (lint
+  (pps ppx_js_style)))

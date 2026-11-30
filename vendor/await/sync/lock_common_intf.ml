@@ -2,7 +2,7 @@ open! Base
 open Await_kernel
 
 module type Capability = sig @@ portable
-  type t : value mod contended portable
+  type t : value non_float mod aliased contended portable
 
   val unsafe_to_await : t @ local -> Await.t @ local
 end

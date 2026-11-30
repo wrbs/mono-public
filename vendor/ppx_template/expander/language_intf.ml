@@ -202,6 +202,8 @@ module Definitions = struct
         { type_ : 'a Type.t
         ; ident : string
         }
+
+      type packed = P : _ t -> packed [@@unboxed]
     end
 
     module Expression = struct
@@ -263,16 +265,6 @@ module Definitions = struct
 
       module Basic = struct
         type packed = P : 'a Type.non_tuple t -> packed [@@unboxed]
-      end
-
-      module Defaultness = struct
-        type t =
-          | Actual_default (** Actual defaults in the mode/kind system. *)
-          | Default_for_standard_mangling
-          (** The special case of [[@kind value_or_null]] is mangled as default for
-              pragmatic reasons. [[@kind.explicit_plus_unmangled value_or_null]] is not
-              treated as default. *)
-          | Not_a_default (** Values that are not a default for any purpose. *)
       end
     end
 
@@ -471,22 +463,19 @@ module type Language = sig
       val compare : 'a t -> 'a t -> int
       val sexp_of_t : _ t -> Sexp.t
 
-      (** Checks whether a value is a default value for its axis. When not using
-          [.explicit] or [.explicit_plus_unmangled] attributes, we leave identifiers
-          untemplated over a particular axis [is_default] holds for all values in the
-          mangling set for that axis.
+      (** [all_default { what = values; explicitness }] checks whether every value in
+          [values] is a default for its axis. If [explicitness <> Explicit] and this
+          function returns [true], no mangling is required for these values.
 
-          Returns [Actual_default] for values representing actual OxCaml defaults. These
-          are the modes, kinds, etc. that OxCaml infers when there are no other
-          annotations or constraints.
+          Default values are:
 
-          Returns [Default_for_standard_mangling] for the kind [value_or_null], which is
-          mangled as if it were default for standard "poly" attributes like
-          [[@@kind k = (value_or_null, ...)]]. It is not mangled as default for
-          [[@@kind.explicit_plus_unmangled ...]].
-
-          Returns [Not_a_default] for all other values. *)
-      val defaultness : 'a Type.non_tuple t -> Defaultness.t
+          - Actual OxCaml defaults: the modes, kinds, etc. that OxCaml infers when there
+            are no other annotations or constraints.
+          - On the alloc axis, [heap].
+          - On the kind axis, [value_or_null] additionally counts as a default when
+            [explicitness] is [Explicit] or [Drop_axis_if_all_defaults], but not when it
+            is [Explicit_plus_unmangled]. *)
+      val all_default : Basic.packed list Explicitness.With.t -> bool
 
       val as_expression : 'a t -> ('a, Expression.singleton) Expression.t
 

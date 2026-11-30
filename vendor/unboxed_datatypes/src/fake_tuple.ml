@@ -1,6 +1,6 @@
 module%template T2 = struct
   [@@@kind.default ka = value]
-  [@@@kind.default kb = (value, float64, immediate64)]
+  [@@@kind.default kb = (value, float64, bits64, immediate64)]
 
   type ('a : ka, 'b : kb) t =
     { fst : 'a
@@ -54,7 +54,7 @@ end
 module%template T3 = struct
   [@@@kind.default ka = value]
   [@@@kind.default kb = value]
-  [@@@kind.default kc = (value, float64, immediate64)]
+  [@@@kind.default kc = (value, float64, bits64, immediate64)]
 
   type ('a : ka, 'b : kb, 'c : kc) t =
     { fst : 'a

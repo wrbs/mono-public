@@ -100,8 +100,9 @@ let term =
       & info
           [ "all" ]
           ~doc:
-            "Show all running Dune instances together with their root, pids and number \
-             of clients.")
+            (Some
+               "Show all running Dune instances together with their root, pids and \
+                number of clients."))
   in
   Rpc_common.client_term builder
   @@ fun () ->
@@ -129,7 +130,7 @@ let term =
           | Menu menu ->
             [ Pp.textf "Client [%s] with the following RPC versions:" id
             ; Pp.enumerate menu ~f:(fun (method_, version) ->
-                Pp.textf "%s: %d" method_ version)
+                Pp.textf "%s: %d" (Dune_rpc_private.Method.Name.to_string method_) version)
             ]
         in
         Console.print message))

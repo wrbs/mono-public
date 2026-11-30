@@ -84,6 +84,14 @@ let char_code_to_safe_string_mapping =
        | _ -> Null))
 ;;
 
+let escaped_control_character uchar =
+  let (lazy mapping) = char_code_to_safe_string_mapping in
+  let scalar = Uchar.to_scalar uchar in
+  if scalar >= 0 && scalar < Iarray.length mapping
+  then Iarray.get mapping scalar
+  else Null
+;;
+
 let replace_invalid_characters string =
   (* [Notty.I.string] rejects Unicode control characters (category [Cc]), which includes
      not only ASCII controls (U+0000..U+001F and U+007F), but also the C1 control range
@@ -94,16 +102,10 @@ let replace_invalid_characters string =
      byte-based scan.
   *)
   let buffer = Buffer.create (String.length string) in
-  let (lazy mapping) = char_code_to_safe_string_mapping in
   let string = String.Utf8.of_string_unchecked string in
   String.Utf8.to_sequence string
   |> Sequence.iter ~f:(fun uchar ->
-    let scalar = Uchar.to_scalar uchar in
-    match
-      if scalar >= 0 && scalar < Iarray.length mapping
-      then Iarray.get mapping scalar
-      else Null
-    with
+    match escaped_control_character uchar with
     | This replacement -> Buffer.add_string buffer replacement
     | Null -> Buffer.add_string buffer (Uchar.Utf8.to_string uchar));
   Buffer.contents buffer
@@ -250,11 +252,35 @@ let crop ?(r = 0) ?(l = 0) ?(t = 0) ?(b = 0) view =
     memo (fun fg_bg -> Notty.I.crop ~r ~l ~t ~b (Single_memo.get view.image fg_bg))
   in
   let tags =
-    if l = 0 && t = 0
+    if l = 0 && t = 0 && r = 0 && b = 0
     then view.tags
-    else
+    else (
+      (* Translate regions into the cropped coordinate space and clip them to the cropped
+         bounds. Cropped-away content must not keep live regions: a click target scrolled
+         out of a cropped list would otherwise keep a (translated) region that lands on
+         whatever is composed around the crop. *)
+      let original = Single_memo.prev_or_compute view.image dummy_fg_bg in
+      let cropped_width = Notty.I.width original - l - r in
+      let cropped_height = Notty.I.height original - t - b in
+      let clip_interval ~start ~length ~upper_bound =
+        let clipped_start = Int.max 0 start in
+        let clipped_end = Int.min (start + length) upper_bound in
+        ~start:clipped_start, ~length:(Int.max 0 (clipped_end - clipped_start))
+      in
       Tag.transform_regions view.tags ~f:(fun location ->
-        { location with x = location.x - l; y = location.y - t })
+        let ~start:x, ~length:width =
+          clip_interval
+            ~start:(location.x - l)
+            ~length:location.width
+            ~upper_bound:cropped_width
+        in
+        let ~start:y, ~length:height =
+          clip_interval
+            ~start:(location.y - t)
+            ~length:location.height
+            ~upper_bound:cropped_height
+        in
+        { x; y; width; height }))
   in
   { tags; image }
 ;;
@@ -296,6 +322,12 @@ let with_colors' ?(fill_backdrop = false) ?fg ?bg { image; tags } =
 
 let with_colors ?fill_backdrop t ~fg ~bg = with_colors' ?fill_backdrop ~fg ~bg t
 let uchar_tty_width = Notty.Tty_width_hint.tty_width_hint
+
+let rendered_uchar_width uchar =
+  match escaped_control_character uchar with
+  | This replacement -> String.length replacement
+  | Null -> uchar_tty_width uchar
+;;
 
 let is_valid_utf8 s =
   try

@@ -3313,7 +3313,8 @@ module%test Clock_every = struct
   ;;
 
   module%test
-    [@name "Resilience against bugs from action time being equal to span time"] _ =
+    [@name "Resilience against bugs from action time being equal to span time"]
+    _ =
   struct
     (* This test is the only one that initially presented a race condition. Although the
        other kinds of clocks' implementations did not have a race condition when first

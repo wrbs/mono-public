@@ -30,7 +30,7 @@ let () =
   Bonsai_bench.bench ~run_config:(Core_bench_js.Run_config.create () ~quota) [ state ]
 ```
 
-Build the `javascript-executables` target for the directory with `BUILD_PROFILE=fast-exe`.
+Build the `javascript-executables` target for the directory with `BUILD_PROFILE=release`.
 Then, from a terminal, run: `node path/to/executable/name.bc.js` to see the results.
 
 

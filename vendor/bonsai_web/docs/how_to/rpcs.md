@@ -3,17 +3,12 @@
 `Bonsai_web`'s `Rpc_effect` provides effects for dispatching RPCs and
 tracking their results.
 
-```{=html}
-<aside>
-```
-You can see `Rpc_effect`s in Chrome [DevTools performance
-traces](https://developer.chrome.com/docs/devtools/performance) if you
-click the "gear" icon in the top right corner of the "Performance"
-panel, and check ["Show custom
-tracks"](https://developer.chrome.com/docs/devtools/performance/extension#view-custom-data).
-```{=html}
-</aside>
-```
+> You can see `Rpc_effect`s in Chrome [DevTools performance
+> traces](https://developer.chrome.com/docs/devtools/performance) if you
+> click the "gear" icon in the top right corner of the "Performance"
+> panel, and check ["Show custom
+> tracks"](https://developer.chrome.com/docs/devtools/performance/extension#view-custom-data).
+
 ### One-shot RPCs
 
 In this example, we'll build a simple full-stack app:
@@ -58,27 +53,6 @@ let where_to_connect : Rpc_effect.Where_to_connect.t =
 
 Finally, we can build the client side of the app.
 
-``` ocaml
-let double_number_app (local_ graph) =
-  let dispatch_double_rpc =
-    Rpc_effect.Rpc.dispatcher double_rpc ~where_to_connect graph
-  in
-  let number, set_number = Bonsai.state 1 graph in
-  let%arr dispatch_double_rpc and number and set_number in
-  Vdom.Node.div
-    [ Vdom.Node.div [ Vdom.Node.text [%string "The number is: %{number#Int}"] ]
-    ; Vdom.Node.button
-        ~attrs:
-          [ Vdom.Attr.on_click (fun _ ->
-              match%bind.Effect dispatch_double_rpc number with
-              | Ok doubled_number -> set_number doubled_number
-              | Error error -> Effect.of_sync_fun eprint_s [%sexp (error : Error.t)])
-          ]
-        [ Vdom.Node.text "Double the number" ]
-    ]
-;;
-```
-
 It's worth noting that `dispatch_double_rpc` is a
 `query -> 'response unit Effect.t`, so the RPC is only dispatched
 whenever the effect is scheduled. Just instantiating
@@ -120,17 +94,33 @@ This next example will build a UI that monitors the current time
 reported by the server, in order to provide a concrete example of using
 the `polling_state_rpc` library.
 
+``` ocaml
+let double_number_app (local_ graph) =
+  let dispatch_double_rpc =
+    Rpc_effect.Rpc.dispatcher double_rpc ~where_to_connect graph
+  in
+  let number, set_number = Bonsai.state 1 graph in
+  let%arr dispatch_double_rpc and number and set_number in
+  Vdom.Node.div
+    [ Vdom.Node.div [ Vdom.Node.text [%string "The number is: %{number#Int}"] ]
+    ; Vdom.Node.button
+        ~attrs:
+          [ Vdom.Attr.on_click (fun _ ->
+              match%bind.Effect dispatch_double_rpc number with
+              | Ok doubled_number -> set_number doubled_number
+              | Error error -> Effect.of_sync_fun eprint_s [%sexp (error : Error.t)])
+          ]
+        [ Vdom.Node.text "Double the number" ]
+    ]
+;;
+```
+
 Ten times a second, the client requests the current time for some
 timezone.
 
-```{=html}
-<aside>
-```
-In a real web UI, you should validate the input you send to the server.
-This is omitted here for simplicity.
-```{=html}
-</aside>
-```
+> In a real web UI, you should validate the input you send to the
+> server. This is omitted here for simplicity.
+
 As in the previous example, we will begin by setting up the RPC
 definition. The point of interest in this case is that we must provide a
 module for the response type that satisfies the `Diffable.S` module type
@@ -172,15 +162,10 @@ let current_time_implementation =
 ;;
 ```
 
-```{=html}
-<aside>
-```
-Using `Rpc.Implementation.lift` is common, because it provides
-`'a * Rpc.Connection.t` to the implementation returned by
-`Polling_state_rpc.implement`.
-```{=html}
-</aside>
-```
+> Using `Rpc.Implementation.lift` is common, because it provides
+> `'a * Rpc.Connection.t` to the implementation returned by
+> `Polling_state_rpc.implement`.
+
 Finally, we can write the UI code. There are a couple important ways in
 which this example is different from the previous one:
 
@@ -250,13 +235,11 @@ without the risk of missing updates.
 Of course, if you don't need the absolute latest data, you can poll less
 frequently than data is updating, reducing load on the server.
 
-```{=html}
-```
 ## Testing RPCs
 
 Let's try to test the "number doubler" from the first example. Using the
-[testing tools](./testing.md) we are familiar with, we might write
-something like this:
+[testing tools](/docs/how_to/testing.md) we are familiar with, we might
+write something like this:
 
 ``` ocaml
 let%expect_test "Clicking the button should double the number" =
@@ -363,13 +346,8 @@ let%expect_test "Clicking the button should double the number" =
 Hurrah! This test successfully demonstrates the effect of clicking the
 button.
 
-```{=html}
-<aside>
-```
-There are a lot more tricky things about asynchronous testing that this
-chapter could cover, but we've opted to stop here. Admittedly, the tools
-for testing RPCs are still in their infancy, so if you have ideas about
-how to make writing these tests easier, let us know.
-```{=html}
-</aside>
-```
+> There are a lot more tricky things about asynchronous testing that
+> this chapter could cover, but we've opted to stop here. Admittedly,
+> the tools for testing RPCs are still in their infancy, so if you have
+> ideas about how to make writing these tests easier, let us know.
+

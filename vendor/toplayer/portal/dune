@@ -2,5 +2,5 @@
  (name bonsai_web_portal_private)
  (public_name toplayer.portal)
  (preprocess
-  (pps js_of_ocaml-ppx ppx_jane))
+  (pps js_of_ocaml-ppx ppx_jane -compare-require-explicit-locality))
  (libraries am_running_how_js core js_of_ocaml virtual_dom))

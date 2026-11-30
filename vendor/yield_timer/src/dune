@@ -4,4 +4,4 @@
  (libraries core async_kernel async_kernel.eager_deferred
    pipe_with_writer_error)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

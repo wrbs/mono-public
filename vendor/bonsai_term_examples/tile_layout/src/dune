@@ -1,0 +1,8 @@
+(library
+ (name bonsai_term_tile_layout_example)
+ (public_name bonsai_term_examples.tile_layout)
+ (libraries bonsai_term_devtools_kernel async bonsai_term
+   bonsai_term_components.border_box bonsai_term_components.color_scheme
+   bonsai_term_components.tile_layout core)
+ (preprocess
+  (pps ppx_jane bonsai.ppx_bonsai)))

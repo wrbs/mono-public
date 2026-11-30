@@ -1,11 +1,13 @@
-open Base
+open Stdppx
 open Ppxlib
 
 module Maybe_in_module = struct
   type 'a t =
     | Top_level of 'a
     | In_module of longident * 'a
-  [@@deriving variants]
+
+  let top_level inner = Top_level inner
+  let in_module module_ inner = In_module (module_, inner)
 
   let pattern inner_pattern =
     let open Ast_pattern in
@@ -212,7 +214,7 @@ let derived_on_alias_definition = derived_on_alias Ast_builder.Default.pstr_type
 let with_defaults_module_name_of type_name =
   match type_name with
   | "t" -> "With_defaults"
-  | _ -> [%string "%{String.capitalize type_name}_with_defaults"]
+  | _ -> [%string "%{String.capitalize_ascii type_name}_with_defaults"]
 ;;
 
 let resolve_function_name_of type_name =

@@ -3,7 +3,7 @@
 open! Base
 
 (** A lock-free multi-producer, multi-consumer queue. *)
-type (!'a : value_or_null) t : value mod contended portable
+type (!'a : value_or_null) t : sync_data with 'a @@ contended portable
 
 (** [create ()] creates a new empty lock-free multi-producer multi-consumer queue.
 
@@ -55,7 +55,7 @@ val peek_opt : ('a : value mod aliased many). 'a t -> 'a option @ contended port
 val peek_exn : ('a : value mod aliased many). 'a t -> 'a @ contended portable
 
 (** [length t] is the number of values in the queue [t]. *)
-val length : 'a t @ local -> int
+val length : ('a : value_or_null). 'a t @ local -> int
 
 (** [is_empty t] is [length t = 0]. *)
-val is_empty : 'a t @ local -> bool
+val is_empty : ('a : value_or_null). 'a t @ local -> bool

@@ -23,7 +23,7 @@ let make constants ~attrs ~disabled ~intent ~tooltip ~on_click content =
     | None -> Vdom.Attr.empty
     | Some s -> Vdom.Attr.title s
   in
-  let on_click_attr = Vdom.Attr.on_click (fun _ -> on_click) in
+  let on_click_attr = Vdom.Attr.on_click_js_of_ocaml (fun _ -> on_click) in
   let disabled_attr = if disabled then Vdom.Attr.disabled else Vdom.Attr.empty in
   let colors =
     match intent with

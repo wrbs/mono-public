@@ -47,7 +47,7 @@ module Session_storage_var = struct
       ignore listener_id)
   ;;
 
-  let create (type a) (module M : Sexpable with type t = a) ~unique_id ~default =
+  let create (type a) (module M : Stringable.S with type t = a) ~unique_id ~default =
     let getter_setter = getter_setter () in
     let get, set =
       match getter_setter with
@@ -56,8 +56,8 @@ module Session_storage_var = struct
         ( (fun () ->
             match getter unique_id with
             | None -> default
-            | Some sexp ->
-              (match Or_error.try_with (fun () -> M.t_of_sexp (Sexp.of_string sexp)) with
+            | Some value ->
+              (match Or_error.try_with (fun () -> M.of_string value) with
                | Ok a -> a
                | Error e ->
                  eprint_s
@@ -66,7 +66,7 @@ module Session_storage_var = struct
                        (unique_id : string)
                        (e : Error.t)];
                  default))
-        , fun v -> setter unique_id (M.sexp_of_t v |> Sexp.to_string) )
+        , fun v -> setter unique_id (M.to_string v) )
     in
     let var = Ui_incr.Var.create (get ()) in
     let get =
@@ -90,4 +90,29 @@ module Session_storage_var = struct
   let set { set; _ } v = set v
   let add_on_set_listener { on_set; _ } f = on_set := f :: !on_set
   let to_incr { var; _ } = Ui_incr.Var.watch var
+
+  let map2 a b ~f =
+    let get () = f (a.get ()) (b.get ()) in
+    let var = Ui_incr.Var.create (get ()) in
+    let on_set = ref [] in
+    add_on_set_listener a (fun () ->
+      Ui_incr.Var.set var (get ());
+      List.iter !on_set ~f:(fun f -> f ()));
+    add_on_set_listener b (fun () ->
+      Ui_incr.Var.set var (get ());
+      List.iter !on_set ~f:(fun f -> f ()));
+    { var
+    ; get = (fun () -> Ui_incr.Var.value var)
+    ; set = (fun _ -> failwith "set not allowed")
+    ; on_set
+    }
+  ;;
 end
+
+let set_global_property name value = Js.Unsafe.set Js.Unsafe.global (Js.string name) value
+
+let set_version (module M : Bonsai_introspection_protocol.Page_hooks.Devtool_page) =
+  set_global_property
+    M.is_introspection_supported_var_name
+    (Js.number_of_float M.supported_version : Js.number Js.t)
+;;

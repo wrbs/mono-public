@@ -1,3 +1,5 @@
+@@ portable
+
 (*----------------------------------------------------------------------------
     Copyright (c) 2016 Inhabited Type LLC.
 
@@ -80,26 +82,26 @@ val of_bigstring : bigstring -> t
     use it for the current and subsequent writes. The old buffer will be
     garbage collected once all of its contents have been {!flush}ed. *)
 
-val write_string : t -> ?off:int -> ?len:int -> string -> unit
+val write_string : t -> ?off:int -> ?len:int -> string @ local -> unit
 (** [write_string t ?off ?len str] copies [str] into the serializer's
     internal buffer. *)
 
-val write_bytes : t -> ?off:int -> ?len:int -> Bytes.t -> unit
+val write_bytes : t -> ?off:int -> ?len:int -> Bytes.t @ local -> unit
 (** [write_bytes t ?off ?len bytes] copies [bytes] into the serializer's
     internal buffer. It is safe to modify [bytes] after this call returns. *)
 
-val write_bigstring : t -> ?off:int -> ?len:int -> bigstring -> unit
+val write_bigstring : t -> ?off:int -> ?len:int -> bigstring @ local -> unit
 (** [write_bigstring t ?off ?len bigstring] copies [bigstring] into the
     serializer's internal buffer. It is safe to modify [bigstring] after this
     call returns.  *)
 
 val write_gen
   :  t
-  -> length:('a -> int)
-  -> blit:('a -> src_off:int -> bigstring -> dst_off:int -> len:int -> unit)
+  -> length:('a @ local -> int)
+  -> blit:('a @ local -> src_off:int -> bigstring -> dst_off:int -> len:int -> unit)
   -> ?off:int
   -> ?len:int
-  -> 'a -> unit
+  -> 'a @ local -> unit
 (** [write_gen t ~length ~blit ?off ?len x] copies [x] into the serializer's
     internal buffer using the provided [length] and [blit] operations.
     See {!Bigstring.blit} for documentation of the arguments. *)

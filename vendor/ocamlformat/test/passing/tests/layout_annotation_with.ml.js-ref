@@ -14,6 +14,15 @@ type t_float64 : float64 with type_
 type t_any : any with type_
 type t_void : void with type_
 
+(***********************************************************)
+(* Test 0: scannable axes on layout abbreviations *)
+
+type t_value_non_pointer : value non_pointer with type_
+type t_paren_value_non_pointer : value non_pointer with type_
+type t_paren_value_with_non_pointer : (value with type_) non_pointer
+
+let scannable_id : ('a : value non_pointer with type_) -> 'a = fun x -> x
+
 (***************************************)
 (* Test 1: annotation on type variable *)
 

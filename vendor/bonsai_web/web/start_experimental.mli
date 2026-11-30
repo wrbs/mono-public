@@ -25,7 +25,7 @@ val start
   -> ?simulate_body_focus_on_root_element:bool
   -> ?time_source:Bonsai.Time_source.t
   -> ?optimize:bool
-  -> (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+  -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> unit
 
 (** {2 Starting with a Handle} *)
@@ -84,5 +84,5 @@ val start_and_get_handle
   -> ?simulate_body_focus_on_root_element:bool
   -> ?time_source:Bonsai.Time_source.t
   -> bind_to_element_with_id:string
-  -> (local_ Bonsai.graph -> 'result Bonsai.t)
+  -> (Bonsai.graph @ local -> 'result Bonsai.t)
   -> ('extra, 'incoming) Handle.t

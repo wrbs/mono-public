@@ -16,20 +16,20 @@ let view
       <Skyline_dialog_v2.view
         ?test_selector
         %{Private_skyline_utility_classes.data_skyline_component "alert-dialog"}
+        ~size:%{`Md}
       >
-        <Skyline_dialog_v2.Section.title>
-          #{title}
-        </>
+        <Skyline_dialog_v2.Section.title>#{title}</>
         <Skyline_dialog_v2.Section.content>
           %{content}
         </>
-        <Skyline_dialog_v2.Section.footer style="flex-direction: row-reverse">
+        <Skyline_dialog_v2.Section.footer css="flex-direction: row-reverse">
           <Skyline_button_v2.view
             ~type_attr:%{Submit}
             ?test_selector:%{button_test_selector}
             ~intent:%{button_intent}
             ~on_click:%{close}
             autofocus=%{true}
+            ~size:%{`Md}
           >
             #{button_label}
           </>

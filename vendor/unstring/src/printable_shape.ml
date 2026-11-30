@@ -22,18 +22,40 @@ let rec of_grammar : type a. a Defs.Grammar.t -> t = function
   | Star_unit t -> Star (of_grammar t)
 ;;
 
-(* Flatten nested [Concat]s and merge adjacent [Terminal (Char c)] nodes into [Literal]s. *)
+let named_char_filters =
+  [ Char_filter.Digit; Alpha; Whitespace; Not Digit; Not Alpha; Not Whitespace ]
+;;
+
+let equivalent_char_filters a b =
+  List.for_all Char.all ~f:(fun c ->
+    Bool.equal (Char_filter.matches a c) (Char_filter.matches b c))
+;;
+
+let rec normalize_char_filter (t : Char_filter.t) =
+  match t with
+  | Fun _ ->
+    Option.value (List.find named_char_filters ~f:(equivalent_char_filters t)) ~default:t
+  | Not t -> Not (normalize_char_filter t)
+  | Any | Digit | Alpha | Whitespace | Char _ -> t
+;;
+
+(* Flatten nested [Concat]s and [Union]s, merge adjacent [Terminal (Char c)] nodes into
+   [Literal]s, and replace function filters equivalent to named filters. *)
 let normalize t =
   let rec flatten_concat (t : t) : t list =
     match t with
     | Concat ts -> List.concat_map ts ~f:flatten_concat
     | t -> [ normalize_one t ]
+  and flatten_union (t : t) : t list =
+    match t with
+    | Union ts -> List.concat_map ts ~f:flatten_union
+    | t -> [ normalize_one t ]
   and normalize_one (t : t) : t =
     match t with
     | Literal _ -> t
-    | Terminal _ -> t
+    | Terminal filter -> Terminal (normalize_char_filter filter)
     | Capture t -> Capture (normalize_one t)
-    | Union ts -> Union (List.map ts ~f:normalize_one)
+    | Union ts -> Union (List.concat_map ts ~f:flatten_union)
     | Star t -> Star (normalize_one t)
     | Concat _ ->
       let flat = flatten_concat t in

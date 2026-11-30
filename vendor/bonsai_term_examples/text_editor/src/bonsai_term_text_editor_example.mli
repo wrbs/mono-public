@@ -4,7 +4,7 @@ open Bonsai_term
 val app
   :  ?initial_keybindings:[ `Standard | `Vim | `Emacs ]
   -> dimensions:Dimensions.t Bonsai_term.Bonsai.t
-  -> local_ Bonsai_term.Bonsai.graph
+  -> Bonsai_term.Bonsai.graph @ local
   -> view:View.t Bonsai.t
      * handler:(Event.t -> Captured_or_ignored.t Bonsai_term.Effect.t) Bonsai.t
      * toggle_keybindings_mode:unit Effect.t Bonsai.t

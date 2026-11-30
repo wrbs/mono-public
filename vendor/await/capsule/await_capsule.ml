@@ -30,7 +30,7 @@ module Sync = struct
     module Create () = (val create_m ())
 
     let[@inline] with_lock s t ~f =
-      (Sync.Mutex.with_access s t ~f:(fun s access ->
+      (Sync.Mutex.with_access s t ~f:(fun #(s, access) ->
          { global = { aliased_many = f s access } }))
         .global
         .aliased_many
@@ -38,7 +38,7 @@ module Sync = struct
 
     let[@inline] with_lock_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
       match
-        Sync.Mutex.with_access_or_cancel s c t ~f:(fun s access ->
+        Sync.Mutex.with_access_or_cancel s c t ~f:(fun #(s, access) ->
           { global = { aliased_many = f s access } })
       with
       | Completed { global = { aliased_many = res } } -> Completed res
@@ -47,7 +47,7 @@ module Sync = struct
 
     module Poisoning = struct
       let[@inline] with_lock s t ~f =
-        (Sync.Mutex.with_access_poisoning s t ~f:(fun s access ->
+        (Sync.Mutex.with_access_poisoning s t ~f:(fun #(s, access) ->
            { global = { aliased_many = f s access } }))
           .global
           .aliased_many
@@ -55,7 +55,7 @@ module Sync = struct
 
       let[@inline] with_lock_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
         match
-          Sync.Mutex.with_access_or_cancel_poisoning s c t ~f:(fun s access ->
+          Sync.Mutex.with_access_or_cancel_poisoning s c t ~f:(fun #(s, access) ->
             { global = { aliased_many = f s access } })
         with
         | Completed { global = { aliased_many = res } } -> Completed res
@@ -98,14 +98,14 @@ module Sync = struct
     ;;
 
     let with_scoped s (P { mutex; data }) ~f =
-      (Mutex.Expert.with_password s mutex ~f:(fun sync password ->
+      (Mutex.Expert.with_password s mutex ~f:(fun #(sync, password) ->
          { aliased_many = f sync (Scoped.P #{ data; password }) }))
         .aliased_many
     ;;
 
     let with_scoped_or_cancel s c (P { mutex; data }) ~f : _ Await_kernel.Or_canceled.t =
       match
-        Mutex.Expert.with_password_or_cancel s c mutex ~f:(fun sync password ->
+        Mutex.Expert.with_password_or_cancel s c mutex ~f:(fun #(sync, password) ->
           { aliased_many = f sync (Scoped.P #{ data; password }) })
       with
       | Completed { aliased_many = res } -> Completed res
@@ -169,7 +169,7 @@ module Sync = struct
     module Create () = (val create_m ())
 
     let[@inline] with_write s t ~f =
-      (Sync.Rwlock.with_access s t ~f:(fun s access ->
+      (Sync.Rwlock.with_access s t ~f:(fun #(s, access) ->
          { global = { aliased = { many = f s access } } }))
         .global
         .aliased
@@ -178,7 +178,7 @@ module Sync = struct
 
     let[@inline] with_write_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
       match
-        Sync.Rwlock.with_access_or_cancel s c t ~f:(fun s access ->
+        Sync.Rwlock.with_access_or_cancel s c t ~f:(fun #(s, access) ->
           { global = { aliased = { many = f s access } } })
       with
       | Completed { global = { aliased = { many = res } } } -> Completed res
@@ -186,7 +186,7 @@ module Sync = struct
     ;;
 
     let[@inline] with_read s t ~f =
-      (Sync.Rwlock.with_access_shared s t ~f:(fun s access ->
+      (Sync.Rwlock.with_access_shared s t ~f:(fun #(s, access) ->
          { global = { aliased = { many = f s access } } }))
         .global
         .aliased
@@ -195,7 +195,7 @@ module Sync = struct
 
     let[@inline] with_read_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
       match
-        Sync.Rwlock.with_access_shared_or_cancel s c t ~f:(fun s access ->
+        Sync.Rwlock.with_access_shared_or_cancel s c t ~f:(fun #(s, access) ->
           { global = { aliased = { many = f s access } } })
       with
       | Completed { global = { aliased = { many = res } } } -> Completed res
@@ -204,7 +204,7 @@ module Sync = struct
 
     module Poisoning = struct
       let[@inline] with_write s t ~f =
-        (Sync.Rwlock.with_access_poisoning s t ~f:(fun s access ->
+        (Sync.Rwlock.with_access_poisoning s t ~f:(fun #(s, access) ->
            { global = { aliased = { many = f s access } } }))
           .global
           .aliased
@@ -213,7 +213,7 @@ module Sync = struct
 
       let[@inline] with_write_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
         match
-          Sync.Rwlock.with_access_or_cancel_poisoning s c t ~f:(fun s access ->
+          Sync.Rwlock.with_access_or_cancel_poisoning s c t ~f:(fun #(s, access) ->
             { global = { aliased = { many = f s access } } })
         with
         | Completed { global = { aliased = { many = res } } } -> Completed res
@@ -221,7 +221,7 @@ module Sync = struct
       ;;
 
       let[@inline] with_read s t ~f =
-        (Sync.Rwlock.with_access_shared_freezing s t ~f:(fun s access ->
+        (Sync.Rwlock.with_access_shared_freezing s t ~f:(fun #(s, access) ->
            { global = { aliased = { many = f s access } } }))
           .global
           .aliased
@@ -230,7 +230,7 @@ module Sync = struct
 
       let[@inline] with_read_or_cancel s c t ~f : _ Await_kernel.Or_canceled.t =
         match
-          Sync.Rwlock.with_access_shared_or_cancel_freezing s c t ~f:(fun s access ->
+          Sync.Rwlock.with_access_shared_or_cancel_freezing s c t ~f:(fun #(s, access) ->
             { global = { aliased = { many = f s access } } })
         with
         | Completed { global = { aliased = { many = res } } } -> Completed res
@@ -274,14 +274,14 @@ module Sync = struct
     ;;
 
     let with_scoped s (P { rwlock; data }) ~f =
-      (Rwlock.Expert.with_password s rwlock ~f:(fun sync password ->
+      (Rwlock.Expert.with_password s rwlock ~f:(fun #(sync, password) ->
          { aliased_many = f sync (Scoped.P #{ password; data }) }))
         .aliased_many
     ;;
 
     let with_scoped_or_cancel s c (P { rwlock; data }) ~f : _ Await_kernel.Or_canceled.t =
       match
-        Rwlock.Expert.with_password_or_cancel s c rwlock ~f:(fun sync password ->
+        Rwlock.Expert.with_password_or_cancel s c rwlock ~f:(fun #(sync, password) ->
           { aliased_many = f sync (Scoped.P #{ password; data }) })
       with
       | Completed { aliased_many = res } -> Completed res
@@ -313,9 +313,13 @@ module Sync = struct
       = "%identity"
 
     let with_scoped_shared s (P { rwlock; data }) ~f =
-      (Rwlock.Expert.with_password_shared s rwlock ~f:(fun sync password ->
-         { aliased_many = f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
-         }))
+      (Rwlock.Expert.with_password_shared
+         s
+         rwlock
+         ~f:(fun #(sync, { modal = password }) ->
+           { aliased_many =
+               f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
+           }))
         .aliased_many
     ;;
 
@@ -323,9 +327,14 @@ module Sync = struct
       : _ Await_kernel.Or_canceled.t
       =
       match
-        Rwlock.Expert.with_password_shared_or_cancel s c rwlock ~f:(fun sync password ->
-          { aliased_many = f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
-          })
+        Rwlock.Expert.with_password_shared_or_cancel
+          s
+          c
+          rwlock
+          ~f:(fun #(sync, { modal = password }) ->
+            { aliased_many =
+                f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
+            })
       with
       | Completed { aliased_many = res } -> Completed res
       | Canceled -> Canceled
@@ -345,7 +354,7 @@ module Sync = struct
       ;;
 
       let with_scoped s (P { rwlock; data }) ~f =
-        (Rwlock.Expert.with_password_poisoning s rwlock ~f:(fun sync password ->
+        (Rwlock.Expert.with_password_poisoning s rwlock ~f:(fun #(sync, password) ->
            { aliased_many = f sync (Scoped.P #{ password; data }) }))
           .aliased_many
       ;;
@@ -357,7 +366,7 @@ module Sync = struct
             s
             c
             rwlock
-            ~f:(fun sync password ->
+            ~f:(fun #(sync, password) ->
               { aliased_many = f sync (Scoped.P #{ password; data }) })
         with
         | Completed { aliased_many = res } -> Completed res
@@ -377,10 +386,13 @@ module Sync = struct
       ;;
 
       let with_scoped_shared s (P { rwlock; data }) ~f =
-        (Rwlock.Expert.with_password_shared s rwlock ~f:(fun sync password ->
-           { aliased_many =
-               f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
-           }))
+        (Rwlock.Expert.with_password_shared
+           s
+           rwlock
+           ~f:(fun #(sync, { modal = password }) ->
+             { aliased_many =
+                 f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
+             }))
           .aliased_many
       ;;
 
@@ -392,7 +404,7 @@ module Sync = struct
             s
             c
             rwlock
-            ~f:(fun sync password ->
+            ~f:(fun #(sync, { modal = password }) ->
               { aliased_many =
                   f sync (Scoped.Shared.P #{ password; data = wrap_shared data })
               })

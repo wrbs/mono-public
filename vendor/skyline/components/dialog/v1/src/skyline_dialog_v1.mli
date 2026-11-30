@@ -46,9 +46,9 @@ val component
   -> ?position:Position.t Bonsai.t
   -> ?padding:Css_gen.Length.t Bonsai.t
   -> ?restore_focus_on_close:Restore_focus_on_close.t Bonsai.t
-  -> (local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
+  -> (Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
   -> close:unit Effect.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> unit
 
 (** Render a modal view that can be opened by running the returned effect, and closed by
@@ -60,13 +60,13 @@ val effect
   -> ?close_on_click_outside:bool Bonsai.t
   -> ?close_on_esc:bool Bonsai.t
   -> ?restore_focus_on_close:Restore_focus_on_close.t Bonsai.t
-  -> (close:unit Effect.t Bonsai.t -> local_ Bonsai.graph -> Vdom.Node.t Bonsai.t)
-  -> local_ Bonsai.graph
+  -> (close:unit Effect.t Bonsai.t -> Bonsai.graph @ local -> Vdom.Node.t Bonsai.t)
+  -> Bonsai.graph @ local
   -> unit Effect.t Bonsai.t
 
 (** Render an alert dialog with the given title and message. *)
 val alert
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (?intent:Skyline_theme_v1.Color.t
       -> ?button_label:string
       -> title:string
@@ -77,7 +77,7 @@ val alert
 (** Render a confirm dialog. If the user dismissed the dialog this returns [false],
     otherwise this returns [true]. *)
 val confirm
-  :  local_ Bonsai.graph
+  :  Bonsai.graph @ local
   -> (?intent:Skyline_theme_v1.Color.t
       -> ?cancel_label:string
       -> ?confirm_label:string

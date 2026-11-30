@@ -1,7 +1,3 @@
-((basement v0.18~preview.130.106+341)
- (((sed -ib -e s/caml_state/Caml_state/ src/stubs.c) :if "os = \"macos\"")
-  (dune build -p (name) -j (jobs))))
-
 ((cmarkit 0.3.0+ox)
  ((
    ocaml
@@ -12,13 +8,30 @@
    --with-cmdliner
    %{cmdliner:installed}%)))
 
-((dune-rpc 3.20.2+ox)
+((dune 3.22.2+ox)
+ ((ocaml boot/bootstrap.ml -j (jobs))
+  (./_boot/dune.exe
+   build
+   dune.install
+   --release
+   --profile
+   dune-bootstrap
+   -j
+   (jobs))))
+
+((dune-rpc 3.22.2+ox)
  (((dune subst) :if dev)
   (rm -rf vendor/csexp)
   (rm -rf vendor/pp)
   (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
 
-((dyn 3.20.2+ox)
+((dyn 3.22.2+ox)
+ (((dune subst) :if dev)
+  (rm -rf vendor/csexp)
+  (rm -rf vendor/pp)
+  (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
+
+((fs-io 3.22.2+ox)
  (((dune subst) :if dev)
   (rm -rf vendor/csexp)
   (rm -rf vendor/pp)
@@ -41,31 +54,25 @@
     (@runtest :if with-test)
     (@doc     :if with-doc))))
 
-((merlin-lib 5.2.1-502+ox2)
- ((
-   sh
-   -exc
-   "cd external/merlin && dune build -p %{name}% -j %{jobs}% @install && cp %{name}%.install ../.. && ln -sfn external/merlin/_build ../../_build")))
-
-((ocaml-index 1.1+ox2)
- ((
-   sh
-   -exc
-   "cd external/merlin && dune build -p %{name}% -j %{jobs}% @install && cp %{name}%.install ../.. && ln -sfn external/merlin/_build ../../_build")))
-
-((ocamlc-loc 3.20.2+ox)
+((ocamlc-loc 3.22.2+ox)
  (((dune subst) :if dev)
   (rm -rf vendor/csexp)
   (rm -rf vendor/pp)
   (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
 
-((ordering 3.20.2+ox)
+((ordering 3.22.2+ox)
  (((dune subst) :if dev)
   (rm -rf vendor/csexp)
   (rm -rf vendor/pp)
   (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
 
-((stdune 3.20.2+ox1)
+((stdune 3.22.2+ox)
+ (((dune subst) :if dev)
+  (rm -rf vendor/csexp)
+  (rm -rf vendor/pp)
+  (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
+
+((top-closure 3.22.2+ox)
  (((dune subst) :if dev)
   (rm -rf vendor/csexp)
   (rm -rf vendor/pp)
@@ -84,42 +91,13 @@
    --with-cmdliner
    %{cmdliner:installed}%)))
 
-((zarith 1.12+ox3)
- (((./configure)
-   :if
-   "os != \"openbsd\" & os != \"freebsd\" & os != \"macos\"")
-  ((sh
-    -exc
-    "LDFLAGS=\"$LDFLAGS -L/usr/local/lib\" CFLAGS=\"$CFLAGS -I/usr/local/include\" ./configure")
-   :if
-   "os = \"openbsd\" | os = \"freebsd\"")
-  ((sh
-    -exc
-    "LDFLAGS=\"$LDFLAGS -L/opt/local/lib -L/usr/local/lib\" CFLAGS=\"$CFLAGS -I/opt/local/include -I/usr/local/include\" ./configure")
-   :if
-   "os = \"macos\" & os-distribution != \"homebrew\"")
-  ((sh
-    -exc
-    "LDFLAGS=\"$LDFLAGS -L/opt/local/lib -L/usr/local/lib\" CFLAGS=\"$CFLAGS -I/opt/local/include -I/usr/local/include\" ./configure")
-   :if
-   "os = \"macos\" & os-distribution = \"homebrew\" & arch = \"x86_64\"")
-  ((sh
-    -exc
-    "LDFLAGS=\"$LDFLAGS -L/opt/homebrew/lib\" CFLAGS=\"$CFLAGS -I/opt/homebrew/include\" ./configure")
-   :if
-   "os = \"macos\" & os-distribution = \"homebrew\" & arch = \"arm64\"")
-  ((make))))
+((zarith 1.14+ox1) ((./configure) ((make))))
 
-((dune 3.24.2)
- ((ocaml boot/bootstrap.ml -j (jobs))
-  (./_boot/dune.exe
-   build
-   dune.install
-   --release
-   --profile
-   dune-bootstrap
-   -j
-   (jobs))))
+((dune-build-info 3.20.2)
+ (((dune subst) :if dev)
+  (rm -rf vendor/csexp)
+  (rm -rf vendor/pp)
+  (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))
 
 ((react 1.2.2) ((ocaml pkg/pkg.ml build --dev-pkg %{dev}%)))
 
@@ -134,3 +112,9 @@
    %{uutf:installed}%
    --with-cmdliner
    %{cmdliner:installed}%)))
+
+((xdg 3.20.2)
+ (((dune subst) :if dev)
+  (rm -rf vendor/csexp)
+  (rm -rf vendor/pp)
+  (dune build -p (name) -j (jobs) @install (@doc :if with-doc))))

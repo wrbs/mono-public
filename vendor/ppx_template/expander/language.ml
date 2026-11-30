@@ -531,6 +531,16 @@ module Typed = struct
       | _ -> false
     ;;
 
+    module Defaultness = struct
+      type t =
+        | Actual_default (* Actual defaults in the mode/kind system. *)
+        | Default_for_standard_mangling
+        (* The special case of [[@kind value_or_null]] is mangled as default for pragmatic
+           reasons. [[@kind.explicit_plus_unmangled value_or_null]] is not treated as
+           default. *)
+        | Not_a_default (* Values that are not a default for any purpose. *)
+    end
+
     let defaultness : type a. a Type.non_tuple t -> Defaultness.t =
       fun value ->
       if is_actual_default value
@@ -538,6 +548,17 @@ module Typed = struct
       else if is_default_for_standard_mangling value
       then Default_for_standard_mangling
       else Not_a_default
+    ;;
+
+    let all_default Explicitness.With.{ explicitness; what = values } =
+      List.for_all values ~f:(fun (Basic.P value) ->
+        match defaultness value with
+        | Actual_default -> true
+        | Not_a_default -> false
+        | Default_for_standard_mangling ->
+          (match explicitness with
+           | Explicit_plus_unmangled -> false
+           | Explicit | Drop_axis_if_all_defaults -> true))
     ;;
 
     let rec to_node
@@ -551,9 +572,7 @@ module Typed = struct
          | Non_tuple Modality -> Modality { txt = Modality ident; loc }
          | Non_tuple Kind ->
            Jkind_annotation
-             { pjka_desc = Pjk_abbreviation ({ txt = Lident ident; loc }, [])
-             ; pjka_loc = loc
-             }
+             { pjka_desc = Pjk_abbreviation { txt = Lident ident; loc }; pjka_loc = loc }
          | Non_tuple Alloc -> Alloc
          | Non_tuple Synchro -> Synchro)
       | Kind_product kinds ->
@@ -649,9 +668,9 @@ module Typed = struct
     let rec of_parsetree_jkind
       : jkind_annotation -> ((Type.kind, _) Expression.t, string loc) result
       = function
-      | { pjka_desc = Pjk_abbreviation ({ txt = Lident ident; _ }, []); _ } ->
+      | { pjka_desc = Pjk_abbreviation { txt = Lident ident; _ }; _ } ->
         Ok (Identifier { ident; type_ = Non_tuple Kind })
-      | { pjka_desc = Pjk_abbreviation (_, _ :: _); pjka_loc } ->
+      | { pjka_desc = Pjk_operator _; pjka_loc } ->
         Error { loc = pjka_loc; txt = "no kind modifiers" }
       | { pjka_desc = Pjk_mod (jkind, mode :: modes); _ } ->
         let modes =

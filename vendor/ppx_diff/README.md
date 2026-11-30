@@ -1,5 +1,4 @@
-ppx_diff
-========
+# ppx_diff
 
 Generation of diffs and update functions for ocaml types.
 
@@ -361,6 +360,46 @@ Again the `Entry_diff.t` entries in `Diff.t` must be sorted and unique, and agai
 
 Tuples of size greater than `6` are not supported, but this can be trivially extended as
 the `Tuple` modules are generated using cinaps.
+
+### Labeled tuples
+
+Labeled and partially labeled tuples are also supported.
+
+<!--BEGIN generated_sig-->
+```ocaml
+type t = x1:X.t * Y.t * x2:X.t [@@deriving diff]
+
+module Diff : sig
+  type t =
+    ( ([ `x1 ], X.Diff.t) Labeled_element.t
+    , Y.Diff.t
+    , ([ `x2 ], X.Diff.t) Labeled_element.t )
+    Tuple3.Local.Diff.t
+end
+```
+<!--END-->
+
+For labeled positions, the diff payload is wrapped in `Diffable.Tuples.Labeled_element.t`,
+which is a zero-runtime wrapper and a hack around the fact that OCaml doesn't have labeled
+singletons.
+
+This gives the type system a phantom label for each labeled position, so two positions
+with the same underlying diff type but different labels are not interchangeable. Unlabeled
+positions stay raw.
+
+
+<!--BEGIN generated_sig-->
+```ocaml
+module Labeled_element : sig
+  type ('label, 'a) t 
+
+  val create : 'label -> 'a -> ('label, 'a) t
+  val value : 'label -> ('label, 'a) t -> 'a
+end
+```
+<!--END-->
+
+A `Labeled_element's` sexp representation is `(~ <payload>)`.
 
 ## Constructors
 

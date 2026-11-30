@@ -1,8 +1,8 @@
-# Bonsai Docs: How To
+# How To
 
 These are intended to be standalone guides, which you should read as
 needed. Reading the [Quick
 Start](https://github.com/janestreet/bonsai_web/blob/master/docs/quick_start.md)
-and [Thinking in
-Bonsai](https://github.com/janestreet/bonsai_web/blob/master/docs/thinking_in_bonsai.md)
+and [the Bonsai
+Guide](https://github.com/janestreet/bonsai_web/blob/master/docs/guide/fundamentals.md)
 is a prerequisite.

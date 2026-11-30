@@ -38,7 +38,8 @@ module Definitions = struct
     type t
     [@@deriving equal ~localize, compare ~localize, hash, sexp_grammar, stable_witness]
 
-    include Stable_comparable.V1 with type t := t
+    include%template Stable_comparable.V1 [@mode local] with type t := t
+
     include Hashable.Stable.V1.S with type key := t
   end
 
@@ -71,7 +72,7 @@ module type Common = sig @@ portable
   end
 
   (** For internal use. Defines new path types. *)
-  module Make (T : Types.Type) (Basis : Basis) : sig @@ portable
+  module (Make @@ nonportable) (T : Types.Type) (Basis : Basis) : sig @@ portable
     include S with module Type := T
     module Stable : Stable with module Type := T
   end

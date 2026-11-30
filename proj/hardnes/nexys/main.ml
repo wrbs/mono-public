@@ -3,7 +3,6 @@ open! Hardcaml
 
 open struct
   open Hardcaml_hobby_boards
-  module Board = Board
   module Nexys = Nexys_a7_100t
 end
 

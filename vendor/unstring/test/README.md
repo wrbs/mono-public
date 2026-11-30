@@ -24,6 +24,7 @@ Quickcheck tests using `Blueprint` to generate random parser trees. Each test
 declares a pair of constructions (`lhs` and `rhs`) that should produce
 identical parse results on all inputs. Covers:
 - Applicative laws (associativity, left/right identity, naturality)
+- Choice flattening/associativity
 - Functor laws (identity, composition)
 - Constructor equivalences (`star ≡ multiple`, `star ≡ fold`, `multiple ≡ fold`,
   `list ≡ fold + rev`, `capture ≡ capture'`, `lit ≡ char-by-char`)

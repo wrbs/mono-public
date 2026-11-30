@@ -1,7 +1,5 @@
 open StdLabels
 
-let compunit_name cu = cu.Cmo_format.cu_name |> Compilation_unit.name |> Compilation_unit.Name.to_string
-
 let units fn =
   (* The cma format is documented in typing/cmo_format.mli in the compiler sources *)
   let ic = open_in_bin fn in
@@ -13,5 +11,6 @@ let units fn =
   let toc = (input_value ic : Cmo_format.library) in
   close_in ic;
 
-  List.map toc.lib_units ~f:compunit_name
+  List.map toc.lib_units
+    ~f:(fun Cmo_format.{ cu_name; _ } -> Compunit_name.of_cu_name cu_name)
   |> List.sort ~cmp:String.compare

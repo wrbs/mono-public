@@ -1,6 +1,7 @@
 (library
  (name bonsai_term_tree_view_example)
  (public_name bonsai_term_examples.tree_view)
- (libraries async bonsai_term bonsai_term_components.tree_view core)
+ (libraries bonsai_term_devtools_kernel async bonsai_term
+   bonsai_term_components.tree_view core)
  (preprocess
   (pps ppx_jane bonsai.ppx_bonsai)))

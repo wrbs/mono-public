@@ -9,12 +9,12 @@ module type S = sig @@ portable
 
   (** ['k t] is the type of a condition variable associated with the capsule ['k]. This
       condition may only be used with the matching ['k lock]. *)
-  type 'k t : value mod contended forkable many portable unyielding
+  type 'k t : sync_data
 
   module Wait : sig
     (** A value of type ['k Condition.Wait.t] provides the local ability to wait on a
         condition variable associated with the capsule ['k] *)
-    type 'k t : value mod non_float portable with 'k lock
+    type 'k t : value non_float mod aliased portable with 'k lock @@ aliased
 
     (** [release_temporarily cw key ~f] temporarily releases the lock associated with
         [cw], runs [f] with the lock {i not} held, re-acquires the lock, and then returns
@@ -27,7 +27,7 @@ module type S = sig @@ portable
         @raise Terminated if [w] is terminated before the lock is reacquired. *)
     val%template release_temporarily
       :  'k t @ local
-      -> 'k Capsule.Key.t @ unique
+      -> 'k Capsule.Key.t @ local unique
       -> f:(Await.t @ local -> 'a @ l once unique) @ local once
       -> #('a * 'k Capsule.Key.t) @ l once unique
     [@@mode l = (global, local)]
@@ -55,7 +55,7 @@ module type S = sig @@ portable
   val wait
     :  'k Wait.t @ local
     -> 'k t @ local
-    -> 'k Capsule.Key.t @ unique
+    -> 'k Capsule.Key.t @ local unique
     -> 'k Capsule.Key.t @ unique
 
   (** [signal t] wakes up one waiter on the condition variable [t], if there is one. If
@@ -82,10 +82,10 @@ module type S_private = sig @@ portable
 
   (** This function must be called with the lock held, and takes the key to prove that *)
   val%template with_wait
-    : ('r : value_or_null).
+    : ('r : value_or_null) 'k.
     Await.t @ local
     -> 'k lock @ local
-    -> 'k Capsule.Key.t @ unique
+    -> 'k Capsule.Key.t @ local unique
     -> ('k Wait.t @ local -> 'k Capsule.Key.t @ unique -> 'r @ l once unique) @ local once
     -> 'r @ l once unique
   [@@mode l = (global, local)]

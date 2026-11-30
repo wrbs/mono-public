@@ -1,0 +1,5 @@
+(library
+ (name sockaddr_unix_test)
+ (libraries core core_unix expect_test_helpers_core sockaddr sockaddr_unix)
+ (preprocess
+  (pps ppx_jane -compare-require-explicit-locality)))

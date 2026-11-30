@@ -1,5 +1,4 @@
 open Import
-open Decoder
 module Versioned_file = Dune_sexp.Versioned_file
 module Execution_parameters = Dune_engine.Execution_parameters
 module Compound_user_error = Dune_rpc_private.Compound_user_error
@@ -42,6 +41,7 @@ module Implicit_transitive_deps = struct
     ;;
 
     let decode =
+      let open Decoder in
       let check ver = Syntax.since Stanza.syntax ver in
       enum'
         [ "true", check (1, 7) >>> return Enabled
@@ -73,6 +73,7 @@ type t =
   ; dune_version : Syntax.Version.t
   ; info : Package_info.t
   ; packages : Package.t Package.Name.Map.t
+  ; exclusive_dir_packages : Package_id.t Path.Source.Map.t
   ; stanza_parser : Stanza.t list Decoder.t
   ; project_file : Path.Source.t option
   ; extension_args : Univ_map.t
@@ -103,9 +104,9 @@ let get () = Decoder.get key
 
 let get_exn () =
   get ()
-  >>| function
-  | Some t -> t
-  | None -> Code_error.raise "Current project is unset" []
+  |> Decoder.map ~f:(function
+    | Some t -> t
+    | None -> Code_error.raise "Current project is unset" [])
 ;;
 
 let equal : t -> t -> bool = ( == )
@@ -114,7 +115,19 @@ let packages t = t.packages
 let name t = t.name
 let version t = t.version
 let root t = t.root
-let stanza_parser t = Decoder.set key t t.stanza_parser
+
+let stanza_parser t ~dir =
+  let mask = Package_mask.package_env ~dir ~packages:t.exclusive_dir_packages in
+  let parser = Decoder.set key t t.stanza_parser in
+  Decoder.set Package_mask.key mask parser
+;;
+
+let exclusive_package t ~dir =
+  match Package_mask.package_env ~dir ~packages:t.exclusive_dir_packages with
+  | Inside_package p -> Some p
+  | Forbidden_packages _ -> None
+;;
+
 let file t = t.project_file
 
 let implicit_transitive_deps t ocaml_version =
@@ -162,6 +175,7 @@ let to_dyn
       ; expand_aliases_in_sandbox
       ; opam_file_location
       ; including_hidden_packages = _
+      ; exclusive_dir_packages = _
       }
   =
   let open Dyn in
@@ -214,12 +228,14 @@ include Versioned_file.Make (struct
     type t = Stanza.Parser.t list
   end)
 
+let workspace_instance ~syntax ~version = { Lang.Instance.syntax; version; data = [] }
+
 let default_dune_language_version =
   ref (Syntax.greatest_supported_version_exn Stanza.syntax)
 ;;
 
 let get_dune_lang () =
-  { (Lang.get_exn "dune") with version = !default_dune_language_version }
+  { (Lang.get_exn Syntax.Name.dune) with version = !default_dune_language_version }
 ;;
 
 module Extension = struct
@@ -247,7 +263,7 @@ module Extension = struct
 
   (* CR-someday amokhov: convert this mutable table to a memoized function,
      which depends on the contents of dune files that declare extensions. *)
-  let extensions = Table.create (module String) 32
+  let extensions = Table.create (module Syntax.Name) 32
 
   let register syntax stanzas arg_to_dyn =
     let name = Syntax.name syntax in
@@ -255,8 +271,8 @@ module Extension = struct
     then
       Code_error.raise
         "Dune_project.Extension.register: already registered"
-        [ "name", Dyn.string name ];
-    let key = Univ_map.Key.create ~name arg_to_dyn in
+        [ "name", Syntax.Name.to_dyn name ];
+    let key = Univ_map.Key.create ~name:(Syntax.Name.to_string name) arg_to_dyn in
     let ext = { syntax; stanzas; key } in
     Table.add_exn extensions name (Extension (Packed ext));
     key
@@ -268,6 +284,7 @@ module Extension = struct
 
   let register_unit syntax stanzas =
     let unit_stanzas =
+      let open Decoder in
       let+ r = stanzas in
       (), r
     in
@@ -282,11 +299,14 @@ module Extension = struct
   let instantiate ~dune_lang_ver ~loc ~parse_args (name_loc, name) (ver_loc, ver) =
     match Table.find extensions name with
     | None ->
+      let name = Syntax.Name.to_string name in
+      let candidates = Table.keys extensions |> List.map ~f:Syntax.Name.to_string in
       User_error.raise
         ~loc:name_loc
         [ Pp.textf "Unknown extension %S." name ]
-        ~hints:(User_message.did_you_mean name ~candidates:(Table.keys extensions))
+        ~hints:(User_message.did_you_mean name ~candidates)
     | Some (Deleted_in v) ->
+      let name = Syntax.Name.to_string name in
       User_error.raise
         ~loc
         [ Pp.textf
@@ -305,74 +325,103 @@ module Extension = struct
 
   let automatic ~explicitly_selected : automatic list =
     Table.foldi extensions ~init:[] ~f:(fun name extension acc ->
-      match String.Map.find explicitly_selected name with
+      match Syntax.Name.Map.find explicitly_selected name with
       | Some instance -> Selected instance :: acc
       | None ->
         (match extension with
          | Deleted_in _ -> acc
          | Extension e -> Not_selected e :: acc))
   ;;
+
+  let explicit_extensions_map explicit_extensions =
+    match
+      Syntax.Name.Map.of_list
+        (List.map explicit_extensions ~f:(fun (e : instance) ->
+           let syntax =
+             let (Packed e) = e.extension in
+             e.syntax
+           in
+           Syntax.name syntax, e))
+    with
+    | Error (name, _, ext) ->
+      let name = Syntax.Name.to_string name in
+      User_error.raise
+        ~loc:ext.loc
+        [ Pp.textf "Extension %S specified for the second time." name ]
+    | Ok map -> map
+  ;;
+
+  let parse_extensions ~lang_version =
+    let open Decoder in
+    let* explicit_extensions =
+      multi_field
+        "using"
+        (let+ loc = loc
+         and+ name = located Syntax.Name.decode
+         and+ ver = located Syntax.Version.decode
+         and+ parse_args = capture in
+         (* We don't parse the arguments quite yet as we want to set the
+          version of extensions before parsing them. *)
+         instantiate ~dune_lang_ver:lang_version ~loc ~parse_args name ver)
+    in
+    String_with_vars.set_decoding_env
+      (let extensions =
+         List.map explicit_extensions ~f:(fun (instance : instance) ->
+           let (Packed { syntax; _ }) = instance.extension in
+           syntax, instance.version)
+       in
+       Pform.Env.initial ~stanza:lang_version ~extensions)
+    @@
+    let explicit_extensions_map = explicit_extensions_map explicit_extensions in
+    return (explicit_extensions_map, explicit_extensions)
+  ;;
 end
 
 module Melange_syntax = struct
-  let name = "melange"
+  let name = Syntax.Name.parse "melange"
 end
 
-let explicit_extensions_map explicit_extensions =
-  match
-    String.Map.of_list
-      (List.map explicit_extensions ~f:(fun (e : Extension.instance) ->
-         let syntax =
-           let (Packed e) = e.extension in
-           e.syntax
-         in
-         Syntax.name syntax, e))
-  with
-  | Error (name, _, ext) ->
-    User_error.raise
-      ~loc:ext.loc
-      [ Pp.textf "Extension %S specified for the second time." name ]
-  | Ok map -> map
+let make_parsing_context ~(lang : Lang.Instance.t) extensions =
+  let init =
+    let init = Univ_map.singleton (Syntax.key lang.syntax) (Active lang.version) in
+    let extensions =
+      List.fold_left extensions ~init:[] ~f:(fun acc (ext : Extension.automatic) ->
+        match ext with
+        | Not_selected _ -> acc
+        | Selected ext ->
+          let syntax =
+            let (Extension.Packed ext) = ext.extension in
+            ext.syntax
+          in
+          (syntax, ext.version) :: acc)
+    in
+    Univ_map.set
+      init
+      String_with_vars.decoding_env_key
+      (Pform.Env.initial ~stanza:lang.version ~extensions)
+  in
+  List.fold_left extensions ~init ~f:(fun acc (ext : Extension.automatic) ->
+    let syntax =
+      let (Extension.Packed ext) =
+        match ext with
+        | Selected e -> e.extension
+        | Not_selected e -> e
+      in
+      ext.syntax
+    in
+    let status : Syntax.Key.t =
+      match ext with
+      | Selected ext -> Active ext.version
+      | Not_selected (Packed e) ->
+        Inactive { lang = e.syntax; dune_lang_ver = lang.version }
+    in
+    Univ_map.set acc (Syntax.key syntax) status)
 ;;
 
 let interpret_lang_and_extensions ~(lang : Lang.Instance.t) ~explicit_extensions =
+  let explicit_extensions = Extension.explicit_extensions_map explicit_extensions in
   let extensions = Extension.automatic ~explicitly_selected:explicit_extensions in
-  let parsing_context =
-    let init =
-      let init = Univ_map.singleton (Syntax.key lang.syntax) (Active lang.version) in
-      let extensions =
-        List.fold_left extensions ~init:[] ~f:(fun acc (ext : Extension.automatic) ->
-          match ext with
-          | Not_selected _ -> acc
-          | Selected ext ->
-            let syntax =
-              let (Extension.Packed ext) = ext.extension in
-              ext.syntax
-            in
-            (syntax, ext.version) :: acc)
-      in
-      Univ_map.set
-        init
-        String_with_vars.decoding_env_key
-        (Pform.Env.initial ~stanza:lang.version ~extensions)
-    in
-    List.fold_left extensions ~init ~f:(fun acc (ext : Extension.automatic) ->
-      let syntax =
-        let (Extension.Packed ext) =
-          match ext with
-          | Selected e -> e.extension
-          | Not_selected e -> e
-        in
-        ext.syntax
-      in
-      let status : Syntax.Key.t =
-        match ext with
-        | Selected ext -> Active ext.version
-        | Not_selected (Packed e) ->
-          Inactive { lang = e.syntax; dune_lang_ver = lang.version }
-      in
-      Univ_map.set acc (Syntax.key syntax) status)
-  in
+  let parsing_context = make_parsing_context ~lang extensions in
   let extension_args, extension_stanzas =
     List.fold_left
       extensions
@@ -381,7 +430,6 @@ let interpret_lang_and_extensions ~(lang : Lang.Instance.t) ~explicit_extensions
         match ext with
         | Not_selected (Packed e) ->
           let stanzas =
-            let open Decoder in
             let stanzas =
               match Syntax.greatest_supported_version e.syntax with
               | None -> []
@@ -395,21 +443,26 @@ let interpret_lang_and_extensions ~(lang : Lang.Instance.t) ~explicit_extensions
                     (Syntax.key e.syntax)
                     (Active greatest_supported_version)
                 in
-                parse (enter e.stanzas) parsing_context (List (Loc.of_pos __POS__, []))
+                Decoder.parse
+                  (Decoder.enter e.stanzas)
+                  parsing_context
+                  (List (Loc.of_pos __POS__, []))
                 |> snd
             in
             List.map stanzas ~f:(fun (name, _) ->
               ( name
-              , let+ _ = Syntax.get_exn e.syntax in
-                (* The above [get_exn] will raise because the extension is
+              , Syntax.get_exn e.syntax
+                |> Decoder.map ~f:(fun _ ->
+                  (* The above [get_exn] will raise because the extension is
                    inactive *)
-                assert false ))
+                  assert false) ))
           in
           args_acc, stanzas :: stanzas_acc
         | Selected instance ->
           let (Packed e) = instance.extension in
           let args_acc, stanzas =
             let args =
+              let open Decoder in
               let+ arg, stanzas = Decoder.set_many parsing_context e.stanzas in
               Univ_map.set args_acc e.key arg, stanzas
             in
@@ -417,8 +470,10 @@ let interpret_lang_and_extensions ~(lang : Lang.Instance.t) ~explicit_extensions
           in
           args_acc, stanzas :: stanzas_acc)
   in
-  let stanzas = List.concat (lang.data :: extension_stanzas) in
-  let stanza_parser = Decoder.(set_many parsing_context (sum stanzas)) in
+  let stanza_parser =
+    let stanzas = List.concat (lang.data :: extension_stanzas) in
+    Decoder.(set_many parsing_context (sum stanzas))
+  in
   parsing_context, stanza_parser, extension_args
 ;;
 
@@ -480,11 +535,30 @@ let default_name ~dir ~(packages : Package.t Package.Name.Map.t) =
     Dune_project_name.named loc (Package.Name.to_string name)
 ;;
 
+let make_exclusive_dir_packages packages =
+  match
+    Package.Name.Map.values packages
+    |> List.filter_map ~f:(fun package ->
+      Package.exclusive_dir package
+      |> Option.map ~f:(fun (loc, dir) -> loc, dir, Package.id package))
+    |> Path.Source.Map.of_list_map ~f:(fun (_loc, dir, id) -> dir, id)
+  with
+  | Ok s -> s
+  | Error (dir, (loc, _, _), (_, _, id)) ->
+    User_error.raise
+      ~loc
+      [ Pp.textf
+          "package %s is already defined in %S"
+          (Path.Source.to_string_maybe_quoted dir)
+          (Package.Name.to_string id.name)
+      ]
+;;
+
 let infer ~dir info packages =
   let lang = get_dune_lang () in
   let name = default_name ~dir ~packages in
   let parsing_context, stanza_parser, extension_args =
-    interpret_lang_and_extensions ~lang ~explicit_extensions:String.Map.empty
+    interpret_lang_and_extensions ~lang ~explicit_extensions:[]
   in
   let implicit_transitive_deps = Implicit_transitive_deps.Stanza.default ~lang in
   let wrapped_executables = wrapped_executables_default ~lang in
@@ -525,6 +599,7 @@ let infer ~dir info packages =
   ; expand_aliases_in_sandbox
   ; opam_file_location
   ; including_hidden_packages = packages
+  ; exclusive_dir_packages = make_exclusive_dir_packages packages
   }
 ;;
 
@@ -567,9 +642,10 @@ let encode : t -> Dune_sexp.t list =
       ; expand_aliases_in_sandbox
       ; opam_file_location = _
       ; including_hidden_packages = _
+      ; exclusive_dir_packages = _
       } ->
   let open Encoder in
-  let lang = Lang.get_exn "dune" in
+  let lang = Lang.get_exn Syntax.Name.dune in
   let flags =
     let flag name value default =
       if Bool.equal value (default ~lang) then None else Some (constr name bool value)
@@ -685,11 +761,14 @@ let set_parsing_context t parser =
 ;;
 
 let wrapped_executables t = t.wrapped_executables
-let map_workspace_root t = t.map_workspace_root
 let executables_implicit_empty_intf t = t.executables_implicit_empty_intf
 let accept_alternative_dune_file_name t = t.accept_alternative_dune_file_name
-let () = Extension.register_simple Action.Action_plugin.syntax (return [])
-let dune_site_extension = Extension.register_unit Site.dune_site_syntax (return [])
+let () = Extension.register_simple Action.Action_plugin.syntax (Decoder.return [])
+
+let dune_site_extension =
+  Extension.register_unit Site.dune_site_syntax (Decoder.return [])
+;;
+
 let strict_package_deps t = t.strict_package_deps
 let allow_approximate_merlin t = t.allow_approximate_merlin
 let cram t = t.cram
@@ -738,19 +817,17 @@ let make_packages
      let main_message =
        [ Pp.textf "Package name %s is defined twice:" (Package.Name.to_string name) ]
      in
-     let annots =
+     let compound =
        let message loc =
          User_message.make
            ~loc
            [ Pp.textf "package named %s" (Package.Name.to_string name) ]
        in
        let related = [ message loc1; message loc2 ] in
-       User_message.Annots.singleton
-         Compound_user_error.annot
-         [ Compound_user_error.make ~main:(User_message.make main_message) ~related ]
+       [ Compound_user_error.make ~main:(User_message.make main_message) ~related ]
      in
      User_error.raise
-       ~annots
+       ~compound
        (main_message
         @ [ Pp.textf "- %s" (Loc.to_file_colon_line loc1)
           ; Pp.textf "- %s" (Loc.to_file_colon_line loc2)
@@ -841,183 +918,185 @@ let parse_packages
 ;;
 
 let parse ~dir ~(lang : Lang.Instance.t) ~file =
-  String_with_vars.set_decoding_env
-    (Pform.Env.initial ~stanza:lang.version ~extensions:[])
-  @@ fields
-  @@ let+ name = field_o "name" Dune_project_name.decode
-     and+ version = field_o "version" Package_version.decode
-     and+ info = Package_info.decode ()
-     and+ packages = multi_field "package" (Package.decode ~dir)
-     and+ pins = Pin_stanza.Project.decode
-     and+ explicit_extensions =
-       multi_field
-         "using"
-         (let+ loc = loc
-          and+ name = located string
-          and+ ver = located Syntax.Version.decode
-          and+ parse_args = capture in
-          (* We don't parse the arguments quite yet as we want to set the
-             version of extensions before parsing them. *)
-          Extension.instantiate ~dune_lang_ver:lang.version ~loc ~parse_args name ver)
-     and+ implicit_transitive_deps =
-       field_o "implicit_transitive_deps" Implicit_transitive_deps.Stanza.decode
-     and+ wrapped_executables =
-       field_o_b "wrapped_executables" ~check:(Syntax.since Stanza.syntax (1, 11))
-     and+ map_workspace_root =
-       field_o_b "map_workspace_root" ~check:(Syntax.since Stanza.syntax (3, 7))
-     and+ allow_approximate_merlin =
-       (* TODO DUNE4 remove this field from parsing *)
-       let+ loc = loc
-       and+ field =
-         field_b "allow_approximate_merlin" ~check:(Syntax.since Stanza.syntax (1, 9))
-       in
-       Option.some_if field loc
-     and+ executables_implicit_empty_intf =
-       field_o_b
-         "executables_implicit_empty_intf"
-         ~check:(Syntax.since Stanza.syntax (2, 9))
-     and+ accept_alternative_dune_file_name =
-       field_b
-         "accept_alternative_dune_file_name"
-         ~check:(Syntax.since Stanza.syntax (3, 0))
-     and+ () = Versioned_file.no_more_lang
-     and+ generate_opam_files =
-       field_o_b "generate_opam_files" ~check:(Syntax.since Stanza.syntax (1, 10))
-     and+ use_standard_c_and_cxx_flags =
-       field_o_b "use_standard_c_and_cxx_flags" ~check:(Syntax.since Stanza.syntax (2, 8))
-     and+ dialects =
-       multi_field
-         "dialect"
-         (Syntax.since Stanza.syntax (1, 11) >>> located Dialect.decode)
-     and+ explicit_js_mode =
-       field_o_b "explicit_js_mode" ~check:(Syntax.since Stanza.syntax (1, 11))
-     and+ format_config = Format_config.field ~since:(2, 0)
-     and+ subst_config = Subst_config.field
-     and+ strict_package_deps =
-       field_o_b "strict_package_deps" ~check:(Syntax.since Stanza.syntax (2, 3))
-     and+ cram = Toggle.field "cram" ~check:(Syntax.since Stanza.syntax (2, 7))
-     and+ expand_aliases_in_sandbox =
-       field_o_b "expand_aliases_in_sandbox" ~check:(Syntax.since Stanza.syntax (3, 0))
-     and+ opam_file_location =
-       field_o
-         "opam_file_location"
-         (Syntax.since Stanza.syntax (3, 8)
-          >>> enum
-                [ "relative_to_project", `Relative_to_project
-                ; "inside_opam_directory", `Inside_opam_directory
-                ])
-     and+ warnings =
-       field
-         "warnings"
-         ~default:Warning.Settings.empty
-         (Syntax.since Stanza.syntax (3, 11) >>> Warning.Settings.decode)
-     in
-     fun (opam_packages : (Loc.t * Package.t Memo.t) Package.Name.Map.t) ->
-       let opam_file_location =
-         Option.value opam_file_location ~default:(opam_file_location_default ~lang)
-       in
-       let generate_opam_files = Option.value ~default:false generate_opam_files in
-       let open Memo.O in
-       let+ packages =
-         parse_packages
-           name
-           ~info
-           ~dir
-           ~version
-           packages
-           opam_file_location
-           ~generate_opam_files
-           opam_packages
-       in
-       let name =
-         match name with
-         | Some n -> n
-         | None -> default_name ~dir ~packages
-       in
-       let explicit_extensions = explicit_extensions_map explicit_extensions in
-       let parsing_context, stanza_parser, extension_args =
-         interpret_lang_and_extensions ~lang ~explicit_extensions
-       in
-       let implicit_transitive_deps =
-         Option.value
-           implicit_transitive_deps
-           ~default:(Implicit_transitive_deps.Stanza.default ~lang)
-       in
-       let wrapped_executables =
-         Option.value wrapped_executables ~default:(wrapped_executables_default ~lang)
-       in
-       let map_workspace_root =
-         Option.value map_workspace_root ~default:(map_workspace_root_default ~lang)
-       in
-       let executables_implicit_empty_intf =
-         Option.value
-           executables_implicit_empty_intf
-           ~default:(executables_implicit_empty_intf_default ~lang)
-       in
-       let strict_package_deps =
-         Option.value strict_package_deps ~default:(strict_package_deps_default ~lang)
-       in
-       let dune_version = lang.version in
-       let explicit_js_mode =
-         Option.value explicit_js_mode ~default:(explicit_js_mode_default ~lang)
-       in
-       let use_standard_c_and_cxx_flags =
-         match use_standard_c_and_cxx_flags with
-         | None -> use_standard_c_and_cxx_flags_default ~lang
-         | some -> some
-       in
-       let cram =
-         match cram with
-         | None -> cram_default ~lang
-         | Some t -> Toggle.enabled t
-       in
-       let expand_aliases_in_sandbox =
-         Option.value
-           expand_aliases_in_sandbox
-           ~default:(expand_aliases_in_sandbox_default ~lang)
-       in
-       let root = dir in
-       let dialects =
-         let dialects =
-           match String.Map.find explicit_extensions Melange_syntax.name with
-           | Some extension -> (extension.loc, Dialect.rescript) :: dialects
-           | None -> dialects
-         in
-         List.fold_left
-           dialects
-           ~init:Dialect.DB.builtin
-           ~f:(fun dialects (loc, dialect) -> Dialect.DB.add dialects ~loc dialect)
-       in
-       { name
-       ; root
-       ; version
-       ; dune_version
-       ; info
-       ; packages
-       ; stanza_parser
-       ; project_file = Some file
-       ; extension_args
-       ; parsing_context
-       ; implicit_transitive_deps
-       ; wrapped_executables
-       ; map_workspace_root
-       ; executables_implicit_empty_intf
-       ; accept_alternative_dune_file_name
-       ; generate_opam_files
-       ; warnings
-       ; use_standard_c_and_cxx_flags
-       ; dialects
-       ; explicit_js_mode
-       ; format_config
-       ; subst_config
-       ; strict_package_deps
-       ; allow_approximate_merlin
-       ; pins
-       ; cram
-       ; expand_aliases_in_sandbox
-       ; opam_file_location
-       ; including_hidden_packages = packages
-       }
+  let open Decoder in
+  fields
+  @@
+  let* explicit_extensions_map, explicit_extensions =
+    Extension.parse_extensions ~lang_version:lang.version
+  in
+  let parsing_context, stanza_parser, extension_args =
+    interpret_lang_and_extensions ~lang ~explicit_extensions
+  in
+  Decoder.set_many parsing_context
+  @@
+  let+ name = field_o "name" Dune_project_name.decode
+  and+ version = field_o "version" Package_version.decode
+  and+ info = Package_info.decode ()
+  and+ packages = multi_field "package" (Package.decode ~dir)
+  and+ pins = Pin_stanza.Project.decode
+  and+ implicit_transitive_deps =
+    field_o "implicit_transitive_deps" Implicit_transitive_deps.Stanza.decode
+  and+ wrapped_executables =
+    field_o_b "wrapped_executables" ~check:(Syntax.since Stanza.syntax (1, 11))
+  and+ map_workspace_root =
+    field_o_b "map_workspace_root" ~check:(Syntax.since Stanza.syntax (3, 7))
+  and+ allow_approximate_merlin =
+    (* TODO DUNE4 remove this field from parsing *)
+    let+ loc = loc
+    and+ field =
+      field_b "allow_approximate_merlin" ~check:(Syntax.since Stanza.syntax (1, 9))
+    in
+    Option.some_if field loc
+  and+ executables_implicit_empty_intf =
+    field_o_b "executables_implicit_empty_intf" ~check:(Syntax.since Stanza.syntax (2, 9))
+  and+ accept_alternative_dune_file_name =
+    field_b "accept_alternative_dune_file_name" ~check:(Syntax.since Stanza.syntax (3, 0))
+  and+ () = Versioned_file.no_more_lang
+  and+ generate_opam_files =
+    field_o_b "generate_opam_files" ~check:(Syntax.since Stanza.syntax (1, 10))
+  and+ use_standard_c_and_cxx_flags =
+    field_o_b "use_standard_c_and_cxx_flags" ~check:(Syntax.since Stanza.syntax (2, 8))
+  and+ dialects =
+    multi_field "dialect" (Syntax.since Stanza.syntax (1, 11) >>> located Dialect.decode)
+  and+ explicit_js_mode =
+    field_o_b "explicit_js_mode" ~check:(Syntax.since Stanza.syntax (1, 11))
+  and+ format_config = Format_config.field ~since:(2, 0)
+  and+ subst_config = Subst_config.field
+  and+ strict_package_deps =
+    field_o_b "strict_package_deps" ~check:(Syntax.since Stanza.syntax (2, 3))
+  and+ cram = Toggle.field "cram" ~check:(Syntax.since Stanza.syntax (2, 7))
+  and+ expand_aliases_in_sandbox =
+    field_o_b "expand_aliases_in_sandbox" ~check:(Syntax.since Stanza.syntax (3, 0))
+  and+ opam_file_location =
+    field_o
+      "opam_file_location"
+      (Syntax.since Stanza.syntax (3, 8)
+       >>> enum
+             [ "relative_to_project", `Relative_to_project
+             ; "inside_opam_directory", `Inside_opam_directory
+             ])
+  and+ warnings =
+    field
+      "warnings"
+      ~default:Warning.Settings.empty
+      (Syntax.since Stanza.syntax (3, 11) >>> Warning.Settings.decode)
+  and+ () =
+    field_o
+      "pkg"
+      (let+ loc = loc
+       and+ () = junk_everything in
+       loc)
+    >>| Option.iter ~f:(fun loc ->
+      User_error.raise
+        ~loc
+        ~hints:
+          [ Pp.text
+              "Move this stanza to your dune-workspace file. If you don't have one, \
+               create one in your workspace root."
+          ]
+        [ Pp.text "The (pkg ...) stanza is only valid in dune-workspace files." ])
+  in
+  fun (opam_packages : (Loc.t * Package.t Memo.t) Package.Name.Map.t) ->
+    let opam_file_location =
+      Option.value opam_file_location ~default:(opam_file_location_default ~lang)
+    in
+    let generate_opam_files = Option.value ~default:false generate_opam_files in
+    let open Memo.O in
+    let+ packages =
+      parse_packages
+        name
+        ~info
+        ~dir
+        ~version
+        packages
+        opam_file_location
+        ~generate_opam_files
+        opam_packages
+    in
+    let name =
+      match name with
+      | Some n -> n
+      | None -> default_name ~dir ~packages
+    in
+    let implicit_transitive_deps =
+      Option.value
+        implicit_transitive_deps
+        ~default:(Implicit_transitive_deps.Stanza.default ~lang)
+    in
+    let wrapped_executables =
+      Option.value wrapped_executables ~default:(wrapped_executables_default ~lang)
+    in
+    let map_workspace_root =
+      Option.value map_workspace_root ~default:(map_workspace_root_default ~lang)
+    in
+    let executables_implicit_empty_intf =
+      Option.value
+        executables_implicit_empty_intf
+        ~default:(executables_implicit_empty_intf_default ~lang)
+    in
+    let strict_package_deps =
+      Option.value strict_package_deps ~default:(strict_package_deps_default ~lang)
+    in
+    let dune_version = lang.version in
+    let explicit_js_mode =
+      Option.value explicit_js_mode ~default:(explicit_js_mode_default ~lang)
+    in
+    let use_standard_c_and_cxx_flags =
+      match use_standard_c_and_cxx_flags with
+      | None -> use_standard_c_and_cxx_flags_default ~lang
+      | some -> some
+    in
+    let cram =
+      match cram with
+      | None -> cram_default ~lang
+      | Some t -> Toggle.enabled t
+    in
+    let expand_aliases_in_sandbox =
+      Option.value
+        expand_aliases_in_sandbox
+        ~default:(expand_aliases_in_sandbox_default ~lang)
+    in
+    let root = dir in
+    let dialects =
+      let dialects =
+        match Syntax.Name.Map.find explicit_extensions_map Melange_syntax.name with
+        | Some extension -> (extension.loc, Dialect.rescript) :: dialects
+        | None -> dialects
+      in
+      List.fold_left dialects ~init:Dialect.DB.builtin ~f:(fun dialects (loc, dialect) ->
+        Dialect.DB.add dialects ~loc dialect)
+    in
+    { name
+    ; root
+    ; version
+    ; dune_version
+    ; info
+    ; packages
+    ; stanza_parser
+    ; project_file = Some file
+    ; extension_args
+    ; parsing_context
+    ; implicit_transitive_deps
+    ; wrapped_executables
+    ; map_workspace_root
+    ; executables_implicit_empty_intf
+    ; accept_alternative_dune_file_name
+    ; generate_opam_files
+    ; warnings
+    ; use_standard_c_and_cxx_flags
+    ; dialects
+    ; explicit_js_mode
+    ; format_config
+    ; subst_config
+    ; strict_package_deps
+    ; allow_approximate_merlin
+    ; pins
+    ; cram
+    ; expand_aliases_in_sandbox
+    ; opam_file_location
+    ; including_hidden_packages = packages
+    ; exclusive_dir_packages = make_exclusive_dir_packages packages
+    }
 ;;
 
 let load_dune_project ~read ~dir opam_packages : t Memo.t =
@@ -1067,7 +1146,10 @@ let load =
   gen_load ~read
 ;;
 
-let _oxcaml_extension =
-  (* This is required to register the extension because OxCaml doesn't have a specific decoder. *)
-  Extension.register Oxcaml.syntax (Decoder.return ((), [])) Dyn.unit
+let () =
+  (* This is required to register the extension because OxCaml doesn't have any
+     stanzas. *)
+  Extension.register_simple Oxcaml.syntax (Decoder.return [])
 ;;
+
+let () = Extension.register_simple Unreleased.syntax (Decoder.return [])

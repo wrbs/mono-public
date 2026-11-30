@@ -149,6 +149,32 @@ module type Extended = sig @@ portable
 
           See {!Ox.Idx} for more information on indexes. |}]
       [@@mode l = (global, local)]]
+
+    (** [Or_null] is a version of [Data] for types of layout [value_or_null], such as
+        ['a or_null]. *)
+    module Or_null : sig
+      (** [('a, 'k) t] represents a value of type ['a] that belongs to the capsule ['k],
+          where ['a] may have layout [value_or_null]. *)
+      type ('a : value_or_null, 'k) t = ('a, 'k) Capsule.Data.Or_null.t
+
+      (** [create f] runs [f] within some capsule ['k], and returns a data point to the
+          result. See {!Data.create}. *)
+      val%template create
+        : ('a : value_or_null) 'k.
+        (unit -> 'a @ u) @ local once portable -> ('a, 'k) t @ u
+      [@@mode u = (unique, aliased)]
+
+      (** [wrap ~access v] adds [v] to the current capsule ['k]. See {!Data.wrap}. *)
+      val wrap : ('a : value_or_null) 'k. access:'k Access.t -> 'a -> ('a, 'k) t
+
+      (** [unwrap ~access t] returns the value of [t], which lives in the current capsule
+          ['k]. See {!Data.unwrap}. *)
+      val unwrap : ('a : value_or_null) 'k. access:'k Access.t -> ('a, 'k) t -> 'a
+
+      (** [get_id t] retrieves the value of [t] directly, marked [contended]. See
+          {!Data.get_id}. *)
+      val get_id : ('a : value_or_null mod portable) 'k. ('a, 'k) t -> 'a @ contended
+    end
   end
 
   (** Meaningful access to the value within a [('a, 'k) Data.t] pointer requires an
@@ -158,34 +184,34 @@ module type Extended = sig @@ portable
       Alternatively, the three following modules [Frozen], [Owned] and [Scoped] offer
       practical wrappers for common patterns when synchronizing capsule access.
 
-      [Frozen] represents a capsule whose contents have been permanently frozen: nobody
+      {!Frozen} represents a capsule whose contents have been permanently frozen: nobody
       may write to it, so everyone may read from it without synchronization.
 
-      [Owned] uses aliasing as a proxy for contention; owning a capsule uniquely is
+      {!Owned} uses aliasing as a proxy for contention; owning a capsule uniquely is
       sufficient to access a capsule, since uniqueness guarantees that only one thread has
       access to it.
 
-      [Scoped] uses ['k Capsule.Password.t] -- a token that is only ever available locally
-      -- to grant permission for the current thread to have [uncontended] access to the
-      capsule ['k] for the duration of the current region. Locality guarantees that a
-      password is not shared with other existing threads. Unlike [Owned] and the more
+      {!Scoped} uses ['k Capsule.Password.t] -- a token that is only ever available
+      locally -- to grant permission for the current thread to have [uncontended] access
+      to the capsule ['k] for the duration of the current region. Locality guarantees that
+      a password is not shared with other existing threads. Unlike [Owned] and the more
       direct [Access.t], a [Scoped.t] crosses contention, and can hence be accessed from a
       different capsule.
 
-      A [Scoped.Shared] represents a temporary freeze: the capsule may only be read from
+      A {!Scoped.Shared} represents a temporary freeze: the capsule may only be read from
       for the duration of the local ['k Capsule.Password.Shared.t]
 
       Each wrapper offers various trade-offs; when making a choice over which kind of
       wrapper to use, it can be useful to observe whether a piece of data follows a common
       pattern:
       - Does the data go through a phase where it gets initialized, after which it is only
-        read from by multiple threads? You can create a [Frozen] using {!Frozen.create}.
+        read from by multiple threads? You can create a {!Frozen} using {!Frozen.create}.
       - Is it necessary to acquire locks for multiple capsules at the same time? A
-        [Scoped] must be used.
+        {!Scoped} must be used.
       - Are you trying to access some immutable part of your data? You do not need to
         acquire access to a capsule, you can use [Data.get_id].
 
-      [Frozen], [Owned] and [Scoped] can each be synchronized with a mutex or
+      {!Frozen}, {!Owned} and {!Scoped} can each be synchronized with a mutex or
       reader-writer lock in the {!Await} or {!Parallel} libraries *)
 
   module Isolated : sig
@@ -373,6 +399,35 @@ module type Extended = sig @@ portable
     end
   end
 
+  module%template Portable_via_contended : sig
+    module Repr : sig
+      type ('a, 'k) unpacked =
+        #{ data : ('a, 'k) Data.t
+         ; access : 'k Access.t
+         }
+
+      type +'a t = P : ('a, 'k) unpacked -> 'a t [@@unboxed]
+    end
+
+    type +'a t : value mod everything with 'a @@ portable with (type : value) Access.t
+
+    [@@@mode.default m = (global, local)]
+
+    val wrap : 'a @ m uncontended -> 'a t @ m uncontended
+    val unwrap : 'a t @ m uncontended -> 'a @ m uncontended
+
+    val unwrap_contended
+      : ('a : value mod portable).
+      'a t @ contended m -> 'a @ contended m
+
+    val unwrap_in_capsule : ('a t, 'k) Capsule.Data.t -> ('a, 'k) Capsule.Data.t
+
+    [@@@mode.default c = (uncontended, contended)]
+
+    val to_repr : 'a t @ c m -> 'a Repr.t @ c m
+    val of_repr : 'a Repr.t @ c m -> 'a t @ c m
+  end
+
   module (Initial @@ nonportable) : sig
     (** The initial capsule is the implicit capsule associated with the OCaml top level.
         Since this is the capsule in which library top-levels run, any [nonportable]
@@ -402,6 +457,22 @@ module type Extended = sig @@ portable
       (** Extract a value from a [Capsule.Data.t] for the initial capsule. This function
           is [nonportable], requiring it to only be run from the initial capsule. *)
       val unwrap : 'a t @ l -> 'a @ l]
+
+      module Or_null : sig
+        (** A value of a [value_or_null] type in the initial capsule. *)
+        type ('a : value_or_null) t = ('a, k) Data.Or_null.t
+
+        val t_of_sexp : ('a : value_or_null). (Sexp.t -> 'a) -> Sexp.t -> 'a t
+        val sexp_of_t : ('a : value_or_null). ('a -> Sexp.t) -> 'a t -> Sexp.t
+
+        (** Store a value in a [Data.Or_null.t] for the initial capsule. This function is
+            [nonportable], requiring it to only be run from the initial capsule. *)
+        val wrap : ('a : value_or_null). 'a -> 'a t
+
+        (** Extract a value from a [Data.Or_null.t] for the initial capsule. This function
+            is [nonportable], requiring it to only be run from the initial capsule. *)
+        val unwrap : ('a : value_or_null). 'a t -> 'a
+      end
     end
   end
 end

@@ -3,4 +3,4 @@
  (public_name roundtrippable_command_param.ppx_runtime)
  (libraries core file_path roundtrippable_arg_type)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

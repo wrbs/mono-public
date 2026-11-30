@@ -120,16 +120,7 @@ end = struct
   ;;
 
   let test ?(show = `Named_and_interfaces) ?(show_kind = true) circuit =
-    let circuit =
-      With_interface.create_exn
-        circuit
-        ~name:"test"
-        ~config:
-          { Circuit.Config.default with
-            (* Ensure that printed signal UIDs are stable *)
-            normalize_uids = true
-          }
-    in
+    let circuit = With_interface.create_exn circuit ~name:"test" in
     let get_old_signal_by_uid = circuit_signals_by_uid circuit |> Staged.unstage in
     let clock_domains =
       Hardcaml_event_driven_sim.Private.Clock_domain_splitting.group_by_clock_domain
@@ -247,18 +238,18 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (2):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
-      reg_2:          Reg[id:3 bits:1 names:__2 deps:1,2]
-      reg_2:          Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
+      (17):           Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      reg_1:          Reg[id:3 bits:1 names:__2 deps:1,2]
+      reg_1:          Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
 
       (Clocked ((clock (__1)) (edge Rising)))
-      (4):            Wire[id:6 bits:1 names:__1 deps:] -> () (input)
-      reg_1:          Reg[id:7 bits:1 names:__2 deps:5,6]
-      reg_1:          Wire[id:8 bits:1 names:__3 deps:7] -> 7 (output)
+      (18):           Wire[id:6 bits:1 names:__1 deps:] -> () (input)
+      reg_2:          Reg[id:7 bits:1 names:__2 deps:5,6]
+      reg_2:          Wire[id:8 bits:1 names:__3 deps:7] -> 7 (output)
 
       Floating
-      (2):            Wire[id:18 bits:1 names:__9 deps:12] -> 12 (output)
-      (4):            Wire[id:19 bits:1 names:__10 deps:10] -> 10 (output)
+      (17):           Wire[id:19 bits:1 names:__10 deps:10] -> 10 (output)
+      (18):           Wire[id:18 bits:1 names:__9 deps:12] -> 12 (output)
       clock_1:        Wire[id:9 bits:1 names:__0 deps:] -> () (input)
       clock_2:        Wire[id:11 bits:1 names:__2 deps:] -> () (input)
       out:            Wire[id:13 bits:1 names:__4 deps:16] -> 16
@@ -271,16 +262,7 @@ module%test _ = struct
 
   let%expect_test "show clock domain stats" =
     let module With_interface = Circuit.With_interface (I) (O) in
-    let circuit =
-      With_interface.create_exn
-        circuit
-        ~config:
-          { Circuit.Config.default with
-            (* Ensure that printed signal UIDs are stable *)
-            normalize_uids = true
-          }
-        ~name:"test"
-    in
+    let circuit = With_interface.create_exn circuit ~name:"test" in
     let stats =
       Clock_domain_splitting.For_testing.Stats.create (Circuit.signal_graph circuit)
     in
@@ -294,8 +276,8 @@ module%test _ = struct
     [%expect
       {|
       ((clock_domain Any) (size 2))
-      ((clock_domain (Clocked ((clock 2) (edge Rising)))) (size 1))
-      ((clock_domain (Clocked ((clock 4) (edge Rising)))) (size 1))
+      ((clock_domain (Clocked ((clock 27) (edge Rising)))) (size 1))
+      ((clock_domain (Clocked ((clock 28) (edge Rising)))) (size 1))
       ((clock_domain (Floating Input)) (size 4))
       ((clock_domain (Floating Multiple_clock_domains)) (size 2))
       |}];
@@ -342,32 +324,32 @@ module%test _ = struct
     Test.test circuit;
     [%expect
       {|
-      (Clocked ((clock (__3)) (edge Rising)))
-      (11):           Wire[id:9 bits:1 names:__8 deps:7] -> 7 (output)
-      (12):           Wire[id:3 bits:1 names:__2 deps:] -> () (input)
-      (2):            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
-      out:            Wire[id:2 bits:1 names:__1 deps:5] -> 5
-      out:            Wire[id:8 bits:1 names:__7 deps:2] -> 2 (output)
-      reg2_output:    Wire[id:1 bits:1 names:__0 deps:5] -> 5
-      reg_2:          Reg[id:5 bits:1 names:__4 deps:3,4]
-
       (Clocked ((clock (__2)) (edge Rising)))
-      (5):            Wire[id:12 bits:1 names:__2 deps:] -> () (input)
-      reg1_input:     Wire[id:11 bits:1 names:__1 deps:] -> () (input)
-      reg1_output:    Wire[id:10 bits:1 names:__0 deps:13] -> 13
-      reg1_output:    Wire[id:14 bits:1 names:__4 deps:10] -> 10 (output)
-      reg_1:          Reg[id:13 bits:1 names:__3 deps:11,12]
+      (38):           Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      reg1_input:     Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      reg1_output:    Wire[id:1 bits:1 names:__0 deps:4] -> 4
+      reg1_output:    Wire[id:5 bits:1 names:__4 deps:1] -> 1 (output)
+      reg_1:          Reg[id:4 bits:1 names:__3 deps:2,3]
+
+      (Clocked ((clock (__3)) (edge Rising)))
+      (39):           Wire[id:9 bits:1 names:__3 deps:] -> () (input)
+      (46):           Wire[id:13 bits:1 names:__7 deps:12] -> 12 (output)
+      (47):           Wire[id:8 bits:1 names:__2 deps:] -> () (input)
+      out:            Wire[id:14 bits:1 names:__8 deps:6] -> 6 (output)
+      out:            Wire[id:6 bits:1 names:__0 deps:10] -> 10
+      reg2_output:    Wire[id:7 bits:1 names:__1 deps:10] -> 10
+      reg_2:          Reg[id:10 bits:1 names:__4 deps:8,9]
 
       Floating
-      (11):           Wire[id:23 bits:1 names:__8 deps:] -> () (input)
-      (12):           Wire[id:28 bits:1 names:__13 deps:24] -> 24 (output)
-      (2):            Wire[id:26 bits:1 names:__11 deps:18] -> 18 (output)
-      (5):            Wire[id:25 bits:1 names:__10 deps:20] -> 20 (output)
-      clock_1:        Wire[id:19 bits:1 names:__4 deps:] -> () (input)
-      clock_2:        Wire[id:17 bits:1 names:__2 deps:] -> () (input)
-      inpt:           Wire[id:15 bits:1 names:__0 deps:] -> () (input)
-      reg1_input:     Op[id:22 bits:1 names:__7 deps:16,21] = add
-      reg1_input:     Wire[id:27 bits:1 names:__12 deps:22] -> 22 (output)
+      (38):           Wire[id:27 bits:1 names:__12 deps:18] -> 18 (output)
+      (39):           Wire[id:28 bits:1 names:__13 deps:16] -> 16 (output)
+      (46):           Wire[id:22 bits:1 names:__7 deps:] -> () (input)
+      (47):           Wire[id:25 bits:1 names:__10 deps:23] -> 23 (output)
+      clock_1:        Wire[id:17 bits:1 names:__2 deps:] -> () (input)
+      clock_2:        Wire[id:15 bits:1 names:__0 deps:] -> () (input)
+      inpt:           Wire[id:19 bits:1 names:__4 deps:] -> () (input)
+      reg1_input:     Op[id:24 bits:1 names:__9 deps:20,21] = add
+      reg1_input:     Wire[id:26 bits:1 names:__11 deps:24] -> 24 (output)
       reg1_output:    Wire[id:21 bits:1 names:__6 deps:] -> () (input)
       |}]
   ;;
@@ -408,7 +390,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__2)) (edge Rising)))
-      (2):            Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      (51):           Wire[id:3 bits:1 names:__2 deps:] -> () (input)
       mem:            Multiport_mem[id:4 bits:1 names:__3 deps:3,2,2,2]
       mem_read_out:   Mem_read_port[id:5 bits:1 names:__4 deps:2,4]
       out:            Wire[id:1 bits:1 names:__0 deps:5] -> 5
@@ -416,7 +398,7 @@ module%test _ = struct
       zero:           Const[id:2 bits:1 names:__1 deps:] = 0
 
       Floating
-      (2):            Wire[id:9 bits:1 names:__2 deps:8] -> 8 (output)
+      (51):           Wire[id:9 bits:1 names:__2 deps:8] -> 8 (output)
       clock:          Wire[id:7 bits:1 names:__0 deps:] -> () (input)
       |}]
   ;;
@@ -526,7 +508,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__2)) (edge Rising)))
-      (4):            Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      (66):           Wire[id:3 bits:1 names:__2 deps:] -> () (input)
       mem_read_out:   Wire[id:2 bits:1 names:__1 deps:] -> () (input)
       out:            Wire[id:1 bits:1 names:__0 deps:4] -> 4
       out:            Wire[id:8 bits:1 names:__7 deps:1] -> 1 (output)
@@ -536,13 +518,13 @@ module%test _ = struct
       zero:           Const[id:5 bits:1 names:__4 deps:] = 0
 
       Floating
-      (4):            Wire[id:17 bits:1 names:__8 deps:12] -> 12 (output)
-      mem:            Multiport_mem[id:15 bits:1 names:__6 deps:10,14,14,14]
+      (66):           Wire[id:18 bits:1 names:__9 deps:10] -> 10 (output)
+      mem:            Multiport_mem[id:15 bits:1 names:__6 deps:12,14,14,14]
       mem_read_out:   Mem_read_port[id:16 bits:1 names:__7 deps:13,15]
-      mem_read_out:   Wire[id:18 bits:1 names:__9 deps:16] -> 16 (output)
+      mem_read_out:   Wire[id:17 bits:1 names:__8 deps:16] -> 16 (output)
       read_addr_reg:  Wire[id:13 bits:1 names:__4 deps:] -> () (input)
-      read_clock:     Wire[id:11 bits:1 names:__2 deps:] -> () (input)
-      write_clock:    Wire[id:9 bits:1 names:__0 deps:] -> () (input)
+      read_clock:     Wire[id:9 bits:1 names:__0 deps:] -> () (input)
+      write_clock:    Wire[id:11 bits:1 names:__2 deps:] -> () (input)
       zero:           Const[id:14 bits:1 names:__5 deps:] = 0
       |}]
   ;;
@@ -587,7 +569,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__2)) (edge Rising)))
-      (2):            Wire[id:3 bits:1 names:__2 deps:] -> () (input)
+      (75):           Wire[id:3 bits:1 names:__2 deps:] -> () (input)
       mem:            Multiport_mem[id:5 bits:1 names:__4 deps:3,2,2,2]
       out:            Wire[id:1 bits:1 names:__0 deps:6] -> 6
       out:            Wire[id:7 bits:1 names:__6 deps:1] -> 1 (output)
@@ -595,7 +577,7 @@ module%test _ = struct
       zero:           Const[id:2 bits:1 names:__1 deps:] = 0
 
       Floating
-      (2):            Wire[id:10 bits:1 names:__2 deps:9] -> 9 (output)
+      (75):           Wire[id:10 bits:1 names:__2 deps:9] -> 9 (output)
       clock:          Wire[id:8 bits:1 names:__0 deps:] -> () (input)
       |}]
   ;;
@@ -625,7 +607,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (2):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      (82):           Wire[id:2 bits:1 names:__1 deps:] -> () (input)
       reg_1:          Reg[id:3 bits:1 names:__2 deps:1,2]
       reg_1:          Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
       zero:           Const[id:1 bits:1 names:__0 deps:] = 0
@@ -638,10 +620,10 @@ module%test _ = struct
       reg_2:          Reg[id:8 bits:1 names:__3 deps:6,7]
 
       Floating
-      (2):            Wire[id:14 bits:1 names:__4 deps:11] -> 11 (output)
+      (82):           Wire[id:13 bits:1 names:__3 deps:11] -> 11 (output)
       clock:          Wire[id:10 bits:1 names:__0 deps:] -> () (input)
       inverted_clock: Op[id:12 bits:1 names:__2 deps:11] = not
-      inverted_clock: Wire[id:13 bits:1 names:__3 deps:12] -> 12 (output)
+      inverted_clock: Wire[id:14 bits:1 names:__4 deps:12] -> 12 (output)
       |}]
   ;;
 end
@@ -691,20 +673,20 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (4):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      (91):           Wire[id:2 bits:1 names:__1 deps:] -> () (input)
       read1_addr_reg: Reg[id:3 bits:1 names:__2 deps:1,2]
       read1_addr_reg: Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
       zero:           Const[id:1 bits:1 names:__0 deps:] = 0
 
       Floating
-      (4):            Wire[id:17 bits:1 names:__12 deps:6] -> 6 (output)
-      clock1:         Wire[id:7 bits:1 names:__2 deps:] -> () (input)
-      clock2:         Wire[id:5 bits:1 names:__0 deps:] -> () (input)
-      mem:            Multiport_mem[id:13 bits:1 names:__8 deps:8,12,12,12]
-      out:            Wire[id:10 bits:1 names:__5 deps:15] -> 15
-      out:            Wire[id:16 bits:1 names:__11 deps:10] -> 10 (output)
+      (91):           Wire[id:16 bits:1 names:__11 deps:10] -> 10 (output)
+      clock1:         Wire[id:5 bits:1 names:__0 deps:] -> () (input)
+      clock2:         Wire[id:9 bits:1 names:__4 deps:] -> () (input)
+      mem:            Multiport_mem[id:13 bits:1 names:__8 deps:6,12,12,12]
+      out:            Wire[id:17 bits:1 names:__12 deps:8] -> 8 (output)
+      out:            Wire[id:8 bits:1 names:__3 deps:15] -> 15
       read1_addr_reg: Wire[id:11 bits:1 names:__6 deps:] -> () (input)
-      read2_addr:     Wire[id:9 bits:1 names:__4 deps:14] -> 14
+      read2_addr:     Wire[id:7 bits:1 names:__2 deps:14] -> 14
       zero:           Const[id:12 bits:1 names:__7 deps:] = 0
       |}]
   ;;
@@ -774,7 +756,7 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__3)) (edge Rising)))
-      (2):            Wire[id:4 bits:1 names:__3 deps:] -> () (input)
+      (105):          Wire[id:4 bits:1 names:__3 deps:] -> () (input)
       out:            Wire[id:2 bits:1 names:__1 deps:5] -> 5
       out:            Wire[id:6 bits:1 names:__5 deps:2] -> 2 (output)
       read1_addr_reg: Reg[id:5 bits:1 names:__4 deps:3,4]
@@ -783,7 +765,7 @@ module%test _ = struct
       wire:           Wire[id:7 bits:1 names:__6 deps:1] -> 1 (output)
 
       Floating
-      (2):            Wire[id:18 bits:1 names:__10 deps:9] -> 9 (output)
+      (105):          Wire[id:18 bits:1 names:__10 deps:9] -> 9 (output)
       clock:          Wire[id:8 bits:1 names:__0 deps:] -> () (input)
       inpt:           Wire[id:10 bits:1 names:__2 deps:] -> () (input)
       one:            Const[id:14 bits:1 names:__6 deps:] = 1
@@ -826,31 +808,31 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__1)) (edge Rising)))
-      (2):            Wire[id:2 bits:1 names:__1 deps:] -> () (input)
-      r2:             Reg[id:3 bits:1 names:__2 deps:1,2]
-      r2:             Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
+      (116):          Wire[id:2 bits:1 names:__1 deps:] -> () (input)
+      r1:             Reg[id:3 bits:1 names:__2 deps:1,2]
+      r1:             Wire[id:4 bits:1 names:__3 deps:3] -> 3 (output)
       xor:            Wire[id:1 bits:1 names:__0 deps:] -> () (input)
 
       (Clocked ((clock (__1)) (edge Rising)))
-      (4):            Wire[id:6 bits:1 names:__1 deps:] -> () (input)
-      r1:             Reg[id:7 bits:1 names:__2 deps:5,6]
-      r1:             Wire[id:8 bits:1 names:__3 deps:7] -> 7 (output)
+      (117):          Wire[id:6 bits:1 names:__1 deps:] -> () (input)
+      r2:             Reg[id:7 bits:1 names:__2 deps:5,6]
+      r2:             Wire[id:8 bits:1 names:__3 deps:7] -> 7 (output)
       xor:            Wire[id:5 bits:1 names:__0 deps:] -> () (input)
 
       Floating
-      (2):            Wire[id:21 bits:1 names:__12 deps:15] -> 15 (output)
-      (4):            Wire[id:22 bits:1 names:__13 deps:13] -> 13 (output)
+      (116):          Wire[id:22 bits:1 names:__13 deps:13] -> 13 (output)
+      (117):          Wire[id:21 bits:1 names:__12 deps:15] -> 15 (output)
       add:            Op[id:18 bits:1 names:__9 deps:16,17] = add
       clock1:         Wire[id:12 bits:1 names:__3 deps:] -> () (input)
       clock2:         Wire[id:14 bits:1 names:__5 deps:] -> () (input)
-      inpt:           Wire[id:10 bits:1 names:__1 deps:] -> () (input)
+      inpt:           Wire[id:9 bits:1 names:__0 deps:] -> () (input)
       one:            Const[id:19 bits:1 names:__10 deps:] = 1
-      out:            Wire[id:24 bits:1 names:__15 deps:9] -> 9 (output)
-      out:            Wire[id:9 bits:1 names:__0 deps:18] -> 18
+      out:            Wire[id:11 bits:1 names:__2 deps:18] -> 18
+      out:            Wire[id:23 bits:1 names:__14 deps:11] -> 11 (output)
       r1:             Wire[id:16 bits:1 names:__7 deps:] -> () (input)
       r2:             Wire[id:17 bits:1 names:__8 deps:] -> () (input)
-      xor:            Op[id:20 bits:1 names:__11 deps:11,19] = xor
-      xor:            Wire[id:23 bits:1 names:__14 deps:20] -> 20 (output)
+      xor:            Op[id:20 bits:1 names:__11 deps:10,19] = xor
+      xor:            Wire[id:24 bits:1 names:__15 deps:20] -> 20 (output)
       |}]
   ;;
 end
@@ -876,19 +858,6 @@ module%test _ = struct
     [%expect
       {|
       (Clocked ((clock (__6)) (edge Rising) (reset ((signal (__7)) (level High)))))
-      almost_empty:
-      almost_empty:    (output)
-      data_out:
-      data_out:
-      data_out:        (output)
-      raddr_rd:
-      raddr_rd:        (output)
-      valid:
-      valid:           (output)
-      waddr_rd:
-      waddr_rd_ff_0:
-
-      (Clocked ((clock (__6)) (edge Rising) (reset ((signal (__7)) (level High)))))
       almost_full:
       almost_full:     (output)
       full:
@@ -897,6 +866,19 @@ module%test _ = struct
       raddr_wd_ff_0:
       waddr_wd:
       waddr_wd:        (output)
+
+      (Clocked ((clock (__6)) (edge Rising) (reset ((signal (__7)) (level High)))))
+      almost_empty:
+      almost_empty:    (output)
+      data_out:
+      data_out:        (output)
+      data_out_0:
+      raddr_rd:
+      raddr_rd:        (output)
+      valid:
+      valid:           (output)
+      waddr_rd:
+      waddr_rd_ff_0:
 
       Floating
       clock_read:      (input)

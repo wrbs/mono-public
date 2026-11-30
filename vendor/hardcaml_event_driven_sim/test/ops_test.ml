@@ -2,13 +2,40 @@ open! Core
 open Hardcaml.Signal
 open Hardcaml_event_driven_sim.Four_state_simulator
 
+(* Count [signal] up from zero, one step every [delay] time units.
+
+   Signals nothing has driven yet are X in a four state simulation, and [X + 1] is X, so
+   the count would never start. The testbench therefore drives a defined value at time 0
+   before it starts counting. *)
+let count_up_from_zero signal ~delay =
+  let open Simulator in
+  let width = Logic.width !!signal in
+  Process.create
+    [ !&signal ]
+    (let is_initial_run = ref true in
+     fun () ->
+       let current =
+         if !is_initial_run
+         then (
+           is_initial_run := false;
+           signal <-- Logic.zero width;
+           Logic.zero width)
+         else !!signal
+       in
+       (signal <--- Logic.( +:. ) current 1) ~delay)
+;;
+
 let%expect_test "simple comb" =
   let open Simulator in
   let circuit =
     let a = of_string "01" +: of_string "10" in
     Hardcaml.Circuit.create_exn ~name:"const" [ output "a" a ]
   in
-  let ops = Ops.circuit_to_processes circuit ~combine_wires:true in
+  let ops =
+    Ops.circuit_to_processes
+      circuit
+      ~config:{ Hardcaml_event_driven_sim.Config.default with combine_wires = true }
+  in
   let sim = Simulator.create (Ops.processes ops) in
   let outputs = Hardcaml.Circuit.outputs circuit in
   let a = List.nth_exn outputs 0 in
@@ -23,7 +50,11 @@ let%expect_test "simple time" =
     let a = of_string "01" +: input in
     Hardcaml.Circuit.create_exn ~name:"timed" [ output "a" a ]
   in
-  let ops = Ops.circuit_to_processes circuit ~combine_wires:true in
+  let ops =
+    Ops.circuit_to_processes
+      circuit
+      ~config:{ Hardcaml_event_driven_sim.Config.default with combine_wires = true }
+  in
   let inputs = Hardcaml.Circuit.inputs circuit in
   let sig_input = Ops.find_sim_signal ops (List.nth_exn inputs 0) in
   let outputs = Hardcaml.Circuit.outputs circuit in
@@ -32,10 +63,7 @@ let%expect_test "simple time" =
   let sim =
     create
       (Ops.processes ops
-       @ [ Process.create [ !&sig_input ] (fun () ->
-             (sig_input <--- Logic.( +:. ) !!sig_input 1) ~delay:20)
-         ; Debug.print_signal "a" sig_a
-         ])
+       @ [ count_up_from_zero sig_input ~delay:20; Debug.print_signal "a" sig_a ])
   in
   Simulator.run ~time_limit:201 sim;
   [%expect
@@ -83,8 +111,7 @@ let%expect_test "signals optimized out" =
       (processes
        @ [ Debug.print_signal "c" output.O.c
          ; Process.create [] (fun () -> input.I.b <-- of_string "10")
-         ; Process.create [ !&(input.a) ] (fun () ->
-             (input.I.a <--- !!(input.I.a) +:. 1) ~delay:10)
+         ; count_up_from_zero input.I.a ~delay:10
          ])
   in
   run ~time_limit:100 sim;

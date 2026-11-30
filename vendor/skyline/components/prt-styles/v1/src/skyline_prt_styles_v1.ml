@@ -53,7 +53,7 @@ let style ?(padding = `Px 4) () : Bonsai_web_partial_render_table_styling.t =
          ]
        ~table:
          [ {%css|
-             border: 1px solid %{Skyline_theme_v1.border#Css_gen.Color};
+             border: 1px solid #{Skyline_theme_v1.border#Css_gen.Color};
              border-radius: 4px;
            |}
          ; Private_skyline_theme.Stylesheet.step_nested_surface_ramp

@@ -29,10 +29,6 @@ module type Source = sig
   val set_valid : Signal.t t -> valid:Signal.t -> Signal.t t
   val of_untyped : Signal.t Stream_untyped.Source.t -> Signal.t t
   val to_untyped : 'a t -> 'a Stream_untyped.Source.t
-
-  module Clocked : sig
-    val of_untyped : Clocked_signal.t Stream_untyped.Source.t -> Clocked_signal.t t
-  end
 end
 
 module type Dest = sig

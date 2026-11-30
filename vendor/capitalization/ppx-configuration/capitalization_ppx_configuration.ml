@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 let raise_invalid_arg message ~loc ~ppx_name ~options =

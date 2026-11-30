@@ -1,7 +1,7 @@
 (library
  (name capitalization)
  (public_name capitalization)
- (libraries base)
+ (libraries sexplib0)
  (preprocess
   (pps ppx_base -compare-require-explicit-locality
     -require-template-extension)))

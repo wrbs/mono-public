@@ -16,14 +16,21 @@
 ;; Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
 (module
+   (@if $portable-int
+   (@then
+      (import "portableint" "int_val_32_exn"
+         (func $int_val_32_exn (param (ref eq)) (param (ref eq)) (result i32)))
+      (import "portableint" "portable_int_val_31"
+         (func $portable_int_val_31 (param (ref eq)) (result i32)))
+   ))
    (import "jslib" "wrap" (func $wrap (param anyref) (result (ref eq))))
    (import "jslib" "unwrap" (func $unwrap (param (ref eq)) (result anyref)))
    (import "jslib" "caml_js_get"
       (func $caml_js_get (param (ref eq)) (param (ref eq)) (result (ref eq))))
    (import "bigarray" "caml_ba_to_typed_array"
      (func $caml_ba_to_typed_array (param (ref eq)) (result (ref eq))))
-   (import "bigarray" "caml_ba_from_typed_array"
-      (func $caml_ba_from_typed_array (param (ref eq)) (result (ref eq))))
+   (import "bigarray" "caml_ba_char_of_typed_array"
+      (func $caml_ba_char_of_typed_array (param (ref eq)) (result (ref eq))))
    (import "bigarray" "caml_ba_sub"
       (func $caml_ba_sub
          (param (ref eq)) (param (ref eq)) (param (ref eq)) (result (ref eq))))
@@ -41,6 +48,21 @@
    (import "bigarray" "caml_blit_bytes_to_dataview"
       (func $caml_blit_bytes_to_dataview
          (param (ref $bytes) i32 (ref extern) i32 i32)))
+(@if $wasi
+(@then
+   (import "bigarray" "ta_subarray"
+      (func $ta_subarray
+         (param (ref extern)) (param i32) (param i32) (result (ref extern))))
+   (import "bigarray" "ta_set"
+      (func $ta_set (param (ref extern)) (param (ref extern)) (param i32)))
+   (import "bigarray" "dv_get_i32_unaligned"
+      (func $dv_get_i32_unaligned (param (ref extern) i32 i32) (result i32)))
+   (import "bigarray" "dv_get_ui8"
+      (func $dv_get_ui8 (param (ref extern) i32) (result i32)))
+   (import "bigarray" "dv_set_i8"
+      (func $dv_set_i8 (param (ref extern) i32 i32)))
+)
+(@else
    (import "bindings" "ta_create"
       (func $ta_create (param i32) (param anyref) (result anyref)))
    (import "bindings" "dv_get_i32"
@@ -56,17 +78,30 @@
       (func $ta_set (param (ref extern)) (param (ref extern)) (param i32)))
    (import "bindings" "ta_bytes"
       (func $ta_bytes (param anyref) (result anyref)))
+))
    (import "hash" "caml_hash_mix_int"
       (func $caml_hash_mix_int (param i32) (param i32) (result i32)))
 
    (type $bytes (array (mut i8)))
 
+
+   (@if $portable-int
+   (@then
+      (import "portableint" "val_int_32"
+         (func $val_int_32 (param i32) (result (ref eq))))
+   )
+   (@else
+      (func $val_int_32 (param $i i32) (result (ref eq))
+         (ref.i31 (local.get $i)))
+   ))
+
+   (@string $bigstring_pos "Bigstring: position out of range")
+   (@string $bigstring_len "Bigstring: length out of range")
+
    (func (export "caml_hash_mix_bigstring")
       (param $h i32) (param $b (ref eq)) (result i32)
-      (local $data (ref extern))
       (local $view (ref extern))
       (local $len i32) (local $i i32) (local $w i32)
-      (local.set $data (call $caml_ba_get_data (local.get $b)))
       (local.set $view (call $caml_ba_get_view (local.get $b)))
       (local.set $len (call $caml_ba_num_elts (local.get $b)))
       (loop $loop
@@ -81,11 +116,11 @@
                (local.set $i (i32.add (local.get $i) (i32.const 4)))
                (br $loop))))
       (local.set $w (i32.const 0))
-      (block $0_bytes
-         (block $1_byte
-            (block $2_bytes
-               (block $3_bytes
-                  (br_table $0_bytes $1_byte $2_bytes $3_bytes
+      (block $zero_bytes
+         (block $one_byte
+            (block $two_bytes
+               (block $three_bytes
+                  (br_table $zero_bytes $one_byte $two_bytes $three_bytes
                      (i32.and (local.get $len) (i32.const 3))))
                (local.set $w
                   (i32.shl (call $dv_get_ui8 (local.get $view)
@@ -102,6 +137,8 @@
          (local.set $h (call $caml_hash_mix_int (local.get $h) (local.get $w))))
       (i32.xor (local.get $h) (local.get $len)))
 
+(@if (not $wasi)
+(@then
    (@string $buffer "buffer")
 
    (func (export "bigstring_to_array_buffer")
@@ -112,14 +149,15 @@
 
    (export "bigstring_to_typed_array" (func $caml_ba_to_typed_array))
 
-   (func (export "bigstring_of_array_buffer") (param (ref eq)) (result (ref eq))
-       (return_call $caml_ba_from_typed_array
+   (func (export "bigstring_of_array_buffer") (param $v (ref eq)) (result (ref eq))
+       (return_call $caml_ba_char_of_typed_array
           (call $wrap
-             (call $ta_create (i32.const 12) (call $unwrap (local.get 0))))))
+             (call $ta_create (i32.const 12) (call $unwrap (local.get $v))))))
 
-   (func (export "bigstring_of_typed_array") (param (ref eq)) (result (ref eq))
-       (return_call $caml_ba_from_typed_array
-          (call $wrap (call $ta_bytes (call $unwrap (local.get 0))))))
+   (func (export "bigstring_of_typed_array") (param $v (ref eq)) (result (ref eq))
+       (return_call $caml_ba_char_of_typed_array
+          (call $wrap (call $ta_bytes (call $unwrap (local.get $v))))))
+))
 
    (func (export "caml_bigstring_memset")
       (param $s (ref eq)) (param $pos (ref eq)) (param $len (ref eq))
@@ -137,10 +175,28 @@
       (local $v1 (ref extern)) (local $v2 (ref extern))
       (local $w1 i32) (local $w2 i32) (local $xored i32)
       (local.set $v1 (call $caml_ba_get_view (local.get $s1)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
       (local.set $v2 (call $caml_ba_get_view (local.get $s2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       ;; Main loop: compare 4 bytes at a time
       (block $done
          (loop $loop
@@ -163,7 +219,8 @@
                   (local.set $c1 (i32.and (local.get $w1) (i32.const 0xFF)))
                   (local.set $c2 (i32.and (local.get $w2) (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             (if (i32.and (local.get $xored) (i32.const 0xFF00))
                (then
@@ -174,7 +231,8 @@
                      (i32.and (i32.shr_u (local.get $w2) (i32.const 8))
                         (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             (if (i32.and (local.get $xored) (i32.const 0xFF0000))
                (then
@@ -185,13 +243,15 @@
                      (i32.and (i32.shr_u (local.get $w2) (i32.const 16))
                         (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             ;; Must be byte 3
             (local.set $c1 (i32.shr_u (local.get $w1) (i32.const 24)))
             (local.set $c2 (i32.shr_u (local.get $w2) (i32.const 24)))
             (return
-               (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+               (select (result (ref eq))
+                  (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                   (i32.lt_u (local.get $c1) (local.get $c2))))))
       ;; Handle remaining 0-3 bytes
       (loop $loop
@@ -221,10 +281,28 @@
       (local $s2 (ref $bytes))
       (local $w1 i32) (local $w2 i32) (local $xored i32) (local $j i32)
       (local.set $v1 (call $caml_ba_get_view (local.get $s1)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
       (local.set $s2 (ref.cast (ref $bytes) (local.get $vs2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       ;; Main loop: compare 4 bytes at a time
       (block $done
          (loop $loop
@@ -263,7 +341,8 @@
                   (local.set $c1 (i32.and (local.get $w1) (i32.const 0xFF)))
                   (local.set $c2 (i32.and (local.get $w2) (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             (if (i32.and (local.get $xored) (i32.const 0xFF00))
                (then
@@ -274,7 +353,8 @@
                      (i32.and (i32.shr_u (local.get $w2) (i32.const 8))
                         (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             (if (i32.and (local.get $xored) (i32.const 0xFF0000))
                (then
@@ -285,13 +365,15 @@
                      (i32.and (i32.shr_u (local.get $w2) (i32.const 16))
                         (i32.const 0xFF)))
                   (return
-                     (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+                     (select (result (ref eq))
+                        (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                         (i32.lt_u (local.get $c1) (local.get $c2))))))
             ;; Must be byte 3
             (local.set $c1 (i32.shr_u (local.get $w1) (i32.const 24)))
             (local.set $c2 (i32.shr_u (local.get $w2) (i32.const 24)))
             (return
-               (select (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
+               (select (result (ref eq))
+                  (ref.i31 (i32.const -1)) (ref.i31 (i32.const 1))
                   (i32.lt_u (local.get $c1) (local.get $c2))))))
       ;; Handle remaining 0-3 bytes
       (loop $loop
@@ -317,9 +399,18 @@
       (local $pos i32) (local $len i32) (local $c i32)
       (local $v (ref extern))
       (local $mask i32) (local $word i32) (local $xored i32)
+      (@if $portable-int
+      (@then
+         (local.set $c (call $portable_int_val_31 (local.get $vc)))
+         (local.set $pos
+            (call $int_val_32_exn (local.get $vpos) (global.get $bigstring_pos)))
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $c (i31.get_s (ref.cast (ref i31) (local.get $vc))))
       (local.set $pos (i31.get_s (ref.cast (ref i31) (local.get $vpos))))
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       (local.set $v (call $caml_ba_get_view (local.get $s)))
       ;; Create mask: c | (c<<8) | (c<<16) | (c<<24)
       (local.set $mask
@@ -341,14 +432,14 @@
                (then
                   ;; Found a match in this word, find exact position (little-endian)
                   (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF)))
-                     (then (return (ref.i31 (local.get $pos)))))
+                     (then (return_call $val_int_32 (local.get $pos))))
                   (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF00)))
                      (then
-                        (return (ref.i31 (i32.add (local.get $pos) (i32.const 1))))))
+                        (return_call $val_int_32 (i32.add (local.get $pos) (i32.const 1)))))
                   (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF0000)))
                      (then
-                        (return (ref.i31 (i32.add (local.get $pos) (i32.const 2))))))
-                  (return (ref.i31 (i32.add (local.get $pos) (i32.const 3))))))
+                        (return_call $val_int_32 (i32.add (local.get $pos) (i32.const 2)))))
+                  (return_call $val_int_32 (i32.add (local.get $pos) (i32.const 3)))))
             (local.set $pos (i32.add (local.get $pos) (i32.const 4)))
             (local.set $len (i32.sub (local.get $len) (i32.const 4)))
             (br $loop)))
@@ -359,7 +450,7 @@
                (if (i32.eq (local.get $c)
                       (call $dv_get_ui8 (local.get $v) (local.get $pos)))
                   (then
-                     (return (ref.i31 (local.get $pos)))))
+                     (return_call $val_int_32 (local.get $pos))))
                (local.set $len (i32.sub (local.get $len) (i32.const 1)))
                (local.set $pos (i32.add (local.get $pos) (i32.const 1)))
                (br $loop))))
@@ -371,9 +462,18 @@
       (local $pos i32) (local $len i32) (local $c i32) (local $cur i32)
       (local $v (ref extern))
       (local $mask i32) (local $word i32) (local $xored i32)
+      (@if $portable-int
+      (@then
+         (local.set $c (call $portable_int_val_31 (local.get $vc)))
+         (local.set $pos
+            (call $int_val_32_exn (local.get $vpos) (global.get $bigstring_pos)))
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $c (i31.get_s (ref.cast (ref i31) (local.get $vc))))
       (local.set $pos (i31.get_s (ref.cast (ref i31) (local.get $vpos))))
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       (local.set $v (call $caml_ba_get_view (local.get $s)))
       ;; cur points to last byte to check
       (local.set $cur
@@ -401,14 +501,14 @@
                   (then
                      ;; Found match, check from highest byte (cur) to lowest (cur-3)
                      (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF000000)))
-                        (then (return (ref.i31 (local.get $cur)))))
+                        (then (return_call $val_int_32 (local.get $cur))))
                      (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF0000)))
                         (then
-                           (return (ref.i31 (i32.sub (local.get $cur) (i32.const 1))))))
+                           (return_call $val_int_32 (i32.sub (local.get $cur) (i32.const 1)))))
                      (if (i32.eqz (i32.and (local.get $xored) (i32.const 0xFF00)))
                         (then
-                           (return (ref.i31 (i32.sub (local.get $cur) (i32.const 2))))))
-                     (return (ref.i31 (i32.sub (local.get $cur) (i32.const 3))))))
+                           (return_call $val_int_32 (i32.sub (local.get $cur) (i32.const 2)))))
+                     (return_call $val_int_32 (i32.sub (local.get $cur) (i32.const 3)))))
                (local.set $cur (i32.sub (local.get $cur) (i32.const 4)))
                (br $loop))))
       ;; Handle remaining 0-3 bytes at the beginning
@@ -418,7 +518,7 @@
                (if (i32.eq (local.get $c)
                       (call $dv_get_ui8 (local.get $v) (local.get $cur)))
                   (then
-                     (return (ref.i31 (local.get $cur)))))
+                     (return_call $val_int_32 (local.get $cur))))
                (local.set $cur (i32.sub (local.get $cur) (i32.const 1)))
                (br $loop))))
       (ref.i31 (i32.const -1)))
@@ -444,9 +544,27 @@
 
       (local.set $v1 (call $caml_ba_get_view (local.get $vs1)))
       (local.set $v2 (call $caml_ba_get_view (local.get $vs2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       ;; Main loop: compare 4 bytes at a time
       (block $done
          (loop $loop
@@ -553,10 +671,28 @@
       (local $s1 (ref $bytes))
       (local $d2 (ref extern))
       (local.set $s1 (ref.cast (ref $bytes) (local.get $str1)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
       (local.set $d2 (call $caml_ba_get_view (local.get $ba2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       (call $caml_blit_bytes_to_dataview
          (local.get $s1) (local.get $pos1)
          (local.get $d2) (local.get $pos2)
@@ -571,10 +707,28 @@
       (local $d1 (ref extern))
       (local $s2 (ref $bytes))
       (local.set $d1 (call $caml_ba_get_view (local.get $ba1)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
       (local.set $s2 (ref.cast (ref $bytes) (local.get $str2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       (call $caml_blit_dataview_to_bytes
          (local.get $d1) (local.get $pos1)
          (local.get $s2) (local.get $pos2)
@@ -589,10 +743,28 @@
       (local $d1 (ref extern))
       (local $d2 (ref extern))
       (local.set $d1 (call $caml_ba_get_data (local.get $ba1)))
+      (@if $portable-int
+      (@then
+         (local.set $pos1
+            (call $int_val_32_exn (local.get $vpos1) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos1 (i31.get_s (ref.cast (ref i31) (local.get $vpos1))))
+      ))
       (local.set $d2 (call $caml_ba_get_data (local.get $ba2)))
+      (@if $portable-int
+      (@then
+         (local.set $pos2
+            (call $int_val_32_exn (local.get $vpos2) (global.get $bigstring_pos))))
+      (@else
       (local.set $pos2 (i31.get_s (ref.cast (ref i31) (local.get $vpos2))))
+      ))
+      (@if $portable-int
+      (@then
+         (local.set $len
+            (call $int_val_32_exn (local.get $vlen) (global.get $bigstring_len))))
+      (@else
       (local.set $len (i31.get_s (ref.cast (ref i31) (local.get $vlen))))
+      ))
       (call $ta_set (local.get $d2)
          (call $ta_subarray (local.get $d1)
             (local.get $pos1) (i32.add (local.get $pos1) (local.get $len)))

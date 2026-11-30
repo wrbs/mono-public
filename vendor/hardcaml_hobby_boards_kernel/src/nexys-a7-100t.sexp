@@ -141,8 +141,8 @@
    ((name SD9)                (loc A1)  (iostandard LVCMOS33))
    ((name SD10)               (loc E2)  (iostandard LVCMOS33))
    ; ps2
-   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33))
-   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33))
+   ((name ps2_clk)            (loc F4)  (iostandard LVCMOS33) (pullup))
+   ((name ps2_data)           (loc B2)  (iostandard LVCMOS33) (pullup))
    ; usb uart
    ((name usb_uart_rxd)       (loc C4)  (iostandard LVCMOS33))
    ((name usb_uart_txd)       (loc D4)  (iostandard LVCMOS33))

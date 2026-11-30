@@ -112,3 +112,9 @@ module Expert : sig
       See https://curl.se/libcurl/c/multi_setopt_options.html *)
   val multi_handle : independent t -> Curl.Multi.mt
 end
+
+module For_testing : sig
+  (** Exposed so that the flow control used by [Http.with_streaming_response] can be
+      tested without a server or a real libcurl transfer. *)
+  module Streaming_body = Streaming_body
+end

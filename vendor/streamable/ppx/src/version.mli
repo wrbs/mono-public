@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 
 (** The [Version.t] represents the version to use for the stable [Streamable] functors. *)

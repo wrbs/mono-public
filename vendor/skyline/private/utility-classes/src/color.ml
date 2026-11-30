@@ -5,18 +5,18 @@ module Colors = Skyline_tokens_v2.Colors
 let light_dark = Colors.color
 
 module Private = struct
-  let text color = {%css|color: %{ color#Css_gen.Color};|}
-  let bg color = {%css|background-color: %{color#Css_gen.Color};|}
-  let border_color color = {%css|border-color: %{color#Css_gen.Color};|}
-  let shadow color = {%css|box-shadow-color: %{color#Css_gen.Color};|}
-  let outline color = {%css|outline-color: %{color#Css_gen.Color};|}
+  let text color = {%css|color: #{ color#Css_gen.Color};|}
+  let bg color = {%css|background-color: #{color#Css_gen.Color};|}
+  let border_color color = {%css|border-color: #{color#Css_gen.Color};|}
+  let shadow color = {%css|box-shadow-color: #{color#Css_gen.Color};|}
+  let outline color = {%css|outline-color: #{color#Css_gen.Color};|}
 
   module Hover = struct
     let text color =
       {%css|
         &:hover,
         &.for-testing--force-hover {
-          color: %{color#Css_gen.Color};
+          color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -25,7 +25,7 @@ module Private = struct
       {%css|
         &:hover,
         &.for-testing--force-hover {
-          background-color: %{color#Css_gen.Color};
+          background-color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -34,7 +34,7 @@ module Private = struct
       {%css|
         &:hover,
         &.for-testing--force-hover {
-          border-color: %{color#Css_gen.Color};
+          border-color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -45,7 +45,7 @@ module Private = struct
       {%css|
         &:focus-visible,
         &.for-testing--force-focus-visible {
-          outline-color: %{color#Css_gen.Color};
+          outline-color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -56,7 +56,7 @@ module Private = struct
       {%css|
         &:active,
         &.for-testing--force-active {
-          color: %{color#Css_gen.Color};
+          color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -65,7 +65,7 @@ module Private = struct
       {%css|
         &:active,
         &.for-testing--force-active {
-          background-color: %{color#Css_gen.Color};
+          background-color: #{color#Css_gen.Color};
         }
       |}
     ;;
@@ -74,7 +74,7 @@ module Private = struct
       {%css|
         &:active,
         &.for-testing--force-active {
-          border-color: %{color#Css_gen.Color};
+          border-color: #{color#Css_gen.Color};
         }
       |}
     ;;

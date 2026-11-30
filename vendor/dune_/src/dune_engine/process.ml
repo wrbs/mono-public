@@ -6,7 +6,25 @@ module Timestamp = Event.Timestamp
 module Action_output_on_success = Execution_parameters.Action_output_on_success
 module Action_output_limit = Execution_parameters.Action_output_limit
 
-let limit_output = Dune_output_truncation.limit_output ~message:"TRUNCATED BY DUNE"
+let limit_output output ~n =
+  let message = "TRUNCATED BY DUNE" in
+  let noutput = String.length output in
+  if noutput <= n
+  then output
+  else (
+    match
+      ( String.index_from output (n / 2) '\n'
+      , String.rindex_from output (noutput - 1 - (n / 2)) '\n' )
+    with
+    | Some i1, Some i2 when i1 < i2 ->
+      String.concat
+        ~sep:""
+        [ String.take output (i1 + 1); "..."; message; "..."; String.drop output i2 ]
+    | _ ->
+      let message = "\n..." ^ message ^ "...\n" in
+      let output = String.take output (n - String.length message |> max 0) in
+      output ^ message)
+;;
 
 module Failure_mode = struct
   type ('a, 'b) t =
@@ -14,7 +32,7 @@ module Failure_mode = struct
     | Accept : int Predicate.t -> ('a, ('a, int) result) t
     | Return : ('a, 'a * int) t
     | Timeout :
-        { timeout_seconds : float option
+        { timeout : Time.Span.t option
         ; failure_mode : ('a, 'b) t
         }
         -> ('a, ('b, [ `Timed_out ]) result) t
@@ -31,8 +49,8 @@ module Failure_mode = struct
     | `Timeout -> Code_error.raise "should not return `Timeout" []
   ;;
 
-  let timeout_seconds : type a b. (a, b) t -> float option = function
-    | Timeout { timeout_seconds; _ } -> timeout_seconds
+  let timeout : type a b. (a, b) t -> Time.Span.t option = function
+    | Timeout { timeout; _ } -> timeout
     | Strict | Accept _ | Return -> None
   ;;
 
@@ -146,12 +164,15 @@ module Io = struct
 
   let file : type a. _ -> ?perm:int -> a mode -> a t =
     fun fn ?(perm = 0o666) mode ->
-    let flags =
-      match mode with
-      | Out -> [ Unix.O_WRONLY; O_CREAT; O_TRUNC; O_SHARE_DELETE ]
-      | In -> [ O_RDONLY; O_SHARE_DELETE ]
+    let fd =
+      lazy
+        (let flags =
+           match mode with
+           | Out -> [ Unix.O_WRONLY; O_CREAT; O_TRUNC ]
+           | In -> [ O_RDONLY ]
+         in
+         Unix.openfile (Path.to_string fn) (O_CLOEXEC :: O_SHARE_DELETE :: flags) perm)
     in
-    let fd = lazy (Unix.openfile (Path.to_string fn) flags perm) in
     let channel = lazy (channel_of_descr (Lazy.force fd) mode) in
     { kind = File fn; fd; channel; status = Close_after_exec }
   ;;
@@ -206,30 +227,36 @@ type purpose =
 
 type metadata =
   { loc : Loc.t option
-  ; annots : User_message.Annots.t
+  ; compound : User_message.Compound.t list
   ; name : string option
   ; categories : string list
   ; purpose : purpose
+  ; has_embedded_location : bool
+  ; promotion : User_message.Diff_annot.t option
   }
 
 let default_metadata =
   { loc = None
-  ; annots = User_message.Annots.empty
+  ; compound = []
   ; purpose = Internal_job
   ; categories = []
   ; name = None
+  ; has_embedded_location = false
+  ; promotion = None
   }
 ;;
 
 let create_metadata
       ?loc
-      ?(annots = default_metadata.annots)
+      ?(compound = default_metadata.compound)
+      ?(has_embedded_location = false)
       ?name
       ?(categories = default_metadata.categories)
       ?(purpose = Internal_job)
+      ?promotion
       ()
   =
-  { loc; annots; name; categories; purpose }
+  { loc; compound; name; categories; purpose; has_embedded_location; promotion }
 ;;
 
 let io_to_redirection_path (kind : Io.kind) =
@@ -279,14 +306,6 @@ let command_line ~prog ~args ~dir ~stdout_to ~stderr_to ~stdin_from =
   let prefix, suffix = command_line_enclosers ~dir ~stdout_to ~stderr_to ~stdin_from in
   prefix ^ String.quote_list_for_shell (prog :: args) ^ suffix
 ;;
-
-module Exit_status = struct
-  type error =
-    | Failed of int
-    | Signaled of Signal.t
-
-  type t = (int, error) result
-end
 
 module Fancy = struct
   let split_prog s =
@@ -371,6 +390,8 @@ module Fancy = struct
     Pp.verbatim prefix ++ pp ++ Pp.verbatim suffix
   ;;
 end
+
+module Exit_status = Dune_trace.Event.Exit_status
 
 (* Implemt the rendering for [--display short] *)
 module Short_display : sig
@@ -545,36 +566,41 @@ end = struct
           User_message.Style.Ansi_styles styles)
       in
       let without_color = Ansi_color.strip s in
-      let has_embedded_location = String.is_prefix ~prefix:"File " without_color in
+      let has_embedded_location = String.starts_with ~prefix:"File " without_color in
       Has_output { with_color; without_color; has_embedded_location }
   ;;
 
-  let get_loc_annots_and_dir ~dir ~metadata ~output =
-    let { loc; annots; _ } = metadata in
+  let get_loc_compound_and_dir ~dir ~metadata ~output =
+    let { loc; compound; promotion; _ } = metadata in
     let dir = Option.value dir ~default:Path.root in
-    let annots =
+    let compound, has_embedded_location =
       match output with
-      | No_output -> annots
+      | No_output -> compound, false
       | Has_output output ->
         if output.has_embedded_location
         then (
-          let annots =
-            User_message.Annots.set annots User_message.Annots.has_embedded_location ()
-          in
           match Compound_user_error.parse_output ~dir output.without_color with
-          | [] -> annots
-          | errors -> User_message.Annots.set annots Compound_user_error.annot errors)
-        else annots
+          | [] -> compound, true
+          | errors -> errors, true)
+        else compound, false
     in
-    loc, annots, dir
+    loc, compound, has_embedded_location, dir, promotion
   ;;
 
-  let fail ?dir ~loc ~annots paragraphs =
+  let fail ?dir ~loc ~compound ~has_embedded_location ?promotion paragraphs =
     (* We don't use [User_error.make] as it would add the "Error: " prefix. We
        don't need this prefix as it is already included in the output of the
        command. *)
     let dir = Option.map ~f:Path.to_string dir in
-    raise (User_error.E (User_message.make ?dir ?loc ~annots paragraphs))
+    raise
+      (User_error.E
+         (User_message.make
+            ?dir
+            ?loc
+            ~compound
+            ~has_embedded_location
+            ?promotion
+            paragraphs))
   ;;
 
   let verbose t ~id ~metadata ~output ~command_line ~dir =
@@ -599,11 +625,15 @@ end = struct
         | Failed n -> sprintf "exited with code %d" n
         | Signaled signame -> sprintf "got signal %s" (Signal.name signame)
       in
-      let loc, annots, dir = get_loc_annots_and_dir ~dir ~metadata ~output in
+      let loc, compound, has_embedded_location, dir, promotion =
+        get_loc_compound_and_dir ~dir ~metadata ~output
+      in
       fail
         ~dir
+        ~has_embedded_location
         ~loc
-        ~annots
+        ~compound
+        ?promotion
         ((Pp.tag User_message.Style.Kwd (Pp.verbatim "Command")
           ++ Pp.space
           ++ pp_id id
@@ -657,7 +687,9 @@ end = struct
       then Console.print_user_message (User_message.make paragraphs);
       n
     | Error error ->
-      let loc, annots, dir = get_loc_annots_and_dir ~dir ~metadata ~output in
+      let loc, compound, has_embedded_location, dir, promotion =
+        get_loc_compound_and_dir ~dir ~metadata ~output
+      in
       let paragraphs =
         match verbosity with
         | Short ->
@@ -688,13 +720,14 @@ end = struct
                 | Signaled signame ->
                   [ Pp.textf "Command got signal %s." (Signal.name signame) ]))
       in
-      fail ~dir ~loc ~annots paragraphs
+      fail ~dir ~loc ~compound ~has_embedded_location ?promotion paragraphs
   ;;
 end
 
 type t =
-  { started_at : float
+  { started_at : Time.t
   ; pid : Pid.t
+  ; is_process_group_leader : bool
   ; response_file : Path.t option
   ; stdout : Path.t option
   ; stderr : Path.t option
@@ -810,7 +843,6 @@ module Result = struct
 end
 
 let report_process_finished
-      stats
       ~metadata
       ~dir
       ~prog
@@ -822,68 +854,36 @@ let report_process_finished
       ~stderr
       (times : Proc.Times.t)
   =
-  let common =
-    let name =
-      match metadata.name with
-      | Some n -> n
-      | None -> Filename.basename prog
-    in
-    let ts = Timestamp.of_float_seconds started_at in
-    Event.common_fields ~cat:("process" :: metadata.categories) ~name ~ts ()
+  let targets =
+    match metadata.purpose with
+    | Internal_job -> None
+    | Build_job None -> None
+    | Build_job (Some { dirs; files; root }) ->
+      Some { Dune_trace.Event.root; dirs; files }
   in
-  let always =
-    [ "process_args", `List (List.map args ~f:(fun arg -> `String arg))
-    ; "pid", `Int (Pid.to_int pid)
-    ]
-  in
-  let extended =
-    if not (Dune_stats.extended_build_job_info stats)
-    then []
-    else (
-      let targets =
-        match metadata.purpose with
-        | Internal_job -> []
-        | Build_job None -> []
-        | Build_job (Some targets) -> Targets.Validated.to_trace_args targets
-      in
-      let exit =
-        match exit_status with
-        | Ok n -> [ "exit", `Int n ]
-        | Error (Exit_status.Failed n) ->
-          [ "exit", `Int n; "error", `String (sprintf "exited with code %d" n) ]
-        | Error (Signaled s) ->
-          [ "exit", `Int (Signal.to_int s)
-          ; "error", `String (sprintf "got signal %s" (Signal.name s))
-          ]
-      in
-      let output name s =
-        match Result.Out.get s with
-        | "" -> []
-        | s -> [ name, `String s ]
-      in
-      List.concat
-        [ [ "prog", `String prog
-          ; "dir", `String (Option.map ~f:Path.to_string dir |> Option.value ~default:".")
-          ]
-        ; targets
-        ; exit
-        ; output "stdout" stdout
-        ; output "stderr" stderr
-        ])
-  in
-  let args = always @ extended in
-  let dur = Event.Timestamp.of_float_seconds times.elapsed_time in
-  let event = Event.complete ~args ~dur common in
-  Dune_stats.emit stats event
+  let stdout = Result.Out.get stdout in
+  let stderr = Result.Out.get stderr in
+  Dune_trace.emit Process (fun () ->
+    Dune_trace.Event.process
+      ~name:metadata.name
+      ~started_at
+      ~targets
+      ~categories:metadata.categories
+      ~pid
+      ~exit:exit_status
+      ~prog
+      ~process_args:args
+      ~dir
+      ~stdout
+      ~stderr
+      ~times:(times : Proc.Times.t))
 ;;
 
-let set_temp_dir_when_running_actions = ref true
-
-let await ~timeout_seconds { response_file; pid; _ } =
+let await ~timeout { response_file; pid; is_process_group_leader; _ } =
   let+ process_info, termination_reason =
-    Scheduler.wait_for_build_process ?timeout_seconds pid ~is_process_group_leader:true
+    Scheduler.wait_for_build_process ?timeout pid ~is_process_group_leader
   in
-  Option.iter response_file ~f:Path.unlink_exn;
+  Option.iter response_file ~f:(fun path -> path |> Path.to_string |> Fpath.unlink_exn);
   process_info, termination_reason
 ;;
 
@@ -893,9 +893,12 @@ let spawn
       ~(stdout : _ Io.t)
       ~(stderr : _ Io.t)
       ~(stdin : _ Io.t)
+      ~queued
       ~setpgid
       ~prog
       ~args
+      ~metadata
+      ~timeout
       ()
   =
   let stdout_on_success = Io.output_on_success stdout
@@ -956,15 +959,11 @@ let spawn
   let started_at =
     (* jeremiedimino: I think we should do this just before the [execve]
        in the stub for [Spawn.spawn] to be as precise as possible *)
-    Unix.gettimeofday ()
+    Time.now ()
   in
   let pid =
     let env =
-      let env =
-        match !set_temp_dir_when_running_actions with
-        | true -> Dtemp.add_to_env env
-        | false -> env
-      in
+      let env = Dtemp.add_to_env env in
       Env.to_unix env |> Spawn.Env.of_list
     in
     let stdout = Io.fd stdout in
@@ -986,10 +985,30 @@ let spawn
          | Some dir -> Path (Path.to_string dir))
     |> Pid.of_int
   in
+  Dune_trace.emit Process (fun () ->
+    let targets =
+      match metadata.purpose with
+      | Internal_job -> None
+      | Build_job None -> None
+      | Build_job (Some { dirs; files; root }) ->
+        Some { Dune_trace.Event.root; dirs; files }
+    in
+    Dune_trace.Event.process_start
+      ~targets
+      ~pid
+      ~dir
+      ~prog:prog_str
+      ~args
+      ~timeout
+      ~name:metadata.name
+      ~categories:metadata.categories
+      ~started_at
+      ~queued);
   Io.release stdout;
   Io.release stderr;
   { started_at
   ; pid
+  ; is_process_group_leader = Option.is_some setpgid
   ; response_file
   ; stdout = stdout_capture
   ; stderr = stderr_capture
@@ -1013,7 +1032,9 @@ let run_internal
       prog
       args
   =
-  Scheduler.with_job_slot (fun _cancel (config : Scheduler.Config.t) ->
+  let start = Time.now () in
+  Scheduler.with_job_slot (fun _cancel (_config : Scheduler.Config.t) ->
+    let queued = Time.diff (Time.now ()) start in
     let dir =
       match dir with
       | None -> dir
@@ -1041,16 +1062,20 @@ let run_internal
         cmdline
       | _ -> Pp.nop
     in
+    let timeout = Failure_mode.timeout fail_mode in
     let (t : t) =
       spawn
         ?dir
         ?env
+        ~queued
         ~stdout:stdout_to
         ~stderr:stderr_to
         ~stdin:stdin_from
         ~setpgid
         ~prog
         ~args
+        ~metadata
+        ~timeout
         ()
     in
     let* () =
@@ -1067,29 +1092,25 @@ let run_internal
       in
       Running_jobs.start id t.pid ~description ~started_at:t.started_at
     in
-    let* process_info, termination_reason =
-      await ~timeout_seconds:(Failure_mode.timeout_seconds fail_mode) t
-    in
+    let* process_info, termination_reason = await ~timeout t in
     let+ () = Running_jobs.stop id in
     let result = Result.make t process_info fail_mode in
     let times =
-      { Proc.Times.elapsed_time = process_info.end_time -. t.started_at
+      { Proc.Times.elapsed_time = Time.diff process_info.end_time t.started_at
       ; resource_usage = process_info.resource_usage
       }
     in
-    Option.iter config.stats ~f:(fun stats ->
-      report_process_finished
-        stats
-        ~metadata
-        ~dir
-        ~prog:prog_str
-        ~pid:t.pid
-        ~args
-        ~started_at:t.started_at
-        ~exit_status:result.exit_status
-        ~stdout:result.stdout
-        ~stderr:result.stderr
-        times);
+    report_process_finished
+      ~metadata
+      ~dir
+      ~prog:prog_str
+      ~pid:t.pid
+      ~args
+      ~started_at:t.started_at
+      ~exit_status:result.exit_status
+      ~stdout:result.stdout
+      ~stderr:result.stderr
+      times;
     match termination_reason with
     | Cancel ->
       (* if the cancellation token was fired, then we:
@@ -1245,17 +1266,17 @@ let run_capture_line
           | None -> prog_display
           | Some dir -> sprintf "cd %s && %s" (Path.to_string dir) prog_display
         in
-        let { loc; annots; _ } = Option.value metadata ~default:default_metadata in
+        let { loc; compound; _ } = Option.value metadata ~default:default_metadata in
         (match l with
          | [] ->
            User_error.raise
              ?loc
-             ~annots
+             ~compound
              [ Pp.textf "Command returned nothing: %s" cmdline ]
          | _ ->
            User_error.raise
              ?loc
-             ~annots
+             ~compound
              [ Pp.textf "command returned too many lines: %s" cmdline
              ; Pp.vbox
                  (Pp.concat_map l ~sep:Pp.cut ~f:(fun line ->

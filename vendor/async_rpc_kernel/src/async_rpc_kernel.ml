@@ -4,6 +4,7 @@ module Menu = Async_rpc_kernel_types.Menu
 module Persistent_connection = Persistent_connection
 module Pipe_transport = Pipe_transport
 module Rpc_error = Rpc_error
+module Rpc_kind = Async_rpc_kernel_types.Rpc_kind
 module Rpc_result = Rpc_result
 module Rpc_shapes = Async_rpc_kernel_types.Rpc_shapes
 module Tracing_event = Async_rpc_kernel_types.Tracing_event

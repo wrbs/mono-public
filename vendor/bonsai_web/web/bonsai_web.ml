@@ -24,7 +24,6 @@ module Bonsai = struct
 end
 
 module Incr = Import.Incr
-module View = Bonsai_web_legacy_view
 module To_incr_dom = To_incr_dom
 module Persistent_var = Persistent_var
 module Rpc_effect = Rpc_effect
@@ -51,18 +50,20 @@ let set_async_log_level_and_output_to_browser_console () =
 ;;
 
 module Start = struct
-  let start
+  let start_impl
     ~(call_pos : [%call_pos])
     ?(use_new_experimental_implementation = false)
     ?custom_connector
     ?bind_to_element_with_id
     ?simulate_body_focus_on_root_element
+    ~run_startup_hooks
     ?time_source
     ?optimize
     ?(log_to_console_by_level = true)
     app
     =
     if log_to_console_by_level then set_async_log_level_and_output_to_browser_console ();
+    run_startup_hooks ();
     if use_new_experimental_implementation
     then
       Start_experimental.start
@@ -82,6 +83,30 @@ module Start = struct
         ?time_source
         ?optimize
         app
+  ;;
+
+  let start
+    ~(call_pos : [%call_pos])
+    ?use_new_experimental_implementation
+    ?custom_connector
+    ?bind_to_element_with_id
+    ?simulate_body_focus_on_root_element
+    ?time_source
+    ?optimize
+    ?log_to_console_by_level
+    app
+    =
+    start_impl
+      ~call_pos
+      ?use_new_experimental_implementation
+      ?custom_connector
+      ?bind_to_element_with_id
+      ?simulate_body_focus_on_root_element
+      ~run_startup_hooks:ignore
+      ?time_source
+      ?optimize
+      ?log_to_console_by_level
+      app
   ;;
 
   module Handle = struct
@@ -117,19 +142,21 @@ module Start = struct
 
   module Result_spec = Start_via_incr_dom.Result_spec
 
-  let start_and_get_handle
+  let start_and_get_handle_impl
     ~(call_pos : [%call_pos])
     ?(use_new_experimental_implementation = false)
     result_spec
     ?optimize
     ?custom_connector
     ?simulate_body_focus_on_root_element
+    ~run_startup_hooks
     ?time_source
     ?(log_to_console_by_level = true)
     ~bind_to_element_with_id
     app
     =
     if log_to_console_by_level then set_async_log_level_and_output_to_browser_console ();
+    run_startup_hooks ();
     if use_new_experimental_implementation
     then
       Start_experimental.start_and_get_handle
@@ -153,5 +180,31 @@ module Start = struct
         ~bind_to_element_with_id
         app
       |> Handle.Via_incr_dom
+  ;;
+
+  let start_and_get_handle
+    ~(call_pos : [%call_pos])
+    ?use_new_experimental_implementation
+    result_spec
+    ?optimize
+    ?custom_connector
+    ?simulate_body_focus_on_root_element
+    ?time_source
+    ?log_to_console_by_level
+    ~bind_to_element_with_id
+    app
+    =
+    start_and_get_handle_impl
+      ~call_pos
+      ?use_new_experimental_implementation
+      result_spec
+      ?optimize
+      ?custom_connector
+      ?simulate_body_focus_on_root_element
+      ~run_startup_hooks:ignore
+      ?time_source
+      ?log_to_console_by_level
+      ~bind_to_element_with_id
+      app
   ;;
 end

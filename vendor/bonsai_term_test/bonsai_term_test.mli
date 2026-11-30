@@ -18,14 +18,14 @@ val create_handle_generic
   -> ?capability:Capability.t
   -> to_view_with_handler:('a -> View.With_handler.t)
   -> handle_incoming:('a -> 'incoming -> unit Effect.t)
-  -> (dimensions:Dimensions.t Bonsai.t -> local_ Bonsai.graph -> 'a Bonsai.t)
+  -> (dimensions:Dimensions.t Bonsai.t -> Bonsai.graph @ local -> 'a Bonsai.t)
   -> (('a, 'incoming) Result_spec.t, 'incoming Result_spec.incoming) Handle.t
 
 val create_handle
   :  ?initial_dimensions:Dimensions.t
   -> ?capability:Capability.t
   -> (dimensions:Dimensions.t Bonsai.t
-      -> local_ Bonsai.graph
+      -> Bonsai.graph @ local
       -> view:View.t Bonsai.t * handler:(Event.t -> unit Effect.t) Bonsai.t)
   -> ( (View.With_handler.t, Nothing.t) Result_spec.t
        , Nothing.t Result_spec.incoming )
@@ -34,7 +34,7 @@ val create_handle
 val create_handle_without_handler
   :  ?initial_dimensions:Dimensions.t
   -> ?capability:Capability.t
-  -> (dimensions:Dimensions.t Bonsai.t -> local_ Bonsai.graph -> View.t Bonsai.t)
+  -> (dimensions:Dimensions.t Bonsai.t -> Bonsai.graph @ local -> View.t Bonsai.t)
   -> ((View.t, Nothing.t) Result_spec.t, Nothing.t Result_spec.incoming) Handle.t
 
 val set_dimensions : (_, _ Result_spec.incoming) Handle.t -> Dimensions.t -> unit

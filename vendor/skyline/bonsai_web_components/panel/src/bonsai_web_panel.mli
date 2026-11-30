@@ -1,6 +1,7 @@
 open! Core
 open! Import
 module Logic = Logic
+module Collapse_control = Ui.Collapse_control
 module Config = Bonsai_web_panel_config
 module Ui = Ui
 module Layout_options = Layout_options
@@ -13,6 +14,8 @@ val default_style : Ui.Style_config.t
 (** Create a panel using a [Config.t].
 
     @param style_config The non-functional style of the panel.
+    @param collapse_control
+      Where clicks toggle a panel's collapsed state. Defaults to [Header].
     @param open_config_editor
       If set, provides an easy button to edit content configs, letting users change panel
       types and their settings. The [Attr.t] can be used for styling the button.
@@ -22,19 +25,20 @@ val default_style : Ui.Style_config.t
     @param content A function that maps a panel type to some content *)
 val component
   :  ?style_config:Ui.Style_config.t Bonsai.t
+  -> ?collapse_control:Collapse_control.t
   -> ?open_config_editor:
        (update:('a -> unit Effect.t) Bonsai.t
         -> 'a Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> A.t Bonsai.t)
   -> ?custom_header:
        (collapsed:Logic.Direction.t option Bonsai.t
         -> 'a Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> N.t Bonsai.t)
   -> logic:'a Logic.t Bonsai.t
   -> content:'a Ui.Content.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> N.t Bonsai.t
 
 (** [layout_options_component] gives you a component that allows users to edit a
@@ -59,8 +63,8 @@ val layout_options_component
   -> ?open_config_editor:
        (update:('a -> unit Effect.t) Bonsai.t
         -> 'a Bonsai.t
-        -> local_ Bonsai.graph
+        -> Bonsai.graph @ local
         -> unit Effect.t Bonsai.t)
   -> logic:'a Logic.t Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> N.t Bonsai.t

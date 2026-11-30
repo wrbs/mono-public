@@ -1,9 +1,9 @@
-open! Base
+open! Stdppx
 open! Import
 
 let extension ~name ~f =
   Extension.declare
-    [%string "loc.%{name}"]
+    ("loc." ^ name)
     Extension.Context.expression
     Ast_pattern.(pstr nil)
     (fun ~loc ~path:_ -> f ~loc)

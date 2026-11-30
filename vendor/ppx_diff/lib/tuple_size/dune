@@ -1,0 +1,4 @@
+(library
+ (name diffable_tuple_size)
+ (public_name ppx_diff.diffable_tuple_size)
+ (preprocess no_preprocessing))

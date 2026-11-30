@@ -4,14 +4,14 @@ module Path_kind : sig
   type t =
     | Absolute
     | Relative
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Equality_op : sig
   type t =
     | Equal
     | Not_equal
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Relational_op : sig
@@ -20,14 +20,14 @@ module Relational_op : sig
     | Less_than_or_equal
     | Greater_than
     | Greater_than_or_equal
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Additive_op : sig
   type t =
     | Add
     | Subtract
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 module Multiplicative_op : sig
@@ -35,7 +35,7 @@ module Multiplicative_op : sig
     | Multiply
     | Divide
     | Modulo
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 end
 
 type step =
@@ -94,7 +94,7 @@ and path =
   { path : relative_path
   ; kind : Path_kind.t
   }
-[@@deriving sexp_of, compare]
+[@@deriving sexp_of, compare ~localize]
 
 module To_string : sig
   module type S = sig
@@ -111,13 +111,13 @@ module Step : sig
     ; node_test : Node_test.t
     ; predicates : predicate list
     }
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 
   include To_string.S with type t := t
 end
 
 module Predicate : sig
-  type t = predicate [@@deriving sexp_of, compare]
+  type t = predicate [@@deriving sexp_of, compare ~localize]
 
   include To_string.S with type t := t
 end
@@ -127,7 +127,7 @@ module Expression : sig
     | Or of t list
     | And of t list
     | Expression of equality_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -138,7 +138,7 @@ module Equality_expression : sig
   type t = equality_expression =
     | Value of relational_expression
     | Operation of Op.t * t * relational_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -149,7 +149,7 @@ module Relational_expression : sig
   type t = relational_expression =
     | Value of additive_expression
     | Operation of Op.t * t * additive_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -160,7 +160,7 @@ module Additive_expression : sig
   type t = additive_expression =
     | Value of multiplicative_expression
     | Operation of Op.t * t * multiplicative_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -171,7 +171,7 @@ module Multiplicative_expression : sig
   type t = multiplicative_expression =
     | Value of unary_expression
     | Operation of Op.t * t * unary_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -180,7 +180,7 @@ module Unary_expression : sig
   type t = unary_expression =
     | Value of union_expression
     | Negation of t
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -189,7 +189,7 @@ module Union_expression : sig
   type t = union_expression =
     | Value of path_expression
     | Union of t * path_expression
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
@@ -198,13 +198,13 @@ module Path_expression : sig
   type t = path_expression =
     | Path of path
     | Filter of filter_expression * relative_path option
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
 
 module Filter_expression : sig
-  type t = filter_expression [@@deriving sexp_of, compare]
+  type t = filter_expression [@@deriving sexp_of, compare ~localize]
 
   include To_string.S with type t := t
 end
@@ -216,13 +216,13 @@ module Primary_expression : sig
     | Variable_reference of Qualified_name.t
     | Number of float
     | Function_call of Qualified_name.t * expression list
-  [@@deriving sexp_of, compare, variants]
+  [@@deriving sexp_of, compare ~localize, variants]
 
   include To_string.S with type t := t
 end
 
 module Relative_path : sig
-  type t = step list [@@deriving sexp_of, compare]
+  type t = step list [@@deriving sexp_of, compare ~localize]
 end
 
 module Path : sig
@@ -232,7 +232,7 @@ module Path : sig
     { path : relative_path
     ; kind : Path_kind.t
     }
-  [@@deriving sexp_of, compare]
+  [@@deriving sexp_of, compare ~localize]
 
   include To_string.S with type t := t
 end

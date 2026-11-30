@@ -1,6 +1,6 @@
 (library
  (name event_driven_sim)
  (public_name hardcaml_event_driven_sim.kernel)
- (libraries core core_kernel.pairing_heap)
+ (libraries core handled_effect core_kernel.pairing_heap unique)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

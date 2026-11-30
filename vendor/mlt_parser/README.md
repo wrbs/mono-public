@@ -1,5 +1,4 @@
-MLT Parser
-==========
+# MLT Parser
 
 Mlt_parser contains functions for parsing `*.mlt` files, which contain
 OCaml toplevel sessions -- i.e., a series of statements followed by

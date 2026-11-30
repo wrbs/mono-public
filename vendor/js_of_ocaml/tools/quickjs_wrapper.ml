@@ -6,7 +6,11 @@
 (* `--std` exposes QuickJS's `std` / `os` / `scriptArgs` globals so the
    runtime can fall back to them when Node's `process` is not present.
    `--stack-size` raises QuickJS's default 256 KiB engine stack to a
-   value comparable to Node, which trips up tests that recurse deeply. *)
+   value comparable to Node, which trips up tests that recurse deeply.
+
+   (QuickJS-NG >= 0.10 no longer treats an asynchronously-handled promise
+   rejection as a fatal error, so the test_promise / test_lwt_promise chains
+   pass without any extra flag.) *)
 let extra_args = [ "--std"; "--stack-size"; "32000000" ]
 
 let quickjs_bin = try Sys.getenv "JSOO_QUICKJS_BIN" with Not_found -> "qjs"

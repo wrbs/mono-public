@@ -27,14 +27,15 @@ module Stable = struct
         | `pink
         | `rose
         ]
-      [@@deriving bin_io, compare, enumerate, equal, sexp, sexp_grammar]
+      [@@deriving
+        bin_io, compare ~localize, enumerate, equal ~localize, sexp, sexp_grammar]
     end
   end
 end
 
 module Hue = struct
   module T = struct
-    type t = Stable.Hue.V1.t [@@deriving enumerate, sexp_of, equal]
+    type t = Stable.Hue.V1.t [@@deriving enumerate, sexp_of, equal ~localize]
   end
 
   include T
@@ -662,4 +663,14 @@ let create (hue : Hue.t) (brightness : Brightness.t) =
      | `_800 -> rose800
      | `_900 -> rose900
      | `_950 -> rose950)
+;;
+
+let to_css_data_type : [ `OKLCHA of Css_gen.Color.OKLCHA.t ] -> [> Css_data_type.Color.t ]
+  = function
+  | `OKLCHA oklcha ->
+    let l = `Percent (Css_gen.Color.OKLCHA.l oklcha) in
+    let c = `Percent (Css_gen.Color.OKLCHA.c oklcha) in
+    let h = `Float (Css_gen.Color.OKLCHA.h oklcha) in
+    let a = Option.map (Css_gen.Color.OKLCHA.a oklcha) ~f:(fun a -> `Percent a) in
+    Css_data_type.Color.oklcha ~l ~c ~h ?a ()
 ;;

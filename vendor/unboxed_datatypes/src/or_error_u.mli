@@ -1,3 +1,5 @@
+@@ portable
+
 open Base
 
 type 'a t : immediate & value = ('a, Error.t) Result_u.t [@@deriving sexp, globalize]
@@ -30,7 +32,7 @@ val apply : ('a -> 'b) t -> 'a t -> 'b t
 val ( <*> ) : ('a -> 'b) t -> 'a t -> 'b t
 val ( <* ) : 'a t -> unit t -> 'a t
 val ( *> ) : unit t -> 'a t -> 'a t
-val try_with : ?backtrace:bool (** defaults to [false] *) -> local_ (unit -> 'a) -> 'a t
+val try_with : ?backtrace:bool (** defaults to [false] *) -> (unit -> 'a) @ local -> 'a t
 val ok_exn : 'a t -> 'a [@@zero_alloc]
 val of_exn : ?backtrace:[ `Get | `This of string ] -> exn -> _ t
 

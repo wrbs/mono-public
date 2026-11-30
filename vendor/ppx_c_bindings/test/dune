@@ -1,12 +1,12 @@
 (library
  (foreign_stubs
   (language c)
-  (names example_stubs)
+  (names example_stubs function_entry_hook_stubs)
   (flags :standard -Wno-unused-function))
  (name ppx_c_bindings_test)
  (libraries core)
  (preprocess
-  (pps ppx_jane ppx_c_bindings)))
+  (pps ppx_jane -compare-require-explicit-locality ppx_c_bindings)))
 
 (alias
  (name default)
@@ -18,3 +18,10 @@
  (action
   (bash
     "%{bin:ppx-c-bindings} -no-line-numbers %{deps} \\\n       | %{bin:apply-style} - -clang-format -original-file %{targets} \\\n       | grep -ve '^// C[R] ppx-metrics: Please do not commit the generated C stubs.$' \\\n       > %{targets}")))
+
+(rule
+ (deps function_entry_hook.ml)
+ (targets function_entry_hook_stubs.c)
+ (action
+  (bash
+    "%{bin:ppx-c-bindings} -no-line-numbers -function-entry-hook before_call %{deps} | %{bin:apply-style} - -clang-format -original-file %{targets} | grep -ve '^// C[R] ppx-metrics: Please do not commit the generated C stubs.$' > %{targets}")))

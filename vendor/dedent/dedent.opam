@@ -12,7 +12,6 @@ build: [
 ]
 depends: [
   "ocaml" {>= "5.1.0"}
-  "base"
   "ppx_jane"
   "stdio"
   "dune"     {>= "3.17.0"}

@@ -1,7 +1,8 @@
 open Core
 open Async
 
-let create (type a) (parse : (read, Iobuf.seek, Iobuf.global) Iobuf.t -> a Or_error.t) =
+let create_raw (type a) (parse : (read, Iobuf.seek, Iobuf.global) Iobuf.t -> a Or_error.t)
+  =
   (module struct
     type t = a
 
@@ -9,6 +10,13 @@ let create (type a) (parse : (read, Iobuf.seek, Iobuf.global) Iobuf.t -> a Or_er
     let parse buf = parse (Iobuf.read_only buf)
   end : Response_intf.S
     with type t = a)
+;;
+
+let create parse =
+  create_raw (fun buf ->
+    match Resp3.peek_char buf with
+    | '-' | '!' -> Error (Resp3.extract_error buf)
+    | _ -> parse buf)
 ;;
 
 let handle_unexpected_response' ~expected : Resp3.t -> Error.t = function
@@ -51,7 +59,8 @@ let create_float_option () =
     | other -> handle_unexpected_response ~expected:"double or null" other)
 ;;
 
-let create_resp3 () = create (fun buf -> Ok (Resp3.parse_exn buf))
+let create_resp3 () = create_raw (fun buf -> Ok (Resp3.parse_exn buf))
+let create_resp3_or_error () = create (fun buf -> Ok (Resp3.parse_exn buf))
 
 let parse_01_bool = function
   | Resp3.Int 0 -> Ok false

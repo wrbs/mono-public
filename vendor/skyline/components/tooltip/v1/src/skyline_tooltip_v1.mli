@@ -8,11 +8,12 @@ open! Bonsai_web
 
 module Position : sig
   (** Determines the position of the tooltip relative to the anchor element. [Auto]
-      chooses the placement with the most avialable space, while the other options prefer
-      to place the popover at the given position (falling back to a different position if
-      the popover would otherwise overflow the page). *)
+      chooses the placement with the most available space, and [Auto_vertical] does the
+      same while only considering [Top] and [Bottom]. The other options prefer the given
+      position and fall back to the opposite side when necessary. *)
   type t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left

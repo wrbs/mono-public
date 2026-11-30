@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Import
 open Common
 
@@ -92,8 +92,8 @@ module Inline = struct
     let expr =
       Some record_expr
       |> pexp_record ~loc [ Loc.make (Lident name) ~loc, value_expr ]
-      |> Option.some
-      |> pexp_construct ~loc (Loc.make (Lident constructor_string) ~loc)
+      |> fun x ->
+      Some x |> pexp_construct ~loc (Loc.make (Lident constructor_string) ~loc)
     in
     pat, expr
   ;;

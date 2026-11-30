@@ -9,17 +9,17 @@ if [[ -e "_opam" ]]; then
 	exit 1
 fi
 
-if [[ ! -e "_opam.bak" ]]; then
-	echo "_opam.bak not present, refusing to proceed"
-	exit
+if ! compgen -G "_opam.bak*" > /dev/null; then
+	echo "no _opam.bak* backup present, refusing to proceed"
+	exit 1
 fi
 
 opam switch create . \
-	--packages oxcaml-compiler.5.2.0minus40 \
-	--repos ox-afddc83379=git+https://github.com/oxcaml/opam-repository.git#afddc8337950dbc02863fe30ae58735a1cf2719f,opam-2ffc351875=git+https://github.com/ocaml/opam-repository.git#2ffc3518756432a5bea7cda8ae467ea8b4e0362a \
+	--packages oxcaml-compiler.5.4.0-ox9 \
+	--repos ox-b55228f98b=git+https://github.com/oxcaml/opam-repository.git#b55228f98b66180813286ab3b6719436efb29529,opam-378cbf69d4=git+https://github.com/ocaml/opam-repository.git#378cbf69d48ddfd03b359528011bf80d1a8d3118 \
 	--no-install
 eval $(opam env --switch .)
 
 # optimized dune
-OCAMLPARAM="_,O3=1" opam install dune
-opam install ocamlfind
+OCAMLPARAM="_,O3=1" opam install -y dune.3.22.2+ox
+opam install -y ocamlfind

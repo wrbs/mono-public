@@ -143,3 +143,93 @@ module%test List = struct
     [%expect {| () |}]
   ;;
 end
+
+[%%test
+  module _ = struct
+    type 'a t = { mutable list : 'a list [@atomic] }
+
+    let make list = { list }
+
+    [%%expect_test
+      let "push" =
+        let t = make [] in
+        Atomic.Loc.List.push [%atomic.loc t.list] 1;
+        Atomic.Loc.List.push [%atomic.loc t.list] 2;
+        Atomic.Loc.List.push [%atomic.loc t.list] 3;
+        print_s [%sexp (t.list : int list)];
+        [%expect {| (3 2 1) |}]
+      ;;]
+
+    [%%expect_test
+      let "pop" =
+        let t = make [ 1; 2; 3 ] in
+        print_s [%sexp (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t)];
+        [%expect {| (1) |}];
+        print_s [%sexp (t.list : int list)];
+        [%expect {| (2 3) |}];
+        print_s [%sexp (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t)];
+        [%expect {| (2) |}];
+        print_s [%sexp (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t)];
+        [%expect {| (3) |}];
+        print_s [%sexp (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t)];
+        [%expect {| () |}];
+        print_s [%sexp (t.list : int list)];
+        [%expect {| () |}]
+      ;;]
+
+    [%%expect_test
+      let "pop doesn't allocate" =
+        let t = make [ 1; 2 ] in
+        require_no_allocation (fun () ->
+          ignore (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t));
+        require_no_allocation (fun () ->
+          ignore (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t));
+        require_no_allocation (fun () ->
+          ignore (Atomic.Loc.List.pop [%atomic.loc t.list] : int Or_null.t))
+      ;;]
+
+    [%%expect_test
+      let "pop_opt" =
+        let t = make [ 1; 2 ] in
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : int option)];
+        [%expect {| (1) |}];
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : int option)];
+        [%expect {| (2) |}];
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : int option)];
+        [%expect {| () |}]
+      ;;]
+
+    [%%expect_test
+      let "pop_exn" =
+        let t = make [ 1; 2 ] in
+        print_s [%sexp (Atomic.Loc.List.pop_exn [%atomic.loc t.list] : int)];
+        [%expect {| 1 |}];
+        print_s [%sexp (Atomic.Loc.List.pop_exn [%atomic.loc t.list] : int)];
+        [%expect {| 2 |}];
+        require_does_raise (fun () -> Atomic.Loc.List.pop_exn [%atomic.loc t.list]);
+        [%expect {| (Failure "[Atomic.Loc.List.pop_exn]: Empty list") |}]
+      ;;]
+
+    [%%expect_test
+      let "pop_exn doesn't allocate" =
+        let t = make [ 1; 2 ] in
+        require_no_allocation (fun () ->
+          ignore (Atomic.Loc.List.pop_exn [%atomic.loc t.list] : int));
+        require_no_allocation (fun () ->
+          ignore (Atomic.Loc.List.pop_exn [%atomic.loc t.list] : int))
+      ;;]
+
+    [%%expect_test
+      let "push then pop" =
+        let t = make [] in
+        Atomic.Loc.List.push [%atomic.loc t.list] "a";
+        Atomic.Loc.List.push [%atomic.loc t.list] "b";
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : string option)];
+        [%expect {| (b) |}];
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : string option)];
+        [%expect {| (a) |}];
+        print_s [%sexp (Atomic.Loc.List.pop_opt [%atomic.loc t.list] : string option)];
+        [%expect {| () |}]
+      ;;]
+  end
+  [@@name "Loc.List"]]

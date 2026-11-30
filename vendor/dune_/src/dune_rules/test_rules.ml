@@ -8,14 +8,16 @@ let runtest_alias mode ~dir =
   >>| Alias.make ~dir
 ;;
 
-let test_kind dir_contents (loc, name, ext) =
+let test_kind ~dir dir_contents name ext =
+  (* let dir = Dir_contents.dir dir_contents in *)
   let files = Dir_contents.text_files dir_contents in
   let expected_basename = name ^ ".expected" in
   if Filename.Set.mem files expected_basename
   then
     `Expect
-      { Diff.file1 = String_with_vars.make_text loc expected_basename
-      ; file2 = String_with_vars.make_text loc (name ^ ext ^ ".output")
+      { Diff.file1 = Path.build (Path.Build.relative dir expected_basename)
+      ; file2 =
+          Path.Build.relative dir (name ^ Filename.Extension.to_string ext ^ ".output")
       ; optional = false
       ; mode = Text
       }
@@ -25,8 +27,8 @@ let test_kind dir_contents (loc, name, ext) =
 let ext_of_mode runtest_mode =
   match runtest_mode with
   | `js mode -> Js_of_ocaml.Ext.exe ~mode
-  | `bc -> ".bc"
-  | `exe -> ".exe"
+  | `bc -> Filename.Extension.bc
+  | `exe -> Filename.Extension.exe
 ;;
 
 let custom_runner runtest_mode =
@@ -55,6 +57,7 @@ let runtest_modes modes jsoo_enabled_modes project =
 
 let rules (t : Tests.t) ~sctx ~dir ~scope ~expander ~dir_contents =
   let* () =
+    let project = Scope.project scope in
     let* runtest_modes =
       let+ jsoo_enabled_modes =
         Jsoo_rules.jsoo_enabled_modes
@@ -62,7 +65,7 @@ let rules (t : Tests.t) ~sctx ~dir ~scope ~expander ~dir_contents =
           ~dir
           ~in_context:(Js_of_ocaml.In_context.make ~dir t.exes.buildable.js_of_ocaml)
       in
-      runtest_modes t.exes.modes jsoo_enabled_modes (Scope.project scope)
+      runtest_modes t.exes.modes jsoo_enabled_modes project
     in
     Expander.eval_blang expander t.enabled_if
     >>= function
@@ -90,16 +93,19 @@ let rules (t : Tests.t) ~sctx ~dir ~scope ~expander ~dir_contents =
                    (String_with_vars.make_text loc runner)
                    [ String_with_vars.make_pform loc test_pform ])
           in
-          let test_exe = s ^ ext in
+          let test_exe = s ^ Filename.Extension.to_string ext in
           let extra_bindings =
-            let test_exe_path =
-              Expander.map_exe expander (Path.relative (Path.build dir) test_exe)
+            let test_exe_path, _, _ =
+              Expander.map_exe
+                ~force_host:false
+                expander
+                (Path.relative (Path.build dir) test_exe)
+                []
             in
             Pform.Map.singleton test_pform [ Value.Path test_exe_path ]
           in
           let* runtest_alias = runtest_alias runtest_mode ~dir in
           let deps =
-            (* is this useless? we are going to infer the dependency anyway *)
             match custom_runner with
             | None -> t.deps
             | Some _ ->
@@ -109,59 +115,75 @@ let rules (t : Tests.t) ~sctx ~dir ~scope ~expander ~dir_contents =
                | `js Wasm ->
                  Bindings.Unnamed
                    (Dep_conf.File
-                      (String_with_vars.make_text loc (s ^ Js_of_ocaml.Ext.wasm_dir)))
+                      (String_with_vars.make_text
+                         loc
+                         (s ^ Filename.Extension.to_string Js_of_ocaml.Ext.wasm_dir)))
                  :: t.deps
                | `js JS | `exe | `bc -> t.deps)
           in
           let add_alias =
-            let expander = Expander.add_bindings expander ~bindings:extra_bindings in
             let alias =
               [ Alias.Name.to_string (Alias.name runtest_alias); s ]
               |> String.concat ~sep:"-"
               |> Alias.Name.of_string
               |> Alias.make ~dir
             in
-            fun ~loc ~action ->
-              let action =
-                let chdir = Expander.dir expander in
-                Action_unexpanded.expand_no_targets
-                  action
-                  ~loc
-                  ~expander
-                  ~chdir
-                  ~deps
-                  ~what:"aliases"
-              in
-              Simple_rules.interpret_and_add_locks ~expander t.locks action
-              |> Simple_rules.Alias_rules.add sctx ~loc ~alias
+            fun ~loc action ->
+              Simple_rules.Alias_rules.add sctx ~loc ~alias action
               >>> (Dep.alias alias
                    |> Action_builder.dep
                    |> Rules.Produce.Alias.add_deps runtest_alias)
           in
-          match test_kind dir_contents (loc, s, ext) with
-          | `Regular -> add_alias ~loc ~action:run_action
-          | `Expect diff ->
-            let rule =
-              { Rule_conf.targets = Infer
-              ; deps
-              ; action =
-                  ( loc
-                  , Action_unexpanded.Redirect_out (Stdout, diff.file2, Normal, run_action)
-                  )
-              ; mode = Standard
-              ; locks = t.locks
-              ; loc
-              ; enabled_if = t.enabled_if
-              ; aliases = []
-              ; package = t.package
-              }
+          let expander = Expander.add_bindings expander ~bindings:extra_bindings in
+          let sandbox =
+            if Dune_project.dune_version project >= (3, 22)
+            then Sandbox_config.needs_sandboxing
+            else Sandbox_config.no_special_requirements
+          in
+          match test_kind ~dir:(Expander.dir expander) dir_contents s ext with
+          | `Regular ->
+            let action =
+              let chdir = Expander.dir expander in
+              Action_unexpanded.expand_no_targets
+                run_action
+                sandbox
+                ~loc
+                ~expander
+                ~chdir
+                ~deps
+                ~what:"aliases"
             in
-            add_alias ~loc ~action:(Diff diff)
-            >>> let+ (_ignored_targets : Targets.Validated.t option) =
-                  (* CR-someday rgrinberg: use direct api *)
-                  Simple_rules.user_rule sctx rule ~extra_bindings ~dir ~expander
-                in
-                ()))
+            Simple_rules.interpret_and_add_locks ~expander t.locks action
+            |> add_alias ~loc
+          | `Expect diff ->
+            let* (_ignored_targets : Targets.Validated.t) =
+              let* mode =
+                Rule_mode_expand.expand_path ~expander ~dir Rule_mode.Standard
+              in
+              (let+ action =
+                 Action_unexpanded.expand
+                   ~chdir:(Expander.dir expander)
+                   ~loc
+                   ~expander
+                   ~deps
+                   ~targets:Infer
+                   ~targets_dir:dir
+                   run_action
+                   sandbox
+               in
+               Action_builder.With_targets.add action ~file_targets:[ diff.file2 ]
+               |> Action_builder.With_targets.map_build ~f:(fun action ->
+                 Action_builder.map
+                   action
+                   ~f:(Action.Full.map ~f:(Action.with_stdout_to diff.file2))
+                 |> Simple_rules.interpret_and_add_locks ~expander t.locks))
+              >>= Super_context.add_rule_get_targets sctx ~dir ~mode ~loc
+            in
+            add_alias
+              ~loc
+              (let open Action_builder.O in
+               let+ () = Action_builder.paths [ diff.file1; Path.build diff.file2 ] in
+               Action.Full.make (Action.Diff diff))))
   in
   Exe_rules.rules t.exes ~sctx ~scope ~expander ~dir_contents
 ;;

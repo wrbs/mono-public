@@ -155,11 +155,19 @@ let%expect_test "Script tags have their surrounding whitespace collapsed but inn
   |};
   [%expect
     {|
-    same output between ppx_html and ppx_html_kernel
+    Difference between ppx_html and ppx_html_kernel
 
+    PPX_HTML:
     Html_syntax.Node.script
       [Html_syntax.Node.Primitives.text
          " // This would cause the entire thing to fail if we collapsed all whitespaces to a\n      // single space since everything would be on the comment line\n\n      window.setTimeout(() => {\n        console.log(\"hello!\");\n      }); "]
+
+    PPX_HTML_KERNEL (diff):
+    === DIFF HUNK ===
+      Html_syntax.Node.script
+    -|  [Html_syntax.Node.Primitives.text
+    +|  [Html_syntax.Unescaped_html.create
+           " // This would cause the entire thing to fail if we collapsed all whitespaces to a\n      // single space since everything would be on the comment line\n\n      window.setTimeout(() => {\n        console.log(\"hello!\");\n      }); "]
     |}]
 ;;
 
@@ -183,10 +191,18 @@ let%expect_test "Style tags have their surrounding whitespace collapsed but inne
   |};
   [%expect
     {|
-    same output between ppx_html and ppx_html_kernel
+    Difference between ppx_html and ppx_html_kernel
 
+    PPX_HTML:
     Html_syntax.Node.style
       [Html_syntax.Node.Primitives.text
          " /* This would cause the entire thing to fail if we collapsed all whitespaces to a\n          single space since everything would be on the comment line */\n\n        body {\n            font-size: 14px;\n        }\n\n        #warning {\n            color: red;\n        } "]
+
+    PPX_HTML_KERNEL (diff):
+    === DIFF HUNK ===
+      Html_syntax.Node.style
+    -|  [Html_syntax.Node.Primitives.text
+    +|  [Html_syntax.Unescaped_html.create
+           " /* This would cause the entire thing to fail if we collapsed all whitespaces to a\n          single space since everything would be on the comment line */\n\n        body {\n            font-size: 14px;\n        }\n\n        #warning {\n            color: red;\n        } "]
     |}]
 ;;

@@ -16,15 +16,17 @@ depends: [
   "bonsai"
   "bonsai_term"
   "bonsai_term_components"
+  "bonsai_term_devtools_kernel"
   "bonsai_term_test"
   "bonsai_test"
+  "bonsai_web"
   "core"
   "core_unix"
   "file_path"
   "filesystem"
   "ppx_expect"
   "ppx_jane"
-  "dune"                   {>= "3.17.0"}
+  "dune"                        {>= "3.17.0"}
 ]
 available: arch != "x86_32"
 conflicts: [

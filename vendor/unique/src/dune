@@ -3,4 +3,5 @@
  (public_name unique)
  (libraries basement)
  (preprocess
-  (pps ppx_template)))
+  (pps ppx_template))
+ (install_c_headers unique))

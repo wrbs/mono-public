@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 (** [Parsed_type] analyzes OCaml core types to automatically derive parameter

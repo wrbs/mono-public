@@ -11,7 +11,7 @@ let s = [%sexp_digest: t]
   {|
 Line _, characters _-_:
 Error: Unbound value sexp_of_t
-Hint: Did you mean sexp_of_int?
+Hint:   Did you mean sexp_of_int?
 |}]
 
 (*********************************)

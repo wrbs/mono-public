@@ -2,7 +2,7 @@
 (cram enable)
 (implicit_transitive_deps false)
 
-(generate_opam_files)
+; (generate_opam_files)
 (name dune-compiledb)
 (version 0.6.0)
 (source (github edwintorok/dune-compiledb))

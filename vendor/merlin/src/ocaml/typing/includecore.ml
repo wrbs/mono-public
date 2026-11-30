@@ -18,6 +18,7 @@
 open Asttypes
 open Path
 open Types
+open Data_types
 open Mode
 open Typedtree
 
@@ -64,7 +65,10 @@ type mmodes =
 let child_close_over_coercion_opt id c =
   match c with
   | None -> None
-  | Some (locks, lid, loc) -> Some (locks, Longident.Ldot (lid, id), loc)
+  | Some (locks, lid, loc) ->
+      Some (locks,
+            Longident.Ldot (Location.mkloc lid loc, Location.mknoloc id),
+            loc)
 
 let child_modes id = function
   | All -> All
@@ -150,9 +154,30 @@ let primitive_descriptions pd1 pd2 =
   else
     native_repr_args pd1.prim_native_repr_args pd2.prim_native_repr_args
 
-let moregeneral_lpoly env pat_lpoly subj_lpoly ty1 ty2 =
+(* A value description [vd1] is consistent with the value description [vd2] if
+   there is a context E such that [E |- vd1 <: vd2] for the ordinary subtyping.
+   For values, this is the case as soon as the kind of [vd1] is a subkind of the
+   [vd2] kind. *)
+let value_descriptions_consistency _env vd1 vd2 =
+  match (vd1.val_kind, vd2.val_kind) with
+  | (Val_prim p1, Val_prim p2) -> begin
+      match primitive_descriptions p1 p2 with
+      | None -> Tcoerce_none
+      | Some err -> raise (Dont_match (Primitive_mismatch err))
+    end
+  | (Val_prim _, _) ->
+      (* Here we can not compute a valid coercion, because it may depend on the
+         local environment of the module, which is not made available in the
+         consistency check. But the coercion computed by the [*_consistency]
+         functions is never used, so it's fine. We return [Tcoerce_invalid] so
+         that if someone ever started using this, they'd get a loud error. *)
+      Tcoerce_invalid
+  | (_, Val_prim _) -> raise (Dont_match Not_a_primitive)
+  | (_, _) -> Tcoerce_none
+
+let moregeneral_lpoly ~self_check env pat_lpoly subj_lpoly ty1 ty2 =
   let pat_refs =
-    Ctype.moregeneral env true pat_lpoly subj_lpoly ty1 ty2
+    Ctype.moregeneral ~self_check env true pat_lpoly subj_lpoly ty1 ty2
   in
   (* Map from RHS sort poly var to its 1-indexed position *)
   let subj_index = List.mapi (fun i v -> (v, i + 1)) subj_lpoly in
@@ -186,8 +211,39 @@ let moregeneral_lpoly env pat_lpoly subj_lpoly ty1 ty2 =
     raise (Dont_match (Layout_poly_coercion
       (Extra_rhs { extra = List.length subj_rest })))
 
+let value_descriptions_zero_alloc
+    (vd1 : Types.value_description)
+    (vd2 : Types.value_description) =
+  let vd1_zero_alloc, prim_coercion_zero_alloc_check =
+    match vd1.val_kind, Zero_alloc.get vd2.val_zero_alloc with
+    | Val_prim p, Check check ->
+      ( Zero_alloc.create_const (Check { check with arity = p.prim_arity }),
+        Some check )
+    | ( (Val_reg _ | Val_mut _ | Val_prim _ | Val_ivar _ | Val_self _ |
+         Val_anc _),
+        (Default_zero_alloc | Ignore_assert_all | Check _ | Assume _) ) ->
+      vd1.val_zero_alloc, None
+  in
+  match Zero_alloc.sub vd1_zero_alloc vd2.val_zero_alloc with
+  | Ok () -> prim_coercion_zero_alloc_check
+  | Error e -> raise (Dont_match (Zero_alloc e))
+
+let rec compilation_unit_of_uid = function
+  | Uid.Compilation_unit comp_unit
+  | Uid.Item { comp_unit; _ } ->
+    Some comp_unit
+  | Uid.Unboxed_version uid -> compilation_unit_of_uid uid
+  | Uid.Internal | Uid.Predef _ -> None
+
+let uid_is_from_current_unit uid =
+  match compilation_unit_of_uid uid, Env.get_current_unit () with
+  | Some declared_in, Some current_unit ->
+    String.equal declared_in
+      (Compilation_unit.full_path_as_string (Unit_info.modname current_unit))
+  | None, _ | _, None -> false
+
 let value_descriptions ~loc env name
-    ~mmodes
+    ~mmodes ~self_check
     (vd1 : Types.value_description)
     (vd2 : Types.value_description) =
   Builtin_attributes.check_alerts_inclusion
@@ -196,10 +252,7 @@ let value_descriptions ~loc env name
     loc
     vd1.val_attributes vd2.val_attributes
     name;
-  begin match Zero_alloc.sub vd1.val_zero_alloc vd2.val_zero_alloc with
-  | Ok () -> ()
-  | Error e -> raise (Dont_match (Zero_alloc e))
-  end;
+  let prim_coercion_zero_alloc_check = value_descriptions_zero_alloc vd1 vd2 in
   let crossing = Ctype.crossing_of_ty env vd2.val_type in
   let modalities = vd1.val_modalities, vd2.val_modalities in
   let modes =
@@ -234,7 +287,8 @@ let value_descriptions ~loc env name
              Option.iter (Mode.Forkable.equate_exn fork) mode_f2;
              Option.iter (Mode.Yielding.equate_exn yield) mode_y2;
              try
-               moregeneral_lpoly env val_lpoly1 val_lpoly2 ty1 ty2
+               moregeneral_lpoly ~self_check env
+                 val_lpoly1 val_lpoly2 ty1 ty2
              with Ctype.Moregen err ->
                raise (Dont_match (Type err))
            ) yielding
@@ -245,18 +299,37 @@ let value_descriptions ~loc env name
          | Some err -> raise (Dont_match (Primitive_mismatch err))
        end
      | _ ->
-        let ty1, mode_l1, _, sort1 = Ctype.instance_prim env p1 vd1.val_type in
-        (try moregeneral_lpoly env val_lpoly1 val_lpoly2 ty1 vd2.val_type
+        let ty1, mode_l1, _, sort1 =
+          Ctype.instance_prim env p1 vd1.val_type
+        in
+        (try moregeneral_lpoly ~self_check env
+               val_lpoly1 val_lpoly2 ty1 vd2.val_type
          with Ctype.Moregen err -> raise (Dont_match (Type err)));
+        let pc_loc =
+          (* Prefer a declaration from the current unit.  A foreign primitive
+             or signature location may not resolve against this unit's source
+             directory, so otherwise use the local inclusion site. *)
+          if uid_is_from_current_unit vd1.Types.val_uid
+          then vd1.Types.val_loc
+          else if uid_is_from_current_unit vd2.Types.val_uid
+          then vd2.Types.val_loc
+          else loc
+        in
         let pc =
           {pc_desc = p1; pc_type = vd2.Types.val_type;
            pc_poly_mode = Option.map Mode.Locality.disallow_right mode_l1;
-           pc_poly_sort=sort1;
-           pc_env = env; pc_loc = vd1.Types.val_loc; } in
+           pc_poly_sort = sort1;
+           pc_yielding =
+             Ctype.prim_params_yielding env vd2.Types.val_type
+               ~arity:p1.prim_arity;
+           pc_zero_alloc_check = prim_coercion_zero_alloc_check;
+           pc_env = env;
+           pc_loc;
+          } in
         Tcoerce_primitive pc
      end
   | _ ->
-     match moregeneral_lpoly env
+     match moregeneral_lpoly ~self_check env
              val_lpoly1 val_lpoly2 vd1.val_type vd2.val_type with
      | exception Ctype.Moregen err -> raise (Dont_match (Type err))
      | () -> begin
@@ -389,7 +462,7 @@ type type_mismatch =
   | Extensible_representation of position
   | With_null_representation of position
   | Fixed_representation of position
-  | Jkind of Jkind.Violation.t
+  | Jkind of Ikind.subjkind_error
   | Unsafe_mode_crossing of unsafe_mode_crossing_mismatch
 
 type jkind_mismatch =
@@ -399,8 +472,8 @@ type jkind_mismatch =
 let report_modality_sub_error first second ppf e =
   let Modality.Error (ax, {left; right}) = e in
   let print_modality id ppf m =
-    Printtyp.modality
-      ~id:(fun ppf -> Format_doc.pp_print_string ppf id) ax ppf m
+    Printtyp.Doc.modality
+      ~id:(fun ppf () -> Format_doc.pp_print_string ppf id) ax ppf m
   in
   Format_doc.fprintf ppf "%s is %a and %s is %a."
     (String.capitalize_ascii second)
@@ -469,7 +542,7 @@ let report_value_mismatch ~pp first second env ppf err =
       pr "The implementation is not a primitive."
   | Type trace ->
       let msg = Fmt.Doc.msg in
-      Printtyp.report_moregen_error ppf Type_scheme env trace
+      Errortrace_report.moregen ppf Type_scheme env trace
         (msg "The type")
         (msg "is not compatible with the type")
   | Zero_alloc e -> Zero_alloc.print_error ppf e
@@ -508,7 +581,7 @@ let report_value_mismatch ~pp first second env ppf err =
 
 let report_type_inequality env ppf err =
   let msg = Fmt.Doc.msg in
-  Printtyp.report_equality_error ppf Type_scheme env err
+  Errortrace_report.equality ppf Type_scheme env err
     (msg "The type")
     (msg "is not equal to the type")
 
@@ -553,8 +626,8 @@ let pp_record_diff first second prefix decl env ppf (x : record_change) =
          %a@ is not the same as:\
          @;<1 2>%a@ %a@]"
         prefix x
-        (Style.as_inline_code Printtyp.label) lbl1
-        (Style.as_inline_code Printtyp.label) lbl2
+        (Style.as_inline_code Printtyp.Doc.label) lbl1
+        (Style.as_inline_code Printtyp.Doc.label) lbl2
         (report_label_mismatch first second env) reason
   | Change Name n ->
       Fmt.fprintf ppf "%aFields have different names, %a and %a."
@@ -655,14 +728,14 @@ let pp_variant_diff first second prefix decl env ppf (x : variant_change) =
       Fmt.fprintf ppf "%aA constructor, %a, is missing in %s %s."
         prefix x Style.inline_code (Ident.name cd_id) first decl
   | Change Type {got = got, _; expected = expected, _; reason} ->
-    Printtyp.wrap_printing_env ~error:true env (fun () ->
+    Printtyp.Doc.wrap_printing_env ~error:true env (fun () ->
       Fmt.fprintf ppf
         "@[<hv>%aConstructors do not match:@;<1 2>\
          %a@ is not the same as:\
          @;<1 2>%a@ %a@]"
         prefix x
-        (Style.as_inline_code Printtyp.constructor) got
-        (Style.as_inline_code Printtyp.constructor) expected
+        (Style.as_inline_code Printtyp.Doc.constructor) got
+        (Style.as_inline_code Printtyp.Doc.constructor) expected
         (report_constructor_mismatch first second decl env) reason)
   | Change Name n ->
       Fmt.fprintf ppf
@@ -688,7 +761,7 @@ let report_extension_constructor_mismatch first second decl env ppf err =
       pr "Private extension constructor(s) would be revealed."
   | Constructor_mismatch (id, ext1, ext2, err) ->
       let constructor =
-        Style.as_inline_code (Printtyp.extension_only_constructor id)
+        Style.as_inline_code (Printtyp.Doc.extension_only_constructor id)
       in
       pr "@[<hv>Constructors do not match:@;<1 2>%a@ is not the same as:\
           @;<1 2>%a@ %a@]"
@@ -737,8 +810,15 @@ let report_kind_mismatch first second ppf (kind1, kind2) =
     (kind_to_string kind2)
 
 let print_unsafe_mode_crossing ppf umc =
-  Fmt.fprintf ppf "mod %a@ %a"
-    Mode.Crossing.print umc.unsafe_mod_bounds
+  Fmt.fprintf ppf "mod %a%a@ %a"
+    Mode.Crossing.print umc.unsafe_mod_bounds.crossing
+    (fun ppf externality ->
+      if
+        not
+          (Jkind_axis.Externality.equal externality
+             Jkind_axis.Externality.max)
+      then Fmt.fprintf ppf "@ %a" Jkind_axis.Externality.print externality)
+    umc.unsafe_mod_bounds.externality
     Jkind.With_bounds.format umc.unsafe_with_bounds
 
 let report_unsafe_mode_crossing_mismatch first second ppf e =
@@ -760,7 +840,6 @@ let report_unsafe_mode_crossing_mismatch first second ppf e =
 
 let report_type_mismatch first second decl env ppf err =
   let pr fmt = Fmt.fprintf ppf fmt in
-  pr "@ ";
   match err with
   | Arity ->
       pr "They have different arities."
@@ -779,7 +858,7 @@ let report_type_mismatch first second decl env ppf err =
   | Parameter_jkind (ty, v) ->
       pr "The problem is in the kinds of a parameter:@,";
       Jkind.Violation.report_with_offender
-        ~offender:(fun pp -> Printtyp.type_expr pp ty)
+        ~offender:(fun pp -> Printtyp.Doc.type_expr pp ty)
         env ppf v
   | Private_variant (_ty1, _ty2, mismatch) ->
       report_private_variant_mismatch first second decl env ppf mismatch
@@ -812,8 +891,13 @@ let report_type_mismatch first second decl env ppf err =
          (choose ord first second) decl
          "has a fixed representation while the other varies"
   | Jkind v ->
-      Jkind.Violation.report_with_name ~name:first
-        env ppf v
+      let report () =
+        Ikind.report_subjkind_error_with_name ~name:first env ppf v
+      in
+      (match Ikind.subjkind_error_printing_env v with
+       | None -> report ()
+       | Some printing_env ->
+         Printtyp.wrap_printing_env ~error:true printing_env report)
   | Unsafe_mode_crossing mismatch ->
     pr "They have different unsafe mode crossing behavior:@,@[<v 2>%a@]"
       (fun ppf (first, second, mismatch) ->
@@ -835,8 +919,10 @@ let compare_unsafe_mode_crossing ~env umc1 umc2 =
   | Some _, None -> Some (Unsafe_mode_crossing (Mode_crossing_only_on First))
   | None, Some _ -> Some (Unsafe_mode_crossing (Mode_crossing_only_on Second))
   | Some umc1, Some umc2 ->
-    if equal_unsafe_mode_crossing
+    if Jkind.equal_unsafe_mode_crossing
          ~type_equal:(Ctype.type_equal env)
+         ~context:(Ctype.mk_jkind_context_always_principal env)
+         env
          umc1 umc2
     then None
     else
@@ -947,14 +1033,37 @@ module Record_diffing = struct
       | None -> Ok ()
 
   let weight: Diff.change -> _ = function
-    | Insert _ -> 10
-    | Delete _ -> 10
+    | Insert _ | Delete _ ->
+     (* Insertion and deletion are symmetrical for definitions *)
+        100
     | Keep _ -> 0
-    | Change (_,_,Diffing_with_keys.Name t ) ->
-        if t.types_match then 10 else 15
-    | Change _ -> 10
+     (* [Keep] must have the smallest weight. *)
+    | Change (_,_,c) ->
+        (* Constraints:
+           - [ Change < Insert + Delete ], otherwise [Change] are never optimal
 
+           - [ Swap < Move ] => [ 2 Change < Insert + Delete ] =>
+             [ Change < Delete ], in order to favour consecutive [Swap]s
+             over [Move]s.
 
+           - For some D and a large enough R,
+                 [Delete^D Keep^R Insert^D < Change^(D+R)]
+              => [ Change > (2 D)/(D+R) Delete ].
+             Note that the case [D=1,R=1] is incompatible with the inequation
+             above. If we choose [R = D + 1] for [D<5], we can specialize the
+             inequation to [ Change > 10 / 11 Delete ]. *)
+      match c with
+        (* With [Type<Name with type<Name], we pick constructor with the right
+           name over the one with the right type. *)
+        | Diffing_with_keys.Name t ->
+            if t.types_match then 98 else 99
+        | Diffing_with_keys.Type _ -> 50
+         (* With the uniqueness constraint on keys, the only relevant constraint
+            is [Type-only change < Name change]. Indeed, names can only match at
+            one position. In other words, if a [ Type ] patch is admissible, the
+            only admissible patches at this position are of the form [Delete^D
+            Name_change]. And with the constranit [Type_change < Name_change],
+            we have [Type_change Delete^D < Delete^D Name_change]. *)
 
   let key (x: Defs.left) = Ident.name x.ld_id
   let diffing loc env params1 params2 cstrs_1 cstrs_2 =
@@ -1009,9 +1118,9 @@ module Record_diffing = struct
       match record_form with
       | Legacy ->
         begin match rep1, rep2 with
-        | Record_variable, Record_variable -> None
-        | Record_variable, _ -> Some (Fixed_representation Second)
-        | _, Record_variable -> Some (Fixed_representation First)
+        | Record_undetermined, Record_undetermined -> None
+        | Record_undetermined, _ -> Some (Fixed_representation Second)
+        | _, Record_undetermined -> Some (Fixed_representation First)
 
         | Record_unboxed, Record_unboxed -> None
         | Record_unboxed, _ -> Some (Unboxed_representation (First, []))
@@ -1052,16 +1161,25 @@ module Record_diffing = struct
         | Record_dummy _, _ | _, Record_dummy _ ->
           Misc.fatal_error
             "compare_with_representation: dummy record representation"
+        | Record_variable _, _
+        | _, Record_variable _ ->
+          Misc.fatal_error
+            "compare_with_representation: instantiated record representation"
         end
       | Unboxed_product ->
         begin match rep1, rep2 with
-        | Record_unboxed_product_variable, Record_unboxed_product_variable
+        | Record_unboxed_product_undetermined,
+          Record_unboxed_product_undetermined
         | Record_unboxed_product, Record_unboxed_product ->
             None
-        | Record_unboxed_product, Record_unboxed_product_variable ->
+        | Record_unboxed_product, Record_unboxed_product_undetermined ->
             Some (Fixed_representation First)
-        | Record_unboxed_product_variable, Record_unboxed_product ->
+        | Record_unboxed_product_undetermined, Record_unboxed_product ->
             Some (Fixed_representation Second)
+        | Record_unboxed_product_variable _, _
+        | _, Record_unboxed_product_variable _ ->
+            Misc.fatal_error
+              "compare_with_representation: instantiated record representation"
         end
 end
 
@@ -1182,13 +1300,12 @@ module Variant_diffing = struct
   let update _ st = st
 
   let weight: D.change -> _ = function
-    | Insert _ -> 10
-    | Delete _ -> 10
+    | Insert _ | Delete _ -> 100
     | Keep _ -> 0
-    | Change (_,_,Diffing_with_keys.Name t) ->
-        if t.types_match then 10 else 15
-    | Change _ -> 10
-
+    | Change (_,_,Diffing_with_keys.Name c) ->
+        if c.types_match then 98 else 99
+    | Change (_,_,Diffing_with_keys.Type _) -> 50
+    (** See {!Variant_diffing.weight} for an explanation *)
 
   let test loc env (params1,params2)
       ({pos; data=cd1, shape1}: D.left)
@@ -1234,7 +1351,7 @@ module Variant_diffing = struct
     =
     let shape_of_layout = function
       | Cstr_layout_known { shape; _ } -> Some shape
-      | Cstr_layout_variable -> None
+      | Cstr_layout_undetermined -> None
     in
     let shapes1, shapes2 =
       match rep1, rep2 with
@@ -1532,6 +1649,17 @@ let type_manifest env ty1 ty2 priv2 kind2 =
    their jkinds changed during unification.
    *)
 
+(* A type declarations [td1] is consistent with the type declaration [td2] if
+   there is a context E such E |- td1 <: td2 for the ordinary subtyping. For
+   types, this is the case as soon as the two type declarations share the same
+   arity and the privacy of [td1] is less than the privacy of [td2] (consider a
+   context E where all type constructors are equal). *)
+let type_declarations_consistency env decl1 decl2 =
+  if decl1.type_arity <> decl2.type_arity then Some Arity
+  else match privacy_mismatch env decl1 decl2 with
+    | Some err -> Some (Privacy err)
+    | None -> None
+
 (* See Note [Contravariance of type parameter jkinds]. *)
 let type_declarations ?(equality = false) ~loc env ~mark name
       decl1 path decl2 =
@@ -1541,7 +1669,8 @@ let type_declarations ?(equality = false) ~loc env ~mark name
     loc
     decl1.type_attributes decl2.type_attributes
     name;
-  if decl1.type_arity <> decl2.type_arity then Some Arity else
+  let err = type_declarations_consistency env decl1 decl2 in
+  if err <> None then err else
   (* Step 1 from the Note *)
   let err =
     match Ctype.equal ~do_jkind_check:false env true
@@ -1571,18 +1700,11 @@ let type_declarations ?(equality = false) ~loc env ~mark name
                     "Unification in type_declarations failed, \
                      but not with Bad_jkind:@;<1 2>%t"
                     (fun ppf ->
-                       Printtyp.report_unification_error ppf env err
+                       Errortrace_report.unification ppf env err
                          (Fmt.doc_printf "The type")
                          (Fmt.doc_printf "does not unify with the type"))
         end
       | () -> None
-  in
-  if err <> None then err else
-  (* Step 5 from the Note *)
-  let err =
-    match privacy_mismatch env decl1 decl2 with
-    | Some err -> Some (Privacy err)
-    | None -> None
   in
   if err <> None then err else
   let err = match (decl1.type_manifest, decl2.type_manifest) with
@@ -1679,7 +1801,7 @@ let type_declarations ?(equality = false) ~loc env ~mark name
          "Unification failure in type inclusion rigidity check:@;\
           %s unified with %a."
          (match name with None -> "_" | Some n -> "'" ^ n)
-         Printtyp.type_expr ty
+         Printtyp.Doc.type_expr ty
   | Jkind_mismatch { original_jkind; inferred_jkind; ty } ->
      let context = Ctype.mk_jkind_context_always_principal env in
      Some (Parameter_jkind
@@ -1689,10 +1811,21 @@ let type_declarations ?(equality = false) ~loc env ~mark name
                                      []))))
   | All_good ->
   let abstr = Btype.type_kind_is_abstract decl2 && decl2.type_manifest = None in
+  (* We need to check coherence of internal and exported variance  either
+     * when the export type is abstract, as there is no manifest to get
+       the minimal variance from
+     * when the export type is private, as the private manifest may be
+       result of expansions within Ctype.equal_private, forgetting
+       an explicit variance annotation in the internal type
+     * when the internal type is private, but this is already included
+       in the above two cases (a private type can only be exported as
+       abstract or private)
+     * when the internal type is open, as we do not allow changing the
+       variance in that case  *)
+  let abstr' = abstr || decl2.type_private = Private in
   let need_variance =
-    abstr || decl1.type_private = Private || decl1.type_kind = Type_open in
+    abstr' || decl1.type_private = Private || decl1.type_kind = Type_open in
   if not need_variance then None else
-  let abstr = abstr || decl2.type_private = Private in
   let opn = decl2.type_kind = Type_open && decl2.type_manifest = None in
   let constrained ty = not (Btype.is_Tvar ty) in
   if List.for_all2
@@ -1700,10 +1833,13 @@ let type_declarations ?(equality = false) ~loc env ~mark name
         let open Variance in
         let imp a b = not a || b in
         let (co1,cn1) = get_upper v1 and (co2,cn2) = get_upper v2 in
-        (if abstr then (imp co1 co2 && imp cn1 cn2)
+        (if abstr' then (imp co1 co2 && imp cn1 cn2)
          else if opn || constrained ty then (co1 = co2 && cn1 = cn2)
          else true) &&
         let (p1,n1,j1) = get_lower v1 and (p2,n2,j2) = get_lower v2 in
+        (* Only check the lower bound for abstract types.
+           For private types, the lower bound can be inferred, and
+           the internal one may be wrong in the result of functors. *)
         imp abstr (imp p2 p1 && imp n2 n1 && imp j2 j1))
       decl2.type_params (List.combine decl1.type_variance decl2.type_variance)
   then None else Some Variance

@@ -4,6 +4,7 @@ open! Private_skyline_prelude
 module Position = struct
   type t = Bonsai_web_toplayer.Position.t =
     | Auto
+    | Auto_vertical
     | Top
     | Bottom
     | Left
@@ -142,8 +143,8 @@ module Style = struct
         }
 
         .tooltip-default {
-          background-color: %{default_bg#Css_gen.Color};
-          color: %{Palette.white#Css_gen.Color};
+          background-color: #{default_bg#Css_gen.Color};
+          color: #{Palette.white#Css_gen.Color};
           /* NB: we tried to implement semi-transparent backgrounds, and it's a bit
              complicated. We can't generate a token for the bg color because it needs to
              be applied to both the body of the tooltip and the arrow. If the opacity is
@@ -156,33 +157,33 @@ module Style = struct
              content, so it only works for high opacity values. */
 
           & .arrow {
-            background-color: %{default_bg#Css_gen.Color};
+            background-color: #{default_bg#Css_gen.Color};
           }
         }
 
         .tooltip-red {
-          background-color: %{Palette.red700#Css_gen.Color};
-          color: %{Palette.white#Css_gen.Color};
+          background-color: #{Palette.red700#Css_gen.Color};
+          color: #{Palette.white#Css_gen.Color};
 
           & .arrow {
-            background-color: %{Palette.red700#Css_gen.Color};
+            background-color: #{Palette.red700#Css_gen.Color};
           }
         }
 
         .tooltip-yellow {
-          background-color: %{Palette.yellow400#Css_gen.Color};
-          color: %{Palette.yellow950#Css_gen.Color};
+          background-color: #{Palette.yellow400#Css_gen.Color};
+          color: #{Palette.yellow950#Css_gen.Color};
 
           & .arrow {
-            background-color: %{Palette.yellow400#Css_gen.Color};
+            background-color: #{Palette.yellow400#Css_gen.Color};
           }
         }
 
         .tooltip-green {
-          background-color: %{Palette.green700#Css_gen.Color};
-          color: %{Palette.white#Css_gen.Color};
+          background-color: #{Palette.green700#Css_gen.Color};
+          color: #{Palette.white#Css_gen.Color};
           & .arrow {
-            background-color: %{Palette.green700#Css_gen.Color};
+            background-color: #{Palette.green700#Css_gen.Color};
           }
         }
 
@@ -228,6 +229,7 @@ let attr
   ?(offset = Offset.{ main_axis = 4.; cross_axis = 0. })
   ?(alignment = Alignment.Center)
   ?(behavior = `Non_interactive)
+  ?(show_delay = Time_ns.Span.of_ms 150.)
   ?(arrow = `Default)
   content
   =
@@ -235,7 +237,7 @@ let attr
   let view =
     {%html|
       <div
-        *{Classes.[flex; flex_col; text_xs]}
+        *{Classes.[ flex; flex_col; text_xs ]}
         %{Test_selector.attr_of_opt test_selector}
         %{Classes.data_skyline_component "tooltip"}
       >
@@ -256,6 +258,10 @@ let attr
       ~offset
       ~position
       ~alignment
+        (* This tooltip stays mounted even when its anchor is scrolled out of view. An
+           [`Absolute] popover would then extend the document's scroll height, adding
+           blank space below the page's content. *)
+      ~positioning_strategy:`Fixed
       ~overflow_auto_wrapper:true
       ?arrow
       view
@@ -273,7 +279,7 @@ let attr
       ~light_dismiss:false
       ~hoverable_inside:interactive
       ?hide_grace_period:(if interactive then Some (Time_ns.Span.of_sec 0.1) else None)
-      ~show_delay:(Time_ns.Span.of_ms 150.)
+      ~show_delay
       ?arrow
       view
 ;;
@@ -286,6 +292,7 @@ let text_attr
   ?offset
   ?alignment
   ?behavior
+  ?show_delay
   ?arrow
   content
   =
@@ -297,6 +304,7 @@ let text_attr
     ?offset
     ?alignment
     ?behavior
+    ?show_delay
     ?arrow
     [%html {|<span %{Style.text}> #{content} </span>|}]
 ;;

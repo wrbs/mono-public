@@ -1,4 +1,4 @@
-open! Core
+open! Base
 
 let () =
   Ppxlib.Driver.register_transformation

@@ -7,7 +7,7 @@ module Make (G : sig
       traverse the input stream.
 
       For any of the types below [('a, 'b) t] signifies an action that transforms an
-      ['a Heterogeneous_list.t] into a ['b Heterogeneous_list.t].
+      ['a Hlist.t] into a ['b Hlist.t].
 
       - [Epsilon] denotes an action associated with a single epsilon-transition in the
         [Thompson_nfa]
@@ -71,7 +71,7 @@ module Make (G : sig
     val execute
       :  ('a, 'b) t
       -> input:G.input
-      -> 'a Heterogeneous_list.t * pos:int
-      -> 'b Heterogeneous_list.t * pos:int
+      -> 'a Hlist.t * pos:int
+      -> 'b Hlist.t * pos:int
   end
 end

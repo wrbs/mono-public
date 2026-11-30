@@ -112,19 +112,19 @@ module Timing_histograms = struct
         | Bonsai_graph_application
         | Bonsai_preprocess
         | Bonsai_gather
-      [@@deriving string, sexp_of, equal, compare, hash, enumerate]
+      [@@deriving string, sexp_of, equal ~localize, compare ~localize, hash, enumerate]
     end
 
     module Aggregated = struct
       type t = Bonsai_stabilization_all
-      [@@deriving string, sexp_of, equal, compare, hash, enumerate]
+      [@@deriving string, sexp_of, equal ~localize, compare ~localize, hash, enumerate]
     end
 
     module T = struct
       type t =
         | Input of Input.t
         | Aggregated of Aggregated.t
-      [@@deriving equal, compare, hash, enumerate]
+      [@@deriving equal ~localize, compare ~localize, hash, enumerate]
 
       let sexp_of_t = function
         | Aggregated x -> Aggregated.sexp_of_t x
@@ -340,7 +340,7 @@ module Counters = struct
         | Bonsai_switch_action_dropped
         | Bonsai_leaf0_apply_action_got_dynamic_action
         | Bonsai_leaf1_apply_action_got_static_action
-      [@@deriving string, sexp_of, equal, compare, hash]
+      [@@deriving string, sexp_of, equal ~localize, compare ~localize, hash]
     end
 
     include T
@@ -427,7 +427,7 @@ module One_off_timings = struct
         | Incr_app_creation
         | First_stabilization
         | Mount_initial_dom
-      [@@deriving sexp_of, equal, string, compare, hash]
+      [@@deriving sexp_of, equal ~localize, string, compare ~localize, hash]
     end
 
     include T

@@ -98,6 +98,28 @@ let%expect_test "map2 is associative" =
   [%expect {| |}]
 ;;
 
+let%expect_test "choice (concat groups) ≡ choice (map groups ~f:choice)" =
+  let module Test =
+    Make (struct
+      type testcase = Blueprint.t list list [@@deriving quickcheck, sexp_of]
+      type result = Blueprint.Parse.t [@@deriving compare, sexp_of]
+
+      let choice bps = Unstring.choice (List.map bps ~f:Blueprint.to_unstring)
+      let lhs groups = choice (List.concat groups)
+      let rhs groups = Unstring.choice (List.map groups ~f:choice)
+
+      let matching_string_gen groups =
+        let generators =
+          List.concat groups |> List.filter_map ~f:Blueprint.matching_string_gen
+        in
+        if List.is_empty generators then None else Some (String_gen.choice generators)
+      ;;
+    end)
+  in
+  let%quick_test prop (test : Test.t) = Test.validate test in
+  [%expect {| |}]
+;;
+
 let%expect_test "map2 left identity: map2 (return ()) t ≡ t" =
   let module Test =
     Make (struct
@@ -316,21 +338,93 @@ let%expect_test "multiple ~bounds t ≡ fold ~bounds t ~init:() ~f:unit" =
 let%expect_test "list t ≡ fold t + List.rev" =
   let module Test =
     Make (struct
-      type testcase = Blueprint.t * Blueprint.Bound.t * Blueprint.Bound.t
+      type testcase =
+        { t : Blueprint.t
+        ; sep : Blueprint.t option
+        ; lo : Blueprint.Bound.t
+        ; hi : Blueprint.Bound.t
+        }
       [@@deriving quickcheck, sexp_of]
 
       type result = Blueprint.Parse.t list [@@deriving compare, sexp_of]
 
-      let lhs (bp, lo, hi) = Unstring.list ~bounds:(lo, hi) (Blueprint.to_unstring bp)
+      let lhs { t; sep; lo; hi } =
+        Unstring.list
+          ?sep:(Option.map sep ~f:Blueprint.to_unit_unstring)
+          ~bounds:(lo, hi)
+          (Blueprint.to_unstring t)
+      ;;
 
-      let rhs (bp, lo, hi) =
-        Unstring.fold ~bounds:(lo, hi) (Blueprint.to_unstring bp) ~init:[] ~f:(fun xs x ->
-          x :: xs)
+      let rhs { t; sep; lo; hi } =
+        Unstring.fold
+          ?sep:(Option.map sep ~f:Blueprint.to_unit_unstring)
+          ~bounds:(lo, hi)
+          (Blueprint.to_unstring t)
+          ~init:[]
+          ~f:(fun xs x -> x :: xs)
         |> Unstring.map ~f:List.rev
       ;;
 
-      let matching_string_gen (bp, lo, hi) =
-        Blueprint.repeat_matching_string_gen ~sep:None ~bounds:(Some (lo, hi)) bp
+      let matching_string_gen { t; sep; lo; hi } =
+        Blueprint.repeat_matching_string_gen ~sep ~bounds:(Some (lo, hi)) t
+      ;;
+    end)
+  in
+  let%quick_test prop (test : Test.t) = Test.validate test in
+  [%expect {| |}]
+;;
+
+let%expect_test "nonempty_list ~bounds t ≡ map2 t (list ~bounds:(decr bounds) t)" =
+  let module Test =
+    Make (struct
+      type testcase =
+        { t : Blueprint.t
+        ; sep : Blueprint.t option
+        ; lo : Blueprint.Bound.t
+        ; hi : Blueprint.Bound.t
+        }
+      [@@deriving quickcheck, sexp_of]
+
+      type result = Blueprint.Parse.t Nonempty_list.t [@@deriving compare, sexp_of]
+
+      let decr_bounds = Tuple2.map ~f:(Maybe_bound.map ~f:(fun x -> x - 1))
+
+      let nonempty_bounds (lo, hi) =
+        let lo =
+          match (lo : Unstring.Bound.t) with
+          | Unbounded -> Incl 1
+          | Incl x -> Incl (Int.max x 1)
+          | Excl x -> Excl (Int.max x 0)
+        in
+        lo, hi
+      ;;
+
+      let lhs { t; sep; lo; hi } =
+        Unstring.nonempty_list
+          ?sep:(Option.map sep ~f:Blueprint.to_unit_unstring)
+          ~bounds:(lo, hi)
+          (Blueprint.to_unstring t)
+      ;;
+
+      let rhs { t; sep; lo; hi } =
+        let t = Blueprint.to_unstring t in
+        let tail_element =
+          match sep with
+          | None -> t
+          | Some sep ->
+            Unstring.map2 (Blueprint.to_unit_unstring sep) t ~f:(fun () x -> x)
+        in
+        Unstring.map2
+          t
+          (Unstring.list ~bounds:(decr_bounds (lo, hi)) tail_element)
+          ~f:(fun hd tl : _ Nonempty_list.t -> hd :: tl)
+      ;;
+
+      let matching_string_gen { t; sep; lo; hi } =
+        Blueprint.repeat_matching_string_gen
+          ~sep
+          ~bounds:(Some (nonempty_bounds (lo, hi)))
+          t
       ;;
     end)
   in

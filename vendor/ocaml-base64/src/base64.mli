@@ -1,3 +1,4 @@
+@@ portable
 (*
  * Copyright (c) 2006-2009 Citrix Systems Inc.
  * Copyright (c) 2010 Thomas Gazagnaire <thomas@gazagnaire.com>
@@ -26,7 +27,7 @@
 
     {e Release v3.5.2 - https://github.com/mirage/ocaml-base64} *)
 
-type alphabet
+type alphabet : immutable_data
 (** Type of alphabet. *)
 
 type sub = string * int * int
@@ -114,6 +115,6 @@ val encode_sub :
     way, we ensure to allocate only one time result. *)
 
 val encode_exn :
-  ?pad:bool -> ?alphabet:alphabet -> ?off:int -> ?len:int -> string -> string
+  ?pad:bool -> ?alphabet:alphabet -> ?off:int -> ?len:int -> string @ local -> string
 (** Same as {!encode} but raises an invalid argument exception if we retrieve an
     error. *)

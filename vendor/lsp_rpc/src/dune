@@ -3,6 +3,6 @@
  (public_name lsp_rpc)
  (libraries async core_kernel.bus core lsp jsonrpc core_unix.signal_unix
    yojson)
- (flags :standard -alert -private_lsp_library)
+ (flags :standard)
  (preprocess
   (pps ppx_yojson_conv ppx_jane)))

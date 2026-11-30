@@ -4,4 +4,4 @@
  (libraries core core_kernel.reversed_list core_kernel.timing_wheel
    virtual_dom.ui_effect ui_incr ui_metrics)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

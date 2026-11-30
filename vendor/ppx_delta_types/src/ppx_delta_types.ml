@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open! Ppxlib
 
 module Ast_pattern = struct
@@ -138,7 +138,7 @@ let generate_stable_attribute (type decl) ~loc (actions : decl Action.t list) =
 
 let raise_if_any_duplicates decls =
   List.map decls ~f:(fun d -> Declaration.name d, d)
-  |> Map.of_alist_reduce (module String) ~f:(fun bad1 bad2 ->
+  |> String.Map.of_alist_reduce ~f:(fun bad1 bad2 ->
     let kind = Declaration.kind bad1 in
     let loc1, loc2 = Declaration.loc bad1, Declaration.loc bad2 in
     let loc1, loc2 = if Location.compare loc1 loc2 < 0 then loc1, loc2 else loc2, loc1 in
@@ -155,7 +155,7 @@ let raise_if_any_duplicates decls =
               (Declaration.Kind.component kind) )
         ]
     |> Location.Error.raise)
-  |> (ignore : _ Declaration.t Map.M(String).t -> unit);
+  |> (ignore : _ Declaration.t String.Map.t -> unit);
   decls
 ;;
 

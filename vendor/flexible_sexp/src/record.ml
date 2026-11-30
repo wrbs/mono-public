@@ -1,3 +1,5 @@
+include Record_intf.Definitions
+
 module Stable = struct
   open! Core.Core_stable
   open! Import_stable
@@ -68,20 +70,10 @@ module Stable = struct
   end
 
   module Make_without_comparator = struct
-    module%template
-      [@modality p = (portable, nonportable)] V1
-        (T : sig
-         @@ p
-           open! Core
-           open! Import
-
-           type t [@@deriving sexp]
-
-           module Fields : sig
-             val names : string list
-             val tags : ([ `Read | `Set_and_create ], t, Tags.V1.t) Field.t_with_perm
-           end
-         end)
+    module%template.portable
+      [@modality p]
+      V1
+        (T : Sexpable_with_fields with type tags := Tags.V1.t)
         () =
     struct
       module T_impl = struct
@@ -225,20 +217,10 @@ module Stable = struct
   end
 
   module Make = struct
-    module%template
-      [@mode m = (global, local)] [@modality p = (portable, nonportable)] V1
-        (T : sig
-         @@ p
-           open! Core
-           open! Import
-
-           type t [@@deriving (compare [@mode.explicit m]), sexp]
-
-           module Fields : sig
-             val names : string list
-             val tags : ([ `Read | `Set_and_create ], t, Tags.V1.t) Field.t_with_perm
-           end
-         end)
+    module%template.portable
+      [@modality p] [@mode m = (global, local)]
+      V1
+        (T : Sexpable_and_comparable_with_fields [@mode m] with type tags := Tags.V1.t)
         () =
     struct
       module T_impl' = struct

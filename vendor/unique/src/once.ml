@@ -1,5 +1,6 @@
 open! Import
 
+(* When making changes to this type, the code in [unique.h] must be updated accordingly. *)
 type 'a t = 'a or_null Ref.t
 
 let[@inline] make v = Ref.make (This v)

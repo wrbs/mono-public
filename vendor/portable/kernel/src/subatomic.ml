@@ -3,18 +3,11 @@ module Backoff = Basement.Stdlib_shim.Backoff
 module Compare_failed_or_set_here = Basement.Compare_failed_or_set_here
 include Basement.Subatomic
 
-let make_alone =
-  if Basement.Stdlib_shim.runtime5 ()
-  then make_contended
-  else
-    (* [caml_atomic_make_contended] is not supported on runtime4; we can just fall back to
-       regular make, which is semantically correct and we shouldn't be as worried about
-       false sharing on single-core applications anyway. *)
-    make
-;;
+let make_alone = make_contended
 
 module
-  [@inline] Make (Impl : sig
+  [@inline]
+  Make (Impl : sig
   @@ portable
     type (!'a : value_or_null) t
 

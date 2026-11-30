@@ -15,7 +15,7 @@ type 'a t =
   ; mutable min : 'a option
   ; mutable max : 'a option
   }
-[@@deriving sexp_of, equal]
+[@@deriving sexp_of, equal ~localize]
 
 val create : buckets:'a Buckets.t -> unit -> 'a t
 
@@ -28,7 +28,7 @@ val observe : 'a t -> 'a -> unit
 val clone : 'a t -> 'a t
 
 module type S = sig
-  type t [@@deriving compare, equal, sexp_of, quickcheck]
+  type t [@@deriving compare ~localize, equal ~localize, sexp_of, quickcheck]
 
   val zero : t
   val ( + ) : t -> t -> t

@@ -36,7 +36,20 @@ let find_by_name name =
 let event_driven_sim_eval inputs circuit =
   let open Simulator in
   let open Simulator.Async in
-  let ops = Ops.circuit_to_processes circuit ~combine_wires:true in
+  (* Four-state signals power up at X, but the comparison against [Cyclesim] (which has
+     no X) still works: every generated register has a reset, which the testbench pulses
+     before the first clock edge, so both simulators agree on all register state by the
+     time anything is sampled. Memories are zero-filled on both sides. The X semantics
+     themselves are tested in [Test_undefined_initial_state]. *)
+  let ops =
+    Ops.circuit_to_processes
+      ~config:
+        { Hardcaml_event_driven_sim.Config.default with
+          combine_wires = true
+        ; memory_start_at = Zero
+        }
+      circuit
+  in
   let find_sim_signal = Ops.find_sim_signal ops in
   let sim_clock_opt =
     find_by_name "clock" (Circuit.inputs circuit) |> Option.map ~f:find_sim_signal
@@ -50,9 +63,15 @@ let event_driven_sim_eval inputs circuit =
     | Some sim_clock -> sim_clock
     | None -> Logic.create_signal ~initial_value:(Logic.zero 1) 1
   in
+  (* [initial_level] drives the clock (an X-initialized circuit input) to a defined level
+     at t=0, so the first transition at t=500 is a real rising edge. *)
   let clock_driver =
-    Process.create [ !&sim_clock ] (fun () ->
-      (sim_clock <--- Logic.( ~: ) !!sim_clock) ~delay:500)
+    create_clock
+      sim_clock
+      ~initial_level:(Logic.zero 1)
+      ~initial_delay:500
+      ~time:500
+      ~toggle:Logic.( ~: )
   in
   let reset_driver =
     match sim_reset_opt with
@@ -76,8 +95,11 @@ let event_driven_sim_eval inputs circuit =
       (sim_input <--- Logic.of_bits value) ~delay:200)
   in
   let input_driver =
+    (* [is_false] rather than [not (to_bool clock)]: the clock is X until the t=0 level
+       drive lands, and this process's initial run must treat that as "not low" rather
+       than raising. *)
     Process.create [ !&sim_clock ] (fun () ->
-      if not (Logic.to_bool !!sim_clock)
+      if Logic.is_false !!sim_clock
       then (
         match !remaining_inputs with
         | inputs :: rest ->

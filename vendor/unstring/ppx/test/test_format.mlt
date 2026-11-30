@@ -6,43 +6,138 @@ open! Core
 open! Unstring.Export;;
 
 (* ============================================================ *)
-(* Parsing: percent sign behavior *)
-(* *)
-(* %{} produces interpolation. %% produces literal %. *)
-(* Lone % is left intact. *)
+(* Building format expressions *)
 (* ============================================================ *)
 
-(* - Literal percent sign
-   - Percent at the end of the literal test
-   - Escaped [%{] produces literal [%{]
-   - Escaped percent followed by interpolation: [%%%{_}]
-   - Double escape: %%%% produces %%
-   - Escaped percent mixed with interpolation
-   - Escaped percent before interpolation
-   - Lone % is treated as a literal *)
+(* A format expression is a sequence of literals and holes. Holes may be written inside
+   plain strings or as expression atoms. These two parsers therefore have the same shape. *)
+Unstring.print_shape [%unstring ("(%{1}, %{2})" : int * (string[@pattern.any]))];
+Unstring.print_shape [%unstring ("(" 1 ", " 2 ")" : int * (string[@pattern.any]))]
+
+[%%expect
+  {|
+"(" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ", " «·⋆» ")"
+"(" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ", " «·⋆» ")"
+|}]
+
+(* [_] denotes the only positional hole. Bare identifiers denote named holes. *)
+;;
+
+Unstring.print_shape [%unstring ("value=" _ : int)];
+Unstring.print_shape [%unstring ("x=" x ", y=" y : x:int * y:(string[@pattern.any]))];
+Unstring.print_shape
+  [%unstring ("positional=" _ ", named=" named : int * named:(string[@pattern.any]))]
+
+[%%expect
+  {|
+value= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ", y=" «·⋆»
+positional= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» ", named=" «·⋆»
+|}]
+
+(* Hole keys determine the result order, independently of where they occur in the format. *)
+;;
+
+Unstring.print_shape [%unstring (2 " then " 1 : bool * (string[@pattern.any]))];
+Unstring.print_shape [%unstring (y " then " x : x:int * y:(string[@pattern.any]))]
+
+[%%expect
+  {|
+«·⋆» " then " (false ‖ true)
+«·⋆» " then " «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+|}]
+
+(* Numbered holes are 1-indexed and consecutive. *)
+
+let (_ : _ Unstring.t) = [%unstring (2 : int)]
+
+[%%expect
+  {|
+Line 1, characters 37-38:
+Error: Used 2 in a numbered hole, but there is only 1 numbered hole.
+|}]
+
+let (_ : _ Unstring.t) = [%unstring (1 " and " 3 : int * int)]
+
+[%%expect
+  {|
+Line 1, characters 37-48:
+Error: Used 3 in a numbered hole, but there are only 2 numbered holes.
+|}]
+
+(* [_] is only available when there is one positional hole. *)
+
+let _ = [%unstring ("%{_} %{_}" : (string[@pattern.any]) * (string[@pattern.any]))]
+
+[%%expect
+  {|
+Line 1, characters 21-30:
+Error: Cannot use %{_} if there's more than one unnamed hole, found 2 such holes.
+|}]
+
+let _ = [%unstring ("%{_} %{2}" : int * (string[@pattern.any]))]
+
+[%%expect
+  {|
+Line 1, characters 21-30:
+Error: Cannot use %{_} if there's more than one unnamed hole, found 2 such holes.
+|}]
+
+(* Every hole must occur exactly once. *)
+
+let _ = [%unstring ("%{x} %{x} %{1} %{1}" : (string[@pattern.any]))]
+
+[%%expect
+  {|
+Line 1, characters 21-40:
+Error: The following holes have been specified more than once: 1, x.
+|}]
+
+(* ============================================================ *)
+(* Plain strings *)
+(* ============================================================ *)
+
+(* Interpolation is recognized only in plain strings. [%%] produces one literal [%],
+   including before [{]; a lone [%] has no special meaning. *)
+;;
 
 Unstring.print_shape [%unstring "%%"];
 Unstring.print_shape [%unstring "100%%"];
-Unstring.print_shape [%unstring "%%{not interpolated}"];
-Unstring.print_shape [%unstring ("%%%{_}" : string)];
+Unstring.print_shape [%unstring "%%{not a hole}"];
+Unstring.print_shape [%unstring ("%%%{_}" : (string[@pattern.any]))];
 Unstring.print_shape [%unstring "%%%%"];
-Unstring.print_shape [%unstring ("x=%{_}%%" : string)];
-Unstring.print_shape [%unstring ("%%{_}=%{_}" : string)];
-Unstring.print_shape [%unstring ("100% done=%{_}" : string)]
+Unstring.print_shape [%unstring ("x=%{_}%%" : (string[@pattern.any]))];
+Unstring.print_shape [%unstring ("100% done=%{_}" : (string[@pattern.any]))]
 
 [%%expect
   {|
 %
 100%
-"%{not interpolated}"
+"%{not a hole}"
 % «·⋆»
 %%
 x= «·⋆» %
-%{_}= «·⋆»
 "100% done=" «·⋆»
 |}]
 
-(* Unterminated interpolation *)
+(* OCaml's ordinary string forms work as format literals. *)
+;;
+
+Unstring.print_shape [%unstring ({|x=%{_}|} : int)];
+Unstring.print_shape
+  [%unstring
+    ({|header
+%{_}
+footer|}
+     : (string[@pattern.any]))];
+Unstring.print_shape [%unstring ("line1\nline2=%{_}" : int)]
+
+[%%expect
+  {|
+x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+"header\n" «·⋆» "\nfooter"
+"line1\nline2=" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+|}]
 
 let (_ : _ Unstring.t) = [%unstring ("%{_" : int)]
 
@@ -52,9 +147,7 @@ Line 1, characters 38-41:
 Error: unterminated %{
 |}]
 
-(* Invalid field name *)
-
-let _ = [%unstring ("%{foo bar}" : string)]
+let _ = [%unstring ("%{foo bar}" : (string[@pattern.any]))]
 
 [%%expect
   {|
@@ -62,143 +155,167 @@ Line 1, characters 21-31:
 Error: invalid field name: "foo bar"
 |}]
 
-(* Quoted string delimiters parse correctly *)
+(* ============================================================ *)
+(* PCRE and interpretation scopes *)
+(* ============================================================ *)
+
+(* [%pcre] interprets its string segments as regular expressions. [%plain] switches a
+   nested portion back to literal strings. *)
 ;;
 
-Unstring.print_shape [%unstring ({|x=%{_}|} : int)]
+Unstring.print_shape [%unstring [%pcre "a+"]];
+Unstring.print_shape [%unstring [%pcre "a+" [%plain "b+"] "c+"]]
 
 [%%expect
   {|
-x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+a⋆ a
+a⋆ ab+ c⋆ c
 |}]
 
-(* Multiline format string parses correctly *)
+(* PCRE strings do not contain format holes. Escaped braces below match the text [%{1}]
+   literally rather than introducing a numbered hole. *)
 ;;
+
+Unstring.print_shape [%unstring [%pcre {|%\{1\}|}]]
+
+[%%expect
+  {|
+%{1}
+|}]
+
+(* A PCRE scope applies its flags to all unannotated strings in that scope. *)
+;;
+
+Unstring.print_shape [%unstring [%pcre ("a" "b") ~caseless]]
+
+[%%expect
+  {|
+⟦Aa⟧ ⟦Bb⟧
+|}]
+
+(* A nested PCRE scope replaces, rather than inherits, its enclosing flags. Here [a] is
+   caseless, while [b] is case-sensitive and its following dot also matches newlines. *)
+;;
+
+Unstring.print_shape [%unstring [%pcre ("a" [%pcre "b." ~dotall]) ~caseless]]
+
+[%%expect
+  {|
+⟦Aa⟧ b ·
+|}]
+
+(* A PCRE pattern generally matches many strings, so restring chooses a canonical one: the
+   first alternative and the minimum number of repetitions. *)
+
+let _unstring, restring = [%unstring.with_restring ([%pcre "(foo|bar) +"] _ : int)];;
+
+print_endline (restring 42)
+
+[%%expect
+  {|
+foo 42
+|}]
+
+(* Character sets do not yet have a canonical restring representation. *)
+
+let _ = [%unstring.with_restring [%pcre "[a-z]"]]
+
+[%%expect
+  {|
+Line 1, characters 33-48:
+Error: Char sets are not yet supported in restring
+|}]
+
+let _ = [%unstring [%pcre "("]]
+
+[%%expect
+  {|
+Line 1, characters 19-30:
+Error: Invalid PCRE: "("
+|}]
+
+let _ = [%unstring [%pcre "a" ~multiline]]
+
+[%%expect
+  {|
+Line 1, characters 31-40:
+Error: PCRE flags must be written as ~caseless or ~dotall
+|}]
+
+let _ = [%unstring [%pcre "a" ~caseless:true]]
+
+[%%expect
+  {|
+Line 1, characters 40-44:
+Error: PCRE flags must be written as ~caseless or ~dotall
+|}]
+
+(* Labels are reserved for PCRE flags; ordinary format segments cannot be labelled. *)
+
+let _ = [%unstring "a" ~label:"b"]
+
+[%%expect
+  {|
+Line 1, characters 30-33:
+Error: Format expression segments cannot be labelled
+|}]
+
+(* ============================================================ *)
+(* Embedded parsers *)
+(* ============================================================ *)
+
+(* [%embed] inserts an existing [unit Unstring.t]. It consumes input but does not add a
+   value to the result. *)
+
+let identifier = [%unstring [%pcre "[a-zA-Z_]+"]];;
 
 Unstring.print_shape
-  [%unstring
-    ({|header
-%{_}
-footer|}
-     : string)]
+  [%unstring ("prefix-" [%embed identifier] ":" _ : (string[@pattern.any]))]
 
 [%%expect
   {|
-"header\n" «·⋆» "\nfooter"
+prefix- ⟦A-Z_a-z⟧⋆ ⟦A-Z_a-z⟧ : «·⋆»
 |}]
 
-(* String with escape sequences parses correctly *)
-;;
+(* An arbitrary OCaml expression must be explicitly embedded. *)
 
-Unstring.print_shape [%unstring ("line1\nline2=%{_}" : int)]
+let _ = [%unstring Unstring.lit "x"]
 
 [%%expect
   {|
-"line1\nline2=" «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
+Line 1, characters 19-31:
+Error: Expected a string, hole, [%plain ...], [%pcre ...], or [%embed ...]
 |}]
 
-(* Single_named (a single non-numeric, non-underscore hole) produces a labeled argument.
-   This can only be exercised via [@@deriving unstring], so it is tested in
-   test_deriving.mlt. *)
+(* Embeds have no canonical inverse, so they cannot be used with restring generation. *)
 
-(* ============================================================ *)
-(* Hole classification: Numbered *)
-(* ============================================================ *)
-
-(* Basic numbered holes *)
-;;
-
-Unstring.print_shape [%unstring ("x=%{1} y=%{2}" : int * string)]
+let embedded = Unstring.lit "x"
+let _ = [%unstring.with_restring [%embed embedded]]
 
 [%%expect
   {|
-x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " y=" «·⋆»
-|}]
-
-(* Out-of-order: the result tuple matches the numbering, not the appearance order. *)
-;;
-
-Unstring.print_shape [%unstring ("%{2} %{1}" : bool * string)];
-Unstring.print_shape [%unstring ("%{2} %{3} %{1}" : bool * int * string)];
-Unstring.print_shape [%unstring ("%{2} %{name} %{1}" : bool * int * name:string)]
-
-[%%expect
-  {|
-«·⋆» " " (false ‖ true)
-«(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " " «·⋆» " " (false ‖ true)
-«(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " " «·⋆» " " (false ‖ true)
-|}]
-
-(* Lone numbered hole is rejected *)
-
-let (_ : _ Unstring.t) = [%unstring ("x=%{2}" : int)]
-
-[%%expect
-  {|
-Line 1, characters 38-44:
-Error: Used 2 in a numbered hole, but there is only 1 numbered hole.
-|}]
-
-(* Non-consecutive numbered holes *)
-
-let (_ : _ Unstring.t) = [%unstring ("%{1} and %{3}" : int * int)]
-
-[%%expect
-  {|
-Line 1, characters 38-51:
-Error: Used 3 in a numbered hole, but there are only 2 numbered holes.
+Line 2, characters 41-49:
+Error: Cannot generate a restring for an embedded unstring
 |}]
 
 (* ============================================================ *)
-(* Hole classification: Named *)
+(* Format-valued attributes *)
 (* ============================================================ *)
 
-(* Basic named holes *)
+(* The same expression language is accepted by format-valued attributes. *)
+
+module Expression_attribute = struct
+  type t =
+    { name : (string[@pattern.any])
+    ; value : int
+    }
+  [@@deriving unstring] [@@format name [%pcre " += +"] value]
+end
 ;;
 
-Unstring.print_shape [%unstring ("x=%{x} y=%{y}" : x:int * y:string)]
+Unstring.print_shape Expression_attribute.unstring
 
 [%%expect
   {|
-x= «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧» " y=" «·⋆»
-|}]
-
-(* Out-of-order: result labels are sorted alphabetically regardless of appearance order. *)
-;;
-
-Unstring.print_shape [%unstring ("%{y} %{x}" : x:int * y:string)]
-
-[%%expect
-  {|
-«·⋆» " " «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
-|}]
-
-(* Specifying %{_} twice is rejected *)
-
-let _ = [%unstring ("%{_} %{_}" : string * string)]
-
-[%%expect
-  {|
-Line 1, characters 21-30:
-Error: Cannot use %{_} if there's more than one unnamed hole, found 2 such holes.
-|}]
-
-(* Mixing numbered and underscore holes is rejected *)
-
-let _ = [%unstring ("%{_} %{2}" : int * string)]
-
-[%%expect
-  {|
-Line 1, characters 21-30:
-Error: Cannot use %{_} if there's more than one unnamed hole, found 2 such holes.
-|}]
-
-(* Duplicate named hole is rejected *)
-
-let _ = [%unstring ("%{x} %{x} %{1} %{1}" : string)]
-
-[%%expect
-  {|
-Line 1, characters 21-40:
-Error: The following holes have been specified more than once: 1, x.
+«·⋆» " "⋆ " =" " "⋆ " " «(- ‖ + ‖ "") ⟦\d⟧⋆ ⟦\d⟧»
 |}]

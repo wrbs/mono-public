@@ -1,4 +1,4 @@
-open! Base
+open! Stdppx
 
 (** [or_default] creates a new module [With_defaults] module from the annotated type.
 

@@ -47,7 +47,9 @@ let rec parse_sexp' ?max_depth depth sexp ~parse_leaf =
      | [] -> non_branch sexp depth ~parse_leaf
      | alist ->
        if List.exists alist ~f:(fst >> is_probably_field_name >> not)
-          || List.contains_dup alist ~compare:(Comparable.lift [%compare: string] ~f:fst)
+          || List.contains_dup
+               alist
+               ~compare:(Comparable.lift ([%compare: string] [@mode local]) ~f:fst)
        then non_branch sexp depth ~parse_leaf
        else
          Choose (List.Assoc.map alist ~f:(parse_sexp' ?max_depth (depth + 1) ~parse_leaf))
@@ -117,7 +119,9 @@ let rec get_keypath t path =
   | _, [] -> [ Some t ]
   | Leaf _, _ :: _ -> [ None ]
   | Choose kvps, key :: rest ->
-    (let%map.Option tree = List.Assoc.find kvps key ~equal:[%equal: string] in
+    (let%map.Option tree =
+       List.Assoc.find kvps key ~equal:([%equal: string] [@mode local])
+     in
      get_keypath tree rest)
     |> Option.value ~default:[ None ]
 ;;

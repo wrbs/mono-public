@@ -1,4 +1,4 @@
-open Base
+open Stdppx
 open Ppxlib
 
 type parsed_args = Args of (arg_label * expression) list
@@ -54,12 +54,14 @@ let rec consume (attributes : attributes)
     }
     :: attributes ->
     let generators =
-      let%bind.Option generators =
-        Ast_pattern.parse_res (deriving_attr_pattern ()) loc payload Fn.id |> Result.ok
-      in
-      List.map generators ~f:(fun (name, args) ->
-        Option.map name ~f:(fun name -> name, args))
-      |> Option.all
+      match Ast_pattern.parse_res (deriving_attr_pattern ()) loc payload Fn.id with
+      | Error _ -> None
+      | Ok generators ->
+        (* [Some] only if every generator has a name. *)
+        List.fold_right generators ~init:(Some []) ~f:(fun (name, args) acc ->
+          match name, acc with
+          | Some name, Some acc -> Some ((name, args) :: acc)
+          | _ -> None)
     in
     (match generators with
      | Some generators -> Some (attributes, { name; loc; generators })
@@ -71,25 +73,17 @@ let to_attribute ({ name; loc; generators } : Extracted_attribute_details.t)
   : attribute option
   =
   let open (val Ast_builder.make loc) in
-  match Nonempty_list.of_list generators with
-  | None -> None
-  | Some generators ->
-    let entries =
-      Nonempty_list.map generators ~f:(fun (name, Args args) ->
-        let name = evar name in
-        if List.is_empty args then name else pexp_apply name args)
-    in
-    Some
-      (attribute
-         ~name:{ loc; txt = name }
-         ~payload:
-           (PStr
-              [ pstr_eval
-                  (match entries with
-                   | [ entry ] -> entry
-                   | _ :: _ :: _ as entries -> pexp_tuple (Nonempty_list.to_list entries))
-                  []
-              ]))
+  let make_attribute expr =
+    attribute ~name:{ loc; txt = name } ~payload:(PStr [ pstr_eval expr [] ])
+  in
+  match
+    List.map generators ~f:(fun (name, Args args) ->
+      let name = evar name in
+      if List.is_empty args then name else pexp_apply name args)
+  with
+  | [] -> None
+  | [ entry ] -> Some (make_attribute entry)
+  | _ :: _ :: _ as entries -> Some (make_attribute (pexp_tuple entries))
 ;;
 
 let rec remove_from_deriving_attributes attributes ~exclude =
@@ -98,7 +92,7 @@ let rec remove_from_deriving_attributes attributes ~exclude =
   | Some (type_decl, { name; loc; generators }) ->
     let attributes = remove_from_deriving_attributes type_decl ~exclude in
     let generators =
-      List.filter generators ~f:(fun (name, _args) -> String.(name <> exclude))
+      List.filter generators ~f:(fun (name, _args) -> not (String.equal name exclude))
     in
     let attribute = to_attribute { name; loc; generators } in
     (match attribute with

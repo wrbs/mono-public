@@ -78,7 +78,6 @@ module C = struct
        between the `autosize` version and the standard version of the table.
     *)
     method prt_styling : Bonsai_web_partial_render_table_styling.t
-    method changelog_styling : For_changelog.t
     method toplayer_tooltip_arrow : intent:Constants.Intent.t option -> Vdom.Node.t
     method toplayer_popover_arrow : Vdom.Node.t
     method toplayer_tooltip_styles : intent:Constants.Intent.t option -> Vdom.Attr.t

@@ -9,6 +9,12 @@ eval $(opam env --switch . --set-switch)
 
 context="${CONTEXT:-opt}"
 
+# the build would wait on the watcher's lock without saying so
+if tmux has-session -t =mono-build 2>/dev/null; then
+	echo "the mono-build watcher is running: stop it first (tmux kill-session -t mono-build)"
+	exit 1
+fi
+
 set -x
 dune build @_build/$context/tooling
 
@@ -16,7 +22,6 @@ mkdir -p _tools
 install -m 755 _build/install/${context}/bin/janestreet_csv _tools/csv
 install -m 755 _build/install/${context}/bin/ocamlformat-rpc _tools/ocamlformat-rpc
 install -m 755 _build/install/${context}/bin/patdiff-git-wrapper _tools/patdiff-git-wrapper
-install -m 755 _build/install/${context}/bin/sexp-group _tools/sexp-group
 install -m 755 _build/install/${context}/bin/ocamllsp _tools/ocamllsp
 install -m 755 _build/install/${context}/bin/menhir _tools/menhir
 install -m 755 _build/install/${context}/bin/ocp-indent _tools/ocp-indent
@@ -24,6 +29,7 @@ install -m 755 _build/install/${context}/bin/ocp-indent-gen-rules _tools/ocp-ind
 install -m 755 _build/install/${context}/bin/ocamlformat _tools/ocamlformat
 install -m 755 _build/install/${context}/bin/patdiff _tools/patdiff
 install -m 755 _build/install/${context}/bin/sexp _tools/sexp
+install -m 755 _build/install/${context}/bin/dune _tools/dune
 
 set +x 
 
@@ -45,7 +51,6 @@ ensure_link() {
 ensure_link _opam/bin/csv _tools/csv
 ensure_link _opam/bin/ocamlformat-rpc _tools/ocamlformat-rpc
 ensure_link _opam/bin/patdiff-git-wrapper _tools/patdiff-git-wrapper
-ensure_link _opam/bin/sexp-group _tools/sexp-group
 ensure_link _opam/bin/ocamllsp _tools/ocamllsp
 ensure_link _opam/bin/menhir _tools/menhir
 ensure_link _opam/bin/ocp-indent _tools/ocp-indent

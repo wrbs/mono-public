@@ -47,7 +47,7 @@ let load () =
     | Vendored -> `Vendored
     | Normal | Data_only -> `Regular
   in
-  let+ projects, dune_files =
+  let* projects, dune_files =
     let f dir : Projects_and_dune_files.t Memo.t =
       let path = Source_tree.Dir.path dir in
       let project = Source_tree.Dir.project dir in
@@ -69,12 +69,40 @@ let load () =
       ~f
   in
   let projects = Appendable_list.to_list_rev projects in
-  let packages, vendored_packages =
-    List.fold_left
+  let+ all_packages, vendored_packages =
+    Memo.List.fold_left
       projects
       ~init:(Package.Name.Map.empty, Package.Name.Set.empty)
       ~f:(fun (acc_packages, vendored) (status, (project : Dune_project.t)) ->
-        let packages = Dune_project.including_hidden_packages project in
+        let+ packages =
+          let packages = Dune_project.including_hidden_packages project in
+          let+ disabled =
+            Package.Name.Map.values packages
+            |> List.filter_map ~f:(fun package ->
+              Package.enabled_if package |> Option.map ~f:(fun expr -> package, expr))
+            |> Memo.List.map ~f:(fun (package, expr) ->
+              Blang_expand.eval
+                expr
+                ~dir:Path.root (* This value is irrelevant *)
+                ~f:(fun ~source:_ pform ->
+                  match pform with
+                  | Var (Os v) -> Lock_dir.Sys_vars.(os_values poll v)
+                  | Var Architecture ->
+                    let+ arch = Memo.Lazy.force Lock_dir.Sys_vars.poll.arch in
+                    [ Value.String (Option.value ~default:"" arch) ]
+                  | _ -> assert false)
+              >>| function
+              | true -> None
+              | false -> Some package)
+            >>| List.filter_opt
+            >>| Package.Name.Map.of_list_map_exn ~f:(fun pkg -> Package.name pkg, ())
+          in
+          Package.Name.Map.merge packages disabled ~f:(fun _key package disabled ->
+            match package, disabled with
+            | Some p, Some () -> Some (p, `Disabled)
+            | Some p, None -> Some (p, `Enabled)
+            | None, None | None, Some _ -> assert false)
+        in
         let vendored =
           match status with
           | `Regular -> vendored
@@ -82,7 +110,7 @@ let load () =
             Package.Name.Set.of_keys packages |> Package.Name.Set.union vendored
         in
         let acc_packages =
-          Package.Name.Map.union acc_packages packages ~f:(fun name a b ->
+          Package.Name.Map.union acc_packages packages ~f:(fun name (a, _) (b, _) ->
             User_error.raise
               [ Pp.textf
                   "The package %S is defined more than once:"
@@ -93,12 +121,37 @@ let load () =
         in
         acc_packages, vendored)
   in
-  let mask = Only_packages.mask packages ~vendored:vendored_packages in
-  let packages = Only_packages.filter_packages mask packages in
+  let mask = Only_packages.mask all_packages ~vendored:vendored_packages in
+  let packages =
+    Package.Name.Map.map ~f:fst all_packages |> Only_packages.filter_packages mask
+  in
   let projects = List.rev_map projects ~f:snd in
   let dune_files =
     let without_ctx =
-      Memo.lazy_ ~name:"dune-files-eval" (fun () -> Dune_file.eval dune_files mask)
+      Memo.lazy_ ~name:"dune-files-eval" (fun () ->
+        let (_ : Package.Name.t Path.Source.Map.t) =
+          match
+            Package.Name.Map.values all_packages
+            |> List.filter_map ~f:(fun (pkg, _) ->
+              match Package.exclusive_dir pkg with
+              | None -> None
+              | Some d -> Some (d, pkg))
+            |> Path.Source.Map.of_list_map ~f:(fun ((_loc, d), pkg) ->
+              d, Package.name pkg)
+          with
+          | Ok s -> s
+          | Error (dir, ((loc, _), p1), (_, p2)) ->
+            let name p = Package.Name.to_string (Package.name p) in
+            User_error.raise
+              ~loc
+              [ Pp.textf
+                  "Directory %s cannot belong to package %s"
+                  (Path.Source.to_string_maybe_quoted dir)
+                  (name p1)
+              ; Pp.textf "It already belongs to package %s" (name p2)
+              ]
+        in
+        Dune_file.eval dune_files mask)
     in
     Per_context.create_by_name ~name:"dune-files" (fun ctx ->
       Memo.Lazy.create (fun () ->
@@ -124,45 +177,87 @@ let load =
   fun () -> Memo.Lazy.force memo
 ;;
 
+(* [load] is recomputed whenever the source tree changes. Each accessor below
+   has its own cutoff, so that what depends on it is only recomputed when its
+   result actually changes. *)
+
+let projects_by_root =
+  let memo =
+    Memo.lazy_
+      ~name:"dune_load-projects_by_root"
+      ~cutoff:(Path.Source.Map.equal ~equal:Dune_project.equal)
+      (fun () ->
+         let+ t = load () in
+         t.projects_by_root)
+  in
+  fun () -> Memo.Lazy.force memo
+;;
+
 let find_project ~dir =
-  let+ { projects_by_root; _ } = load () in
-  Find_closest_source_dir.find_by_dir projects_by_root ~dir
+  let+ projects_by_root = projects_by_root () in
+  Find_closest_source_dir.find_by_dir_exn projects_by_root ~dir
 ;;
 
-let stanzas_in_dir dir =
-  if Path.Build.is_root dir
-  then Memo.return None
-  else (
-    match Install.Context.of_path dir with
-    | None -> Memo.return None
-    | Some ctx ->
-      let dir = Path.Build.drop_build_context_exn dir in
-      let* { dune_file_by_dir; _ } = load () in
-      let+ map = dune_file_by_dir ctx in
-      Path.Source.Map.find map dir)
+let stanzas_in_dir =
+  let memo =
+    Memo.create
+      "dune_load-stanzas_in_dir"
+      ~input:(module Path.Build)
+      ~cutoff:(Option.equal phys_equal)
+      (fun dir ->
+         match Install.Context.of_path dir with
+         | None -> Memo.return None
+         | Some ctx ->
+           let dir = Path.Build.drop_build_context_exn dir in
+           let* { dune_file_by_dir; _ } = load () in
+           let+ map = dune_file_by_dir ctx in
+           Path.Source.Map.find map dir)
+  in
+  fun dir -> if Path.Build.is_root dir then Memo.return None else Memo.exec memo dir
 ;;
 
-let mask () =
-  let+ { mask; _ } = load () in
-  mask
+let mask =
+  let memo =
+    Memo.lazy_ ~name:"dune_load-mask" ~cutoff:Only_packages.equal (fun () ->
+      let+ { mask; _ } = load () in
+      mask)
+  in
+  fun () -> Memo.Lazy.force memo
 ;;
 
-let packages () =
-  let+ { packages; _ } = load () in
-  packages
+let packages =
+  let memo =
+    Memo.lazy_
+      ~name:"dune_load-packages"
+      ~cutoff:(Package.Name.Map.equal ~equal:phys_equal)
+      (fun () ->
+         let+ { packages; _ } = load () in
+         packages)
+  in
+  fun () -> Memo.Lazy.force memo
 ;;
 
-let dune_files context =
-  let* t = load () in
-  t.dune_files context
+let dune_files =
+  let memo =
+    Memo.create
+      "dune_load-dune_files"
+      ~input:(module Context_name)
+      ~cutoff:(List.equal phys_equal)
+      (fun context ->
+         let* t = load () in
+         t.dune_files context)
+  in
+  Memo.exec memo
 ;;
 
-let projects_by_root () =
-  let+ t = load () in
-  t.projects_by_root
-;;
-
-let projects () =
-  let+ t = load () in
-  t.projects
+let projects =
+  let memo =
+    Memo.lazy_
+      ~name:"dune_load-projects"
+      ~cutoff:(List.equal Dune_project.equal)
+      (fun () ->
+         let+ t = load () in
+         t.projects)
+  in
+  fun () -> Memo.Lazy.force memo
 ;;

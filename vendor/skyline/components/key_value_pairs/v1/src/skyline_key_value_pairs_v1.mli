@@ -66,8 +66,8 @@ end
 
 (** [view] arranges your key-value-pairs in a grid.
 
-    - [size] sets the gap that will exist in between the pairs and the size of content
-      created with [Pair.text].
+    - [?size] sets the gap that will exist in between the pairs and the size of content
+      created with [Pair.text] (default [`Sm]).
     - [layout] defaults to [Layout.Two_columns]. *)
 val view
   :  ?attrs:Vdom.Attr.t list

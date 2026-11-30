@@ -2,12 +2,21 @@
 # include <unistd.h>
 #endif
 
+#include "mirage_crypto.h"
+
 #include <caml/mlvalues.h>
 #include <caml/memory.h>
 #include <caml/unixsupport.h>
 #include <caml/bigarray.h>
 
-#if defined(__linux) || defined(__GNU__)
+#if defined(__ANDROID_API__) && __ANDROID_API__ < 28
+// on Android 27 and earlier, we use Google's <sys/random.h> recommended arc4random_buf
+# include <stdlib.h>
+
+void raw_getrandom (uint8_t *data, size_t len) {
+  arc4random_buf(data, len);
+}
+#elif defined(__linux) || defined(__GNU__)
 # include <errno.h>
 // on Linux and GNU/Hurd, we use getrandom and loop
 
@@ -19,7 +28,7 @@
 # define getrandom(buf, len, flags) getrandom((buf), (len), (flags))
 # endif
 
-void raw_getrandom (uint8_t *data, uint32_t len) {
+void raw_getrandom (uint8_t *data, size_t len) {
   size_t off = 0;
   ssize_t r = 0;
   while (off < len) {
@@ -39,9 +48,9 @@ void raw_getrandom (uint8_t *data, uint32_t len) {
 #endif
 #include <sys/param.h>
 
-void raw_getrandom (uint8_t *data, uint32_t len) {
+void raw_getrandom (uint8_t *data, size_t len) {
   size_t rlen = 0;
-  for (uint32_t i = 0; i <= len; i += 256) {
+  for (size_t i = 0; i < len; i += 256) {
     rlen = MIN(256, len - i);
     if (getentropy(data + i, rlen) == -1) uerror("getentropy", Nothing);
   }
@@ -57,11 +66,11 @@ void raw_getrandom (uint8_t *data, uint32_t len) {
  * have decided to go with the more modern Windows API with bcrypt,
  * and make Windows 10 our minimum supported version of mirage-crypto.
  */
-#include <Windows.h>
+#include <windows.h>
 #include <ntstatus.h>
 #include <bcrypt.h>
 
-void raw_getrandom(uint8_t *data, uint32_t len) {
+void raw_getrandom(uint8_t *data, size_t len) {
    NTSTATUS Status;
    Status = BCryptGenRandom(NULL, data, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
    if (Status != STATUS_SUCCESS)
@@ -72,7 +81,7 @@ void raw_getrandom(uint8_t *data, uint32_t len) {
 #error "Retrieving random data not supported on this platform"
 #endif
 
-CAMLprim value mc_getrandom (value ba, value len) {
-  raw_getrandom((uint8_t*) Caml_ba_data_val(ba), Int_val(len));
+CAMLprim value mc_getrandom (value buf, value off, value len) {
+  raw_getrandom(_bp_uint8_off(buf, off), Long_val(len));
   return Val_unit;
 }

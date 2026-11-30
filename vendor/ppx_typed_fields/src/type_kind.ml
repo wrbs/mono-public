@@ -1,4 +1,4 @@
-open! Base
+open! Ppx_helpers.Base_lite
 open Ppxlib
 include Type_kind_intf.Definitions
 
@@ -10,7 +10,7 @@ let generate_core_type_params params =
 
 let generate_unique_name ~start ~identifiers_to_avoid =
   let rec loop curr =
-    if Set.mem identifiers_to_avoid curr then loop (curr ^ "_") else curr
+    if String.Set.mem identifiers_to_avoid curr then loop (curr ^ "_") else curr
   in
   loop start
 ;;
@@ -18,19 +18,19 @@ let generate_unique_name ~start ~identifiers_to_avoid =
 let generate_local_type_name td =
   let finder_of_type_names_in_use =
     object
-      inherit [(string, String.comparator_witness) Set.t] Ast_traverse.fold as super
+      inherit [String.Set.t] Ast_traverse.fold as super
 
       method! core_type ctype acc =
         let acc =
           match ctype.ptyp_desc with
-          | Ptyp_constr ({ txt = Lident name; _ }, _) -> Set.add acc name
+          | Ptyp_constr ({ txt = Lident name; _ }, _) -> String.Set.add acc name
           | _ -> acc
         in
         super#core_type ctype acc
     end
   in
   let identifiers_to_avoid =
-    finder_of_type_names_in_use#type_declaration td (Set.empty (module String))
+    finder_of_type_names_in_use#type_declaration td String.Set.empty
   in
   generate_unique_name ~start:"local_type" ~identifiers_to_avoid
 ;;
@@ -123,17 +123,14 @@ let upper ~loc ~manifest_type ~original_kind ~params ~name =
 let append_functor_parameter prefix = [%string "%{prefix}_subproduct"]
 
 let generate_param_name_to_index ~core_type_params =
-  List.foldi
-    core_type_params
-    ~init:(Map.empty (module String))
-    ~f:(fun index acc { ptyp_desc; _ } ->
-      match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ptyp_desc with
-      | Ptyp_var (name, _) -> Map.set acc ~key:name ~data:index
-      | _ -> acc)
+  List.foldi core_type_params ~init:String.Map.empty ~f:(fun index acc { ptyp_desc; _ } ->
+    match Ppxlib_jane.Shim.Core_type_desc.of_parsetree ptyp_desc with
+    | Ptyp_var (name, _) -> String.Map.set acc ~key:name ~data:index
+    | _ -> acc)
 ;;
 
 let original_param_to_functor_param original_name param_name_to_index =
-  match Map.find param_name_to_index original_name with
+  match String.Map.find param_name_to_index original_name with
   | Some index -> Ldot (Lident [%string "T%{(index + 1)#Int}"], "t")
   | None -> Ldot (Lident "T", "t")
 ;;
@@ -159,9 +156,9 @@ let generate_unique_id params =
       match Ppxlib_jane.Shim.Core_type_desc.of_parsetree core_type.ptyp_desc with
       | Ptyp_var (id, _) -> Some id
       | _ -> None)
-    |> Set.of_list (module String)
+    |> String.Set.of_list
   in
-  let rec loop curr = if Set.mem existing curr then loop (curr ^ "_") else curr in
+  let rec loop curr = if String.Set.mem existing curr then loop (curr ^ "_") else curr in
   loop "result"
 ;;
 

@@ -1,0 +1,5 @@
+(library
+ (name ppx_size_lib)
+ (public_name ppx_size.lib)
+ (libraries)
+ (preprocess no_preprocessing))

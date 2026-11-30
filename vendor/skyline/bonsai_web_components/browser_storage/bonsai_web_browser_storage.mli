@@ -33,14 +33,14 @@ val item
   -> (module S with type t = 'm)
   -> ?kind:Kind.t
   -> unique_id:string Bonsai.t
-  -> local_ Bonsai.graph
+  -> Bonsai.graph @ local
   -> 'm option Bonsai.t * ('m -> unit Effect.t) Bonsai.t
 
 (** You should wrap your top-level computation in [with_storage] so that multiple calls to
     [item] with the same [unique_id] and [kind] share state. *)
 val with_storage
-  :  f:(local_ Bonsai.graph -> 'a Bonsai.t)
-  -> local_ Bonsai.graph
+  :  f:(Bonsai.graph @ local -> 'a Bonsai.t)
+  -> Bonsai.graph @ local
   -> 'a Bonsai.t
 
 module Raw : sig

@@ -172,10 +172,10 @@ val of_int64 : int64 -> t
 val to_int64 : t -> int64
 
 (* Convert a float# to the nearest representable float32#. *)
-val to_float32_u : t -> float32# [@@zero_alloc]
+val to_float32_u : t -> float32_u [@@zero_alloc]
 
 (* Convert a float32# to a float# (exactly). *)
-val of_float32_u : float32# -> t [@@zero_alloc]
+val of_float32_u : float32_u -> t [@@zero_alloc]
 
 (** [round] rounds a float to an integer float. [iround{,_exn}] rounds a float to an int.
     Both round according to a direction [dir], with default [dir] being [`Nearest].
@@ -212,10 +212,10 @@ val of_float32_u : float32# -> t [@@zero_alloc]
     - [round_* i = i] for any float [i] that is an integer.
 
     - [iround_*_exn (of_int i) = i] for any int [i] with [-2**52 <= i <= 2**52]. *)
-val round : ?dir:local_ [ `Zero | `Nearest | `Up | `Down ] -> t -> t
+val round : ?dir:[ `Zero | `Nearest | `Up | `Down ] @ local -> t -> t
 
-val iround : ?dir:local_ [ `Zero | `Nearest | `Up | `Down ] -> t -> int option
-val iround_exn : ?dir:local_ [ `Zero | `Nearest | `Up | `Down ] -> t -> int
+val iround : ?dir:[ `Zero | `Nearest | `Up | `Down ] @ local -> t -> int option
+val iround_exn : ?dir:[ `Zero | `Nearest | `Up | `Down ] @ local -> t -> int
 val round_towards_zero : t -> t [@@zero_alloc]
 val round_down : t -> t [@@zero_alloc]
 val round_up : t -> t [@@zero_alloc]
@@ -239,6 +239,9 @@ val iround_towards_zero_exn : t -> int [@@zero_alloc]
 val iround_down_exn : t -> int [@@zero_alloc]
 val iround_up_exn : t -> int [@@zero_alloc]
 val iround_nearest_exn : t -> int [@@zero_alloc]
+val int63_round_down_or_null : t -> Int63.t or_null
+val int63_round_up_or_null : t -> Int63.t or_null
+val int63_round_nearest_or_null : t -> Int63.t or_null [@@zero_alloc]
 val int63_round_down_exn : t -> Int63.t
 val int63_round_up_exn : t -> Int63.t
 val int63_round_nearest_exn : t -> Int63.t [@@zero_alloc]
@@ -712,8 +715,8 @@ val select : bool -> t -> t -> t [@@zero_alloc]
 (** Branchless. *)
 val first_non_nan : t -> t -> t [@@zero_alloc]
 
-val to_bits : t -> int64#
-val of_bits : int64# -> t
+val to_bits : t -> int64_u
+val of_bits : int64_u -> t
 
 (** {2 Arrays} *)
 
@@ -721,10 +724,10 @@ module type Array_getters_and_setters := sig
   type t
   type elt : float64
 
-  val get : local_ t -> int -> elt
-  val set : local_ t -> int -> elt -> unit
-  val unsafe_get : local_ t -> int -> elt
-  val unsafe_set : local_ t -> int -> elt -> unit
+  val get : t @ local -> int -> elt
+  val set : t @ local -> int -> elt -> unit
+  val unsafe_get : t @ local -> int -> elt
+  val unsafe_set : t @ local -> int -> elt -> unit
 end
 
 module type Array = sig
@@ -733,23 +736,23 @@ module type Array = sig
 
   include Array_getters_and_setters with type t := t and type elt := elt
 
-  val get : local_ t -> int -> elt [@@zero_alloc]
-  val set : local_ t -> int -> elt -> unit [@@zero_alloc]
-  val unsafe_get : local_ t -> int -> elt [@@zero_alloc]
-  val unsafe_set : local_ t -> int -> elt -> unit [@@zero_alloc]
+  val get : t @ local -> int -> elt [@@zero_alloc]
+  val set : t @ local -> int -> elt -> unit [@@zero_alloc]
+  val unsafe_get : t @ local -> int -> elt [@@zero_alloc]
+  val unsafe_set : t @ local -> int -> elt -> unit [@@zero_alloc]
   val create : len:int -> elt -> t
-  val length : local_ t -> int
+  val length : t @ local -> int
 
   val unsafe_blit
-    :  src:local_ t
+    :  src:t @ local
     -> src_pos:int
-    -> dst:local_ t
+    -> dst:t @ local
     -> dst_pos:int
     -> len:int
     -> unit
 
   val compare : t -> t -> int
-  val globalize : local_ t -> t
+  val globalize : t @ local -> t
   val copy : t -> t
   val t_of_sexp : Sexp.t -> t @@ portable
   val sexp_of_t : t -> Sexp.t @@ portable
@@ -781,10 +784,10 @@ module Array : sig
   module Permissioned : sig
     type -'perms t = 'perms Float_array.Permissioned.t
 
-    val get : local_ [> read ] t -> int -> float# [@@zero_alloc]
-    val set : local_ [> write ] t -> int -> float# -> unit [@@zero_alloc]
-    val unsafe_get : local_ [> read ] t -> int -> float# [@@zero_alloc]
-    val unsafe_set : local_ [> write ] t -> int -> float# -> unit [@@zero_alloc]
+    val get : [> read ] t @ local -> int -> float# [@@zero_alloc]
+    val set : [> write ] t @ local -> int -> float# -> unit [@@zero_alloc]
+    val unsafe_get : [> read ] t @ local -> int -> float# [@@zero_alloc]
+    val unsafe_set : [> write ] t @ local -> int -> float# -> unit [@@zero_alloc]
   end
 end
 
@@ -816,7 +819,8 @@ end
 
 module Option : sig
   type t : float64 mod everything
-  [@@deriving globalize, quickcheck, sexp ~stackify, typerep, bin_io ~localize, hash]
+  [@@deriving
+    globalize, quickcheck, sexp ~stackify, sexp_grammar, typerep, bin_io ~localize, hash]
 
   include Immediate_option.S_unboxed_float64 with type t := t with type value := float#
 
@@ -924,8 +928,8 @@ module Option : sig
     include Ref_intf.T with type elt := t
 
     val create_none : unit -> t
-    val set_none : local_ t -> unit [@@zero_alloc]
-    val set_float_nan_as_none : local_ t -> float# -> unit [@@zero_alloc]
+    val set_none : t @ local -> unit [@@zero_alloc]
+    val set_float_nan_as_none : t @ local -> float# -> unit [@@zero_alloc]
   end
 
   module Stable : sig
@@ -935,35 +939,31 @@ module Option : sig
         globalize
         , stable_witness
         , sexp ~stackify
+        , sexp_grammar
         , bin_io ~localize
         , hash
         , typerep
-        , equal
-        , compare]
+        , equal ~localize
+        , compare ~localize]
     end
   end
 end
 
 module Stable : sig
   module V1 : sig
-    type nonrec t = t [@@deriving globalize, stable_witness]
+    type nonrec t = t
+    [@@deriving
+      globalize
+      , stable_witness
+      , sexp ~stackify
+      , sexp_grammar
+      , bin_io ~localize
+      , hash
+      , typerep
+      , equal ~localize ~zero_alloc
+      , compare ~localize ~zero_alloc]
 
-    (** We derive [sexp], [bin_io], [hash], [typerep], [string], [equal], and [compare]. *)
-
-    val%template sexp_of_t : t @ m -> Sexp.t @ m
-    [@@alloc a @ m = (heap @ global, stack @ local)]
-
-    val t_of_sexp : Sexp.t -> t
-
-    include%template Bin_prot.Binable.S [@mode local] with type t := t
-
-    include Ppx_hash_lib.Hashable.S with type t := t
-
-    val typerep_of_t : t Typerep.t
-    val typename_of_t : t Typerep_lib.Typename.t
-    val of_string : string -> t
+    val of_string : string @ local -> t
     val to_string : t -> string
-    val equal : t -> t -> bool
-    val compare : t -> t -> int
   end
 end

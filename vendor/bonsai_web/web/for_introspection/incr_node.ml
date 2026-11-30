@@ -1,17 +1,8 @@
 open! Core
 open Js_of_ocaml
 open Bonsai_introspection_protocol
+module Page_hooks = Page_hooks.Incr_node_counts
 
-class type global = object
-  (* [ bonsaiNodeIntrospectionSupported ] is used to distinguish between non-bonsai apps
-     vs bonsai apps that have not yet picked up the introspection changes yet. *)
-  method bonsaiIncrNodeIntrospectionSupported : Js.number Js.t Js.prop
-
-  method bonsaiIncrNodeIntrospectionPopEvents :
-    (unit -> Js.js_string Js.t) Js.callback Js.prop
-end
-
-let global : global Js.t = Js.Unsafe.global
 let queue : Incr_node_protocol.Event.Stable.t Queue.t = Queue.create ()
 
 let enqueue ~here kind =
@@ -38,8 +29,8 @@ let pop_events () =
 let is_recording =
   let is_recording_var =
     Utils.Session_storage_var.create
-      (module Bool)
-      ~unique_id:"incrNodeIsRecording"
+      (module Page_hooks.Is_recording)
+      ~unique_id:Page_hooks.is_recording_var_name
       ~default:false
   in
   fun () -> Utils.Session_storage_var.get is_recording_var
@@ -51,8 +42,10 @@ let () =
 ;;
 
 let init_global () =
-  global##.bonsaiIncrNodeIntrospectionSupported := Js.number_of_float 2.;
-  global##.bonsaiIncrNodeIntrospectionPopEvents := Js.wrap_callback pop_events
+  Utils.set_version (module Page_hooks);
+  Utils.set_global_property
+    Page_hooks.pop_events_var_name
+    (Js.wrap_callback pop_events : (unit -> Js.js_string Js.t) Js.callback)
 ;;
 
 let run_top_level_side_effects = lazy (init_global ())

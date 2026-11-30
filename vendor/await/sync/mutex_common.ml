@@ -1,9 +1,9 @@
 open Base
 open Import
-module Capsule = Capsule.Prim
 
 module
-  [@inline] Make
+  [@inline]
+  Make
     (Prim : Mutex_intf.Prim)
     (C : Lock_common_intf.Capability_with_of_await) =
 struct
@@ -28,24 +28,25 @@ struct
     let create : 'k mutex -> 'k t @ unique =
       fun mutex ->
       let t = { mutex; should_poison = true } in
-      Stdlib.Gc.Safe.finalise poison_if_locked t;
+      Basement.Stdlib_shim.Gc.Safe.finalise poison_if_locked t;
       { inner = t }
     ;;
 
     let with_key
       :  'k t @ unique
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ once unique)
+      -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ once unique)
          @ local once
       -> 'a * 'k t @ once unique
       =
       fun t ~f ->
-      match f (Capsule.Key.unsafe_mk ()) with
+      match f (Capsule.Prim.Key.unsafe_mk ()) with
       | #(res, _key) -> res, t
       | exception exn -> Prim.poison_and_reraise exn t.inner.mutex
     ;;
 
     let with_password
-      :  'k t @ unique -> f:('k Capsule.Password.t @ local -> 'a @ unique) @ local once
+      :  'k t @ unique
+      -> f:('k Capsule.Prim.Password.t @ local -> 'a @ unique) @ local once
       -> 'a * 'k t @ unique
       =
       fun t ~f ->
@@ -53,7 +54,7 @@ struct
         with_key
           t
           ~f:
-            (Capsule.Key.with_password ~f:(fun password -> { many = f password })
+            (Capsule.Prim.Key.with_password ~f:(fun password -> { many = f password })
             [@nontail])
       in
       a, t
@@ -69,7 +70,7 @@ struct
       let { contended = { portable = a } }, t =
         with_key t ~f:(fun key ->
           let #(a, key) =
-            Capsule.Key.access key ~f:(fun access -> { portable = f access })
+            Capsule.Prim.Key.access key ~f:(fun access -> { portable = f access })
           in
           #({ contended = a }, key))
       in
@@ -84,13 +85,13 @@ struct
       Prim.release mutex
     ;;
 
-    let poison : 'k t @ unique -> 'k Capsule.Key.t @ unique =
+    let poison : 'k t @ unique -> 'k Capsule.Prim.Key.t @ unique =
       fun { inner = { mutex; _ } as inner } ->
       (* Not technically releasing, but setting this value to [false] prevents calling
          [poison] again in the finalizer, which is moderately more efficient. *)
       Atomic.Loc.set [%atomic.loc inner.should_poison] false;
       Prim.poison mutex;
-      Capsule.Key.unsafe_mk ()
+      Capsule.Prim.Key.unsafe_mk ()
     ;;
 
     let is_poisoning { inner } = Atomic.Loc.get [%atomic.loc inner.should_poison]
@@ -133,14 +134,16 @@ struct
       : type (a : value_or_null) k.
         C.t @ local
         -> k t @ local
-        -> f:(k Capsule.Key.t @ unique -> #(a * k Capsule.Key.t) @ l once unique)
+        -> f:
+             (k Capsule.Prim.Key.t @ unique
+              -> #(a * k Capsule.Prim.Key.t) @ l once unique)
            @ local once
         -> a @ l once unique
       =
       fun w t ~f ->
       Prim.acquire (C.unsafe_to_await w) t;
       match[@exclave_if_local l ~reasons:[ May_return_local ]]
-        f (Capsule.Key.unsafe_mk ())
+        f (Capsule.Prim.Key.unsafe_mk ())
       with
       | #(res, _key) ->
         Prim.release t;
@@ -151,7 +154,9 @@ struct
     let[@inline] try_with_key
       : type (a : value_or_null) k.
         k t @ local
-        -> f:(k Capsule.Key.t @ unique -> #(a * k Capsule.Key.t) @ l once unique)
+        -> f:
+             (k Capsule.Prim.Key.t @ unique
+              -> #(a * k Capsule.Prim.Key.t) @ l once unique)
            @ local once
         -> a Or_would_block.t @ l once unique
       =
@@ -159,7 +164,7 @@ struct
       if Prim.try_acquire t
       then (
         match[@exclave_if_local l ~reasons:[ May_return_local ]]
-          f (Capsule.Key.unsafe_mk ())
+          f (Capsule.Prim.Key.unsafe_mk ())
         with
         | #(res, _key) ->
           Prim.release t;
@@ -170,7 +175,9 @@ struct
 
     let[@inline] with_key_or_cancel
       :  C.t @ local -> Cancellation.t @ local -> 'k t @ local
-      -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+      -> f:
+           ('k Capsule.Prim.Key.t @ unique
+            -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
          @ local once
       -> 'a Or_canceled.t @ l once unique
       =
@@ -179,7 +186,7 @@ struct
       | Canceled -> Canceled
       | Completed () ->
         (match[@exclave_if_local l ~reasons:[ May_return_local ]]
-           f (Capsule.Key.unsafe_mk ())
+           f (Capsule.Prim.Key.unsafe_mk ())
          with
          | #(res, _key) ->
            Prim.release t;
@@ -193,13 +200,15 @@ struct
 
   let[@inline] with_key_poisoning
     :  C.t @ local -> 'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:
+         ('k Capsule.Prim.Key.t @ local unique
+          -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a @ l once unique
     =
     fun w t ~f ->
     (Prim.acquire (C.unsafe_to_await w) t;
-     match f (Capsule.Key.unsafe_mk ()) with
+     match f (Capsule.Prim.Key.unsafe_mk ()) with
      | #(res, _key) ->
        Prim.release t;
        res
@@ -209,14 +218,14 @@ struct
 
   let[@inline] try_with_key_poisoning
     :  'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a Or_would_block.t @ l once unique
     =
     fun t ~f ->
     (if Prim.try_acquire t
      then (
-       match f (Capsule.Key.unsafe_mk ()) with
+       match f (Capsule.Prim.Key.unsafe_mk ()) with
        | #(res, _key) ->
          Prim.release t;
          Acquired res
@@ -227,7 +236,7 @@ struct
 
   let[@inline] with_key_or_cancel_poisoning
     :  C.t @ local -> Cancellation.t @ local -> 'k t @ local
-    -> f:('k Capsule.Key.t @ unique -> #('a * 'k Capsule.Key.t) @ l once unique)
+    -> f:('k Capsule.Prim.Key.t @ unique -> #('a * 'k Capsule.Prim.Key.t) @ l once unique)
        @ local once
     -> 'a Or_canceled.t @ l once unique
     =
@@ -237,7 +246,7 @@ struct
     with
     | Canceled -> Canceled
     | Completed () ->
-      (match f (Capsule.Key.unsafe_mk ()) with
+      (match f (Capsule.Prim.Key.unsafe_mk ()) with
        | #(res, _key) ->
          Prim.release t;
          Completed res
@@ -247,7 +256,7 @@ struct
   let with_access_poisoning w t ~f =
     ((with_key_poisoning [@mode l]) w t ~f:(fun key ->
        (let #(a, key) =
-          (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+          (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
             { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
         in
         #({ contended = a }, key))
@@ -261,7 +270,7 @@ struct
     match[@exclave_if_local l ~reasons:[ May_return_local ]]
       (try_with_key_poisoning [@mode l]) t ~f:(fun key ->
         (let #(a, key) =
-           (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+           (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
              { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
          in
          #({ contended = a }, key))
@@ -274,7 +283,7 @@ struct
   let with_access w t ~f =
     ((Unsafe.with_key [@mode l]) w t ~f:(fun key ->
        (let #(a, key) =
-          (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+          (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
             { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
         in
         #({ contended = a }, key))
@@ -288,7 +297,7 @@ struct
     match[@exclave_if_local l ~reasons:[ May_return_local ]]
       (Unsafe.try_with_key [@mode l]) t ~f:(fun key ->
         (let #(a, key) =
-           (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+           (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
              { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
          in
          #({ contended = a }, key))
@@ -302,7 +311,7 @@ struct
     match[@exclave_if_local l ~reasons:[ May_return_local ]]
       (with_key_or_cancel_poisoning [@mode l]) w c t ~f:(fun key ->
         (let #(a, key) =
-           (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+           (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
              { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
          in
          #({ contended = a }, key))
@@ -316,7 +325,7 @@ struct
     match[@exclave_if_local l ~reasons:[ May_return_local ]]
       (Unsafe.with_key_or_cancel [@mode l]) w c t ~f:(fun key ->
         (let #(a, key) =
-           (Capsule.Key.access [@mode l]) key ~f:(fun access ->
+           (Capsule.Prim.Key.access [@mode l]) key ~f:(fun access ->
              { portable = f access } [@exclave_if_local l ~reasons:[ May_return_local ]])
          in
          #({ contended = a }, key))
@@ -326,16 +335,28 @@ struct
     | Completed { contended = { portable = a } } -> Completed a
   ;;]
 
+  [%%template
+  [@@@mode.default l = (local, global)]
+
+  let with_data sync mutex data ~f =
+    (with_access [@mode l]) sync mutex ~f:(fun access ->
+      f
+        (Capsule.Data.unwrap ~access data)
+      [@exclave_if_local l ~reasons:[ May_return_regional ]] [@nontail])
+    [@exclave_if_local l ~reasons:[ May_return_regional ]] [@nontail]
+  ;;]
+
   let with_password_poisoning w t ~f =
     (with_key_poisoning w t ~f:(fun key ->
-       Capsule.Key.with_password key ~f:(fun password -> { many = f password }) [@nontail]))
+       Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
+       [@nontail]))
       .many
   ;;
 
   let try_with_password_poisoning t ~f : _ Or_would_block.t =
     match
       try_with_key_poisoning t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -344,14 +365,15 @@ struct
 
   let with_password w t ~f =
     (Unsafe.with_key w t ~f:(fun key ->
-       Capsule.Key.with_password key ~f:(fun password -> { many = f password }) [@nontail]))
+       Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
+       [@nontail]))
       .many
   ;;
 
   let try_with_password t ~f : _ Or_would_block.t =
     match
       Unsafe.try_with_key t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Would_block -> Would_block
@@ -361,7 +383,7 @@ struct
   let with_password_or_cancel_poisoning w c t ~f : _ Or_canceled.t =
     match
       with_key_or_cancel_poisoning w c t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
@@ -371,16 +393,21 @@ struct
   let with_password_or_cancel w c t ~f : _ Or_canceled.t =
     match
       Unsafe.with_key_or_cancel w c t ~f:(fun key ->
-        Capsule.Key.with_password key ~f:(fun password -> { many = f password })
+        Capsule.Prim.Key.with_password key ~f:(fun password -> { many = f password })
         [@nontail])
     with
     | Canceled -> Canceled
     | Completed { many = a } -> Completed a
   ;;
 
+  let with_scoped sync t data ~f =
+    with_password sync t ~f:(fun password -> f (Capsule.Scoped.P #{ password; data }))
+    [@nontail]
+  ;;
+
   let release_temporarily
-    :  C.t @ local -> 'k t @ local -> 'k Capsule.Key.t @ unique
-    -> f:(unit -> 'a @ unique) @ local once -> #('a * 'k Capsule.Key.t) @ unique
+    :  C.t @ local -> 'k t @ local -> 'k Capsule.Prim.Key.t @ unique
+    -> f:(unit -> 'a @ unique) @ local once -> #('a * 'k Capsule.Prim.Key.t) @ unique
     =
     fun w t k ~f ->
     Prim.release t;
@@ -394,9 +421,9 @@ struct
     C.t @ local
     -> Cancellation.t @ local
     -> 'k t @ local
-    -> 'k Capsule.Key.t @ unique
+    -> 'k Capsule.Prim.Key.t @ unique
     -> f:(unit -> 'a @ unique) @ local once
-    -> (#('a * 'k Capsule.Key.t) Or_canceled.t[@kind value_or_null & void]) @ unique
+    -> (#('a * 'k Capsule.Prim.Key.t) Or_canceled.t[@kind value_or_null & void]) @ unique
     =
     fun w c t k ~f ->
     Prim.release t;
@@ -406,23 +433,28 @@ struct
     | Completed () -> Completed #(res, k)
   ;;
 
-  let acquire_and_poison : C.t @ local -> 'k t @ local -> 'k Capsule.Key.t @ unique =
+  let acquire_and_poison : C.t @ local -> 'k t @ local -> 'k Capsule.Prim.Key.t @ unique =
     fun w t ->
     Prim.acquire (C.unsafe_to_await w) t;
     Prim.poison t;
-    Capsule.Key.unsafe_mk ()
+    Capsule.Prim.Key.unsafe_mk ()
   ;;
 
   let acquire_and_poison_or_cancel
     :  C.t @ local -> Cancellation.t @ local -> 'k t @ local
-    -> ('k Capsule.Key.t Or_canceled.t[@kind void]) @ unique
+    -> ('k Capsule.Prim.Key.t Or_canceled.t[@kind void]) @ unique
     =
     fun w c t ->
     match Prim.acquire_or_cancel (C.unsafe_to_await w) c t with
     | Canceled -> Canceled
     | Completed () ->
       Prim.poison t;
-      Completed (Capsule.Key.unsafe_mk ())
+      Completed (Capsule.Prim.Key.unsafe_mk ())
+  ;;
+
+  let acquire_and_poison_as_owned s mutex data =
+    let key = acquire_and_poison s mutex in
+    Capsule.Owned.of_repr (P #{ data; key })
   ;;
 
   let poison_unacquired : 'k t @ local -> unit = fun t -> Prim.poison t
@@ -449,9 +481,8 @@ struct
       Await.t @ local
       -> k t @ local
       -> f:
-           (k Condition.Wait.t @ local
-            -> k Capsule.Key.t @ unique
-            -> #(a * k Capsule.Key.t) @ l once unique)
+           (#(k Condition.Wait.t * k Capsule.Prim.Key.t) @ local unique
+            -> #(a * k Capsule.Prim.Key.t) @ l once unique)
          @ local once
       -> a @ l once unique
     =
@@ -460,9 +491,9 @@ struct
      (Condition.with_wait [@mode l])
        w
        t
-       (Capsule.Key.unsafe_mk () : k Capsule.Key.t)
+       (Capsule.Prim.Key.unsafe_mk () : k Capsule.Prim.Key.t)
        (fun cw key ->
-         match[@exclave_if_local l ~reasons:[ May_return_local ]] f cw key with
+         match[@exclave_if_local l ~reasons:[ May_return_local ]] f #(cw, key) with
          | #(res, _key) ->
            (* If the caller has been able to give a key back to us, the lock must be held *)
            assert%debug (Condition.lock_is_held cw);
@@ -483,9 +514,8 @@ struct
       -> Cancellation.t @ local
       -> k t @ local
       -> f:
-           (k Condition.Wait.t @ local
-            -> k Capsule.Key.t @ unique
-            -> #(a * k Capsule.Key.t) @ l once unique)
+           (#(k Condition.Wait.t * k Capsule.Prim.Key.t) @ local unique
+            -> #(a * k Capsule.Prim.Key.t) @ l once unique)
          @ local once
       -> a Or_canceled.t @ l once unique
     =
@@ -498,9 +528,9 @@ struct
       (Condition.with_wait [@mode l])
         w
         t
-        (Capsule.Key.unsafe_mk () : k Capsule.Key.t)
+        (Capsule.Prim.Key.unsafe_mk () : k Capsule.Prim.Key.t)
         (fun cw key ->
-          match[@exclave_if_local l ~reasons:[ May_return_local ]] f cw key with
+          match[@exclave_if_local l ~reasons:[ May_return_local ]] f #(cw, key) with
           | #(res, _key) ->
             (* If the caller has been able to give a key back to us, the lock must be held *)
             assert%debug (Condition.lock_is_held cw);
@@ -531,75 +561,84 @@ module [@inline] Make_sync (Prim : Mutex_intf.Prim) :
 
   let with_access s t ~f =
     (with_access [@mode l]) s t ~f:(fun access ->
-      f s access [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+      f #(s, access) [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_access_poisoning s t ~f =
     (with_access_poisoning [@mode l]) s t ~f:(fun access ->
-      f s access [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
-    [@exclave_if_local l ~reasons:[ May_return_local ]] [@nontail]
+      f #(s, access) [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+    [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_access_or_cancel s c t ~f =
     (with_access_or_cancel [@mode l]) s c t ~f:(fun access ->
-      f s access [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
-    [@exclave_if_local l ~reasons:[ May_return_local ]] [@nontail]
+      f #(s, access) [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+    [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_access_or_cancel_poisoning s c t ~f =
     (with_access_or_cancel_poisoning [@mode l]) s c t ~f:(fun access ->
-      f s access [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
-    [@exclave_if_local l ~reasons:[ May_return_local ]] [@nontail]
+      f #(s, access) [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+    [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;]
 
   let[@inline] with_password s t ~f =
-    with_password s t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password s t ~f:(fun password -> f #(s, password) [@nontail]) [@nontail]
   ;;
 
   let[@inline] with_password_poisoning s t ~f =
-    with_password_poisoning s t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password_poisoning s t ~f:(fun password -> f #(s, password) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_password_or_cancel s c t ~f =
-    with_password_or_cancel s c t ~f:(fun password -> f s password [@nontail]) [@nontail]
+    with_password_or_cancel s c t ~f:(fun password -> f #(s, password) [@nontail])
+    [@nontail]
   ;;
 
   let[@inline] with_password_or_cancel_poisoning s c t ~f =
-    with_password_or_cancel_poisoning s c t ~f:(fun password -> f s password [@nontail])
+    with_password_or_cancel_poisoning s c t ~f:(fun password ->
+      f #(s, password) [@nontail])
     [@nontail]
   ;;
 
   [%%template
   [@@@mode.default l = (global, local)]
 
-  let[@inline] with_key_poisoning s t ~f =
+  let[@inline] with_key_poisoning (s @ local) (t @ local) ~f =
     (with_key_poisoning [@mode l]) s t ~f:(fun key ->
-      f s key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+      f
+        #((s : Sync.t @ local), key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
-  let[@inline] with_key_or_cancel_poisoning s c t ~f =
+  let[@inline] with_key_or_cancel_poisoning (s : Sync.t @ local) c t ~f =
     (with_key_or_cancel_poisoning [@mode l]) s c t ~f:(fun key ->
-      f s key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+      f
+        #((s : Sync.t @ local), key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_key_and_condition_wait_poisoning w t ~f =
-    (with_key_and_condition_wait_poisoning [@mode l]) w t ~f:(fun cw key ->
+    (with_key_and_condition_wait_poisoning [@mode l]) w t ~f:(fun #(cw, key) ->
       f
-        (Await.sync w)
-        cw
-        key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+        #(Await.sync w, cw, key)
+      [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;
 
   let[@inline] with_key_and_condition_wait_or_cancel_poisoning w c t ~f =
-    (with_key_and_condition_wait_or_cancel_poisoning [@mode l]) w c t ~f:(fun cw key ->
-      f
-        (Await.sync w)
-        cw
-        key [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
+    (with_key_and_condition_wait_or_cancel_poisoning [@mode l])
+      w
+      c
+      t
+      ~f:(fun #(cw, key) ->
+        f
+          #(Await.sync w, cw, key)
+        [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]])
     [@nontail] [@exclave_if_local l ~reasons:[ May_return_local ]]
   ;;]
 end

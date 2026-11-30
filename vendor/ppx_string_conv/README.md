@@ -1,5 +1,4 @@
-ppx_string_conv
-===============
+# ppx_string_conv
 
 <!--
 ```ocaml
@@ -167,6 +166,9 @@ hello
 (Unable_to_parse something-invalid)
 ```
 
+Note `of_string` can still raise even if you define a fallback if the `of_string` function
+for the fallback argument raises.
+
 ### Custom types
 
 If a non-`string` type is used, it will delegate to that type's `of_string` and
@@ -266,7 +268,11 @@ Any errors from the nested type's `of_string` will be exposed if the prefix matc
 ```ocaml
 # let (_ : Nested.t) =  Nested.of_string "animal.bad-animal"
 Exception:
-("Toplevel.Nested.animal_of_string: invalid string" (value bad-animal))
+("Toplevel.Nested.of_string: invalid string" (value animal.bad-animal)
+  (nested_parse_failures
+    ((Animal
+       ("Toplevel.Nested.animal_of_string: invalid string"
+         (value bad-animal))))))
 ```
 
 Note that `~case_insensitive` works with prefixes too, but the part after the prefix will
@@ -296,6 +302,29 @@ other-option-world
 # let () = let t = Auto_prefix_demo.of_string "b-test" in print_s [%sexp (t : Auto_prefix_demo.t)]
 (B test)
 ```
+
+### Anonymous polymorphic variants
+
+The argument can be an anonymous closed polymorphic variant:
+
+```ocaml
+module Anonymous_variant = struct
+  type t = My_variant of [ `nested_a | `nested_b | `nested_c ] [@nested]
+  [@@deriving string ~capitalize:"kebab-case", sexp_of]
+end
+```
+
+```ocaml
+# let () = print_endline (Anonymous_variant.to_string (My_variant `nested_a))
+my-variant-nested-a
+# let () = print_s [%sexp (Anonymous_variant.of_string "my-variant-nested-b" : Anonymous_variant.t)]
+(My_variant nested_b)
+```
+
+Anonymous variants inherit the enclosing derivation's capitalization, case-sensitivity,
+and nested separator. Their tags support `[@rename]`, `[@nested]`, and `[@fallback]`
+just like named variants. They also work as type arguments and in `[%to_string: ...]`
+and `[%of_string: ...]` expressions (which use the default settings).
 
 ### Custom separator for auto-prefix with `~nested_separator`
 

@@ -1,3 +1,4 @@
+module Fiber = Ocaml_lsp_fiber
 open Async
 open Test.Import
 module Req = Ocaml_lsp_server.Custom_request.Get_documentation
@@ -51,10 +52,6 @@ let%expect_test "Documentation of simple type with contentFormat set to markdown
   [%expect {| { "doc": { "kind": "markdown", "value": "This is another comment" } } |}]
 ;;
 
-(* NOTE: the merlin documentation query appears to behave differently in some cases when
-   used internally. This may be because we have doc comments in different places than the
-   merlin documentation query expects. Since this does not represent any regression from
-   current behavior, I'm accepting the different test results to unblock this upgrade. *)
 let%expect_test "Documentation of simple type with an identifier and contentFormat" =
   let source =
     "{|type tree (** This is another comment *)\n  List.iter ~f:(fun x -> x*x) [2;4]|}"
@@ -64,7 +61,7 @@ let%expect_test "Documentation of simple type with an identifier and contentForm
   let identifier = "List" in
   let contentFormat = "markdown" in
   let%map () = Util.test ~line ~character ~identifier ~contentFormat source in
-  [%expect {| { "doc": { "kind": "markdown", "value": "List" } } |}]
+  [%expect {| null |}]
 ;;
 
 let%expect_test "Documentation of simple type with an identifier and no contentFormat" =
@@ -75,7 +72,7 @@ let%expect_test "Documentation of simple type with an identifier and no contentF
   let character = 7 in
   let identifier = "List" in
   let%map () = Util.test ~line ~character ~identifier source in
-  [%expect {| { "doc": { "kind": "plaintext", "value": "List" } } |}]
+  [%expect {| null |}]
 ;;
 
 let%expect_test "Documentation when List module is shadowed" =
@@ -96,7 +93,14 @@ let%expect_test "Documentation when List module is shadowed" =
   let identifier = "List.iter" in
   let%map () = Util.test ~line ~character ~identifier source in
   [%expect
-    {| { "doc": { "kind": "plaintext", "value": "List.iter" } } |}]
+    {|
+    {
+      "doc": {
+        "kind": "plaintext",
+        "value": "[iter f [a1; ...; an]] applies function [f] in turn to\n   [[a1; ...; an]]. It is equivalent to\n   [f a1; f a2; ...; f an]."
+      }
+    }
+    |}]
 ;;
 
 let%expect_test "Documentation when List module is shadowed" =
@@ -119,7 +123,8 @@ let%expect_test "Documentation when List module is shadowed" =
   [%expect {| { "doc": { "kind": "plaintext", "value": "Base.List.iter" } } |}]
 ;;
 
-(* TODO: Open Issue in Merlin to investigate while this doesnt return documentation of the custom List module*)
+(* TODO: Open Issue in Merlin to investigate while this doesnt return documentation of the
+   custom List module *)
 let%expect_test "Documentation when List module is shadowed" =
   let source =
     "{|\n\
@@ -136,5 +141,5 @@ let%expect_test "Documentation when List module is shadowed" =
   let line = 2 in
   let character = 9 in
   let%map () = Util.test ~line ~character source in
-  [%expect {| { "doc": { "kind": "plaintext", "value": "List" } } |}]
+  [%expect {| null |}]
 ;;

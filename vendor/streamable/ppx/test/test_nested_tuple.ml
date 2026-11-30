@@ -13,10 +13,7 @@ let test n =
 let%expect_test "nesting" =
   require_does_raise ~hide_positions:true (fun () -> test 0);
   [%expect
-    {|
-    (ppx/ppx_streamable/src/nested_tuple.ml:LINE:COL
-     "Error: [nested_tuple] of empty constructor list")
-    |}];
+    {| ("(ppx/ppx_streamable/src/nested_tuple.ml:LINE:COL\n \"Error: [nested_tuple] of empty constructor list\")") |}];
   test 1;
   [%expect {| 0 |}];
   test 2;
