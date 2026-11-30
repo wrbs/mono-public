@@ -1,0 +1,11 @@
+diff --git a/dune-project b/dune-project
+index 931f762..b38cbf5 100644
+--- a/dune-project
++++ b/dune-project
+@@ -1,5 +1,5 @@
+ (lang dune 3.9)
+-(generate_opam_files true)
++; (generate_opam_files true)
+ (version v2.6)
+ 
+ (name inotify)

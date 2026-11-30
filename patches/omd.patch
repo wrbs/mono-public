@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 99b8828..20fb815 100644
+--- a/dune-project
++++ b/dune-project
+@@ -4,7 +4,7 @@
+ 
+ (cram enable)
+ 
+-(generate_opam_files)
++; (generate_opam_files)
+ 
+ (license ISC)
+ (authors "Philippe Wang <philippe.wang@gmail.com>"

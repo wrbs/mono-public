@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 38ba4ea..49f0017 100644
+--- a/dune-project
++++ b/dune-project
+@@ -2,7 +2,7 @@
+ (name ocaml-syntax-shims)
+ (version 1.0.0)
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (license "MIT")
+ (maintainers jeremie@dimino.org)

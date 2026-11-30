@@ -1,0 +1,681 @@
+diff --git a/bin/build.ml b/bin/build.ml
+index df1bcee..7055980 100644
+--- a/bin/build.ml
++++ b/bin/build.ml
+@@ -31,6 +31,11 @@ let run_build_system ~request =
+        in
+        run ~toplevel)
+     ~finally:(fun () ->
++      Fiber.Svar.read Build_system.errors
++      |> Build_system_error.Set.current
++      |> Build_system_error.Id.Map.values
++      |> List.filter_map ~f:Build_system_error.promotion
++      |> Dune_engine.Diff_promotion.register_failing;
+       Hooks.End_of_build.run ();
+       Fiber.return ())
+ ;;
+diff --git a/dune-project b/dune-project
+index 08fd3eb..e76f8e8 100644
+--- a/dune-project
++++ b/dune-project
+@@ -5,7 +5,7 @@
+ (name dune)
+ (version 3.22.2)
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ (opam_file_location inside_opam_directory)
+ 
+ (accept_alternative_dune_file_name)
+diff --git a/src/dune_engine/build_system.ml b/src/dune_engine/build_system.ml
+index 30dc629..7bbd058 100644
+--- a/src/dune_engine/build_system.ml
++++ b/src/dune_engine/build_system.ml
+@@ -1040,6 +1040,7 @@ end = struct
+     Memo.create
+       "execute-rule"
+       ~input:(module Rule)
++      ~anchor:Obj.repr
+       (execute_rule_impl ~rule_kind:Normal_rule)
+   ;;
+ 
+diff --git a/src/dune_engine/diff_promotion.ml b/src/dune_engine/diff_promotion.ml
+index 7697c74..7432eff 100644
+--- a/src/dune_engine/diff_promotion.ml
++++ b/src/dune_engine/diff_promotion.ml
+@@ -292,4 +292,14 @@ let partition_db (db : db) files_to_promote =
+   { present; missing }
+ ;;
+ 
++let register_failing promotions =
++  List.iter promotions ~f:(fun { User_message.Diff_annot.in_source; in_build } ->
++    let registered =
++      List.exists !db ~f:(function
++        | File { dst; _ } | Delete (_, dst) -> Path.Source.equal dst in_source)
++    in
++    if (not registered) && Fpath.exists (Path.Build.to_string in_build)
++    then db := File { src = in_build; staging = Some in_build; dst = in_source } :: !db)
++;;
++
+ let register_delete what src = db := Delete (what, src) :: !db
+diff --git a/src/dune_engine/diff_promotion.mli b/src/dune_engine/diff_promotion.mli
+index 9c4d0bb..ae74f34 100644
+--- a/src/dune_engine/diff_promotion.mli
++++ b/src/dune_engine/diff_promotion.mli
+@@ -20,6 +20,10 @@ type db
+     list of registered files to [_build/.to-promote]. *)
+ val finalize : unit -> unit
+ 
++(** Register the staged corrections of errors that are still current but whose
++    actions didn't run in this build, e.g. memoized failures in watch mode. *)
++val register_failing : User_message.Diff_annot.t list -> unit
++
+ val load_db : unit -> db
+ 
+ type all =
+diff --git a/src/dune_engine/fs_memo.ml b/src/dune_engine/fs_memo.ml
+index 03bba53..6fe5b79 100644
+--- a/src/dune_engine/fs_memo.ml
++++ b/src/dune_engine/fs_memo.ml
+@@ -106,12 +106,23 @@ end = struct
+      the sense that we are not accumulating watches. In fact, if a path
+      disappears then we lose the watch and have to re-establish it, so doing it
+      on every computation is sometimes necessary. *)
++  (* Events for [accessed_path] may have been missed while it was unwatched
++     (e.g. it was deleted and recreated, and the new directory was populated
++     before the watch was re-established), so cached results from before the
++     watch was (re)added can't be trusted. *)
++  let evict_all accessed_path =
++    Fs_cache.evict Fs_cache.Untracked.path_stat accessed_path;
++    Fs_cache.evict Fs_cache.Untracked.file_digest accessed_path;
++    Fs_cache.evict Fs_cache.Untracked.dir_contents accessed_path
++  ;;
++
+   let memo_for_watching_directly =
+     Memo.create
+       "fs_memo_for_watching_directly"
+       ~input:(module Path.Outside_build_dir)
+       (fun accessed_path ->
+          watch_or_record_path ~accessed_path ~path_to_watch:accessed_path;
++         evict_all accessed_path;
+          Memo.return ())
+   ;;
+ 
+@@ -126,6 +137,7 @@ end = struct
+              ~default:accessed_path
+          in
+          watch_or_record_path ~accessed_path ~path_to_watch;
++         evict_all accessed_path;
+          Memo.return ())
+   ;;
+ 
+diff --git a/src/dune_rules/dir_contents.ml b/src/dune_rules/dir_contents.ml
+index 59d32c9..5a23e78 100644
+--- a/src/dune_rules/dir_contents.ml
++++ b/src/dune_rules/dir_contents.ml
+@@ -489,6 +489,7 @@ end = struct
+       "dir-contents-get0"
+       get0_impl
+       ~input:(module Key)
++      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
+       ~human_readable_description:(fun (_, dir) ->
+         Pp.textf
+           "Computing directory contents of %s"
+diff --git a/src/dune_rules/dune_file.ml b/src/dune_rules/dune_file.ml
+index 80eca7f..016030d 100644
+--- a/src/dune_rules/dune_file.ml
++++ b/src/dune_rules/dune_file.ml
+@@ -422,10 +422,10 @@ module Eval = struct
+   ;;
+ 
+   let set_dynamic_stanzas t ~context ~eval ~dynamic_includes =
+-    let stanzas =
+-      match dynamic_includes with
+-      | [] -> Memo.Lazy.of_val t.static_stanzas
+-      | _ :: _ ->
++    match dynamic_includes with
++    | [] -> t
++    | _ :: _ ->
++      let stanzas =
+         Memo.lazy_
+         @@ fun () ->
+         let+ stanzas =
+@@ -439,43 +439,114 @@ module Eval = struct
+         in
+         List.iter stanzas ~f:check_dynamic_stanza;
+         t.static_stanzas @ stanzas
+-    in
+-    { t with stanzas }
++      in
++      { t with stanzas }
++  ;;
++
++  (* Memoized on the dune file's contents, so that an unchanged dune file
++     evaluates to the same value when anything else in the source tree changes,
++     letting cutoffs further down skip work. *)
++  module Context_independent_input = struct
++    type t =
++      { dir : Path.Source.t
++      ; project : Dune_project.t
++      ; only_packages : Only_packages.t
++      ; dune_file : Source.Dune_file.t
++      }
++
++    let equal_dune_file a b =
++      Option.equal
++        Path.Source.equal
++        (Source.Dune_file.path a)
++        (Source.Dune_file.path b)
++      && Poly.equal (Source.Dune_file.kind a) (Source.Dune_file.kind b)
++      && List.equal
++           Dune_lang.Ast.equal
++           (Source.Dune_file.get_static_sexp a)
++           (Source.Dune_file.get_static_sexp b)
++    ;;
++
++    let equal a b =
++      Path.Source.equal a.dir b.dir
++      && Dune_project.equal a.project b.project
++      && Only_packages.equal a.only_packages b.only_packages
++      && equal_dune_file a.dune_file b.dune_file
++    ;;
++
++    let hash { dir; _ } = Path.Source.hash dir
++    let to_dyn { dir; _ } = Path.Source.to_dyn dir
++  end
++
++  let context_independent_memo =
++    Memo.create
++      "dune-file-context-independent"
++      ~input:(module Context_independent_input)
++      (fun { Context_independent_input.dir; project; only_packages; dune_file } ->
++         let mask =
++           Mask.combine
++             (Mask.of_only_packages_mask only_packages)
++             (Mask.ignore_promote project)
++         in
++         context_independent ~eval:{ dir; project; mask } dune_file)
+   ;;
+ 
+-  let eval dune_files mask =
+-    let mask = Mask.of_only_packages_mask mask in
++  module Per_context_input = struct
++    type t = Context_name.t * Context_independent_input.t
++
++    let equal (c1, i1) (c2, i2) =
++      Context_name.equal c1 c2 && Context_independent_input.equal i1 i2
++    ;;
++
++    let hash (c, i) = Poly.hash (Context_name.hash c, Context_independent_input.hash i)
++
++    let to_dyn (c, i) =
++      Dyn.Tuple [ Context_name.to_dyn c; Context_independent_input.to_dyn i ]
++    ;;
++  end
++
++  (* For the dune files whose evaluation depends on the context *)
++  let per_context_memo =
++    Memo.create
++      "dune-file-per-context"
++      ~input:(module Per_context_input)
++      (fun (context, input) ->
++         Memo.exec context_independent_memo input
++         >>= function
++         | Literal (eval, t, dynamic_includes) ->
++           Memo.return (set_dynamic_stanzas t ~context ~eval ~dynamic_includes)
++         | Script script ->
++           let+ dune_file, dynamic_includes =
++             Memo.push_stack_frame
++               ~human_readable_description:(fun () ->
++                 Pp.textf
++                   "- evaluating dune file %S in OCaml syntax"
++                   (Path.Source.to_string script.file))
++               (fun () -> Script.eval_one ~context script)
++           in
++           set_dynamic_stanzas dune_file ~context ~eval:script.eval ~dynamic_includes)
++  ;;
++
++  let eval dune_files only_packages =
+     (* CR-someday rgrinberg: all this evaluation complexity is to share
+        some work in multi context builds. Is it worth it? *)
+-    let+ dune_syntax, ocaml_syntax =
++    let+ static, per_context =
+       Appendable_list.to_list_rev dune_files
+       |> Memo.parallel_map ~f:(fun (dir, project, dune_file) ->
+-        let mask = Mask.combine mask (Mask.ignore_promote project) in
+-        let eval = { dir; project; mask } in
+-        context_independent ~eval dune_file)
++        let input =
++          { Context_independent_input.dir; project; only_packages; dune_file }
++        in
++        let+ result = Memo.exec context_independent_memo input in
++        input, result)
+       >>| List.partition_map ~f:(function
+-        | Literal (eval, t, dynamic_includes) -> Left (eval, t, dynamic_includes)
+-        | Script s -> Right s)
++        | _, Literal (_, t, []) -> Left t
++        | input, (Literal (_, _, _ :: _) | Script _) -> Right input)
+     in
+     fun context ->
+-      let set_dynamic_stanzas = set_dynamic_stanzas ~context in
+-      let+ ocaml_syntax =
+-        Memo.parallel_map ocaml_syntax ~f:(fun script ->
+-          let+ dune_file, dynamic_includes =
+-            Memo.push_stack_frame
+-              ~human_readable_description:(fun () ->
+-                Pp.textf
+-                  "- evaluating dune file %S in OCaml syntax"
+-                  (Path.Source.to_string script.file))
+-              (fun () -> Script.eval_one ~context script)
+-          in
+-          set_dynamic_stanzas dune_file ~eval:script.eval ~dynamic_includes)
+-      in
+-      let dune_syntax =
+-        List.rev_map dune_syntax ~f:(fun (eval, t, dynamic_includes) ->
+-          set_dynamic_stanzas t ~eval ~dynamic_includes)
++      let+ per_context =
++        Memo.parallel_map per_context ~f:(fun input ->
++          Memo.exec per_context_memo (context, input))
+       in
+-      List.rev_append dune_syntax ocaml_syntax
++      static @ per_context
+   ;;
+ end
+ 
+diff --git a/src/dune_rules/dune_load.ml b/src/dune_rules/dune_load.ml
+index 302344c..5909329 100644
+--- a/src/dune_rules/dune_load.ml
++++ b/src/dune_rules/dune_load.ml
+@@ -177,45 +177,87 @@ let load =
+   fun () -> Memo.Lazy.force memo
+ ;;
+ 
+-let find_project ~dir =
+-  let+ { projects_by_root; _ } = load () in
+-  Find_closest_source_dir.find_by_dir_exn projects_by_root ~dir
++(* [load] is recomputed whenever the source tree changes. Each accessor below
++   has its own cutoff, so that what depends on it is only recomputed when its
++   result actually changes. *)
++
++let projects_by_root =
++  let memo =
++    Memo.lazy_
++      ~name:"dune_load-projects_by_root"
++      ~cutoff:(Path.Source.Map.equal ~equal:Dune_project.equal)
++      (fun () ->
++         let+ t = load () in
++         t.projects_by_root)
++  in
++  fun () -> Memo.Lazy.force memo
+ ;;
+ 
+-let stanzas_in_dir dir =
+-  if Path.Build.is_root dir
+-  then Memo.return None
+-  else (
+-    match Install.Context.of_path dir with
+-    | None -> Memo.return None
+-    | Some ctx ->
+-      let dir = Path.Build.drop_build_context_exn dir in
+-      let* { dune_file_by_dir; _ } = load () in
+-      let+ map = dune_file_by_dir ctx in
+-      Path.Source.Map.find map dir)
++let find_project ~dir =
++  let+ projects_by_root = projects_by_root () in
++  Find_closest_source_dir.find_by_dir_exn projects_by_root ~dir
+ ;;
+ 
+-let mask () =
+-  let+ { mask; _ } = load () in
+-  mask
++let stanzas_in_dir =
++  let memo =
++    Memo.create
++      "dune_load-stanzas_in_dir"
++      ~input:(module Path.Build)
++      ~cutoff:(Option.equal phys_equal)
++      (fun dir ->
++         match Install.Context.of_path dir with
++         | None -> Memo.return None
++         | Some ctx ->
++           let dir = Path.Build.drop_build_context_exn dir in
++           let* { dune_file_by_dir; _ } = load () in
++           let+ map = dune_file_by_dir ctx in
++           Path.Source.Map.find map dir)
++  in
++  fun dir -> if Path.Build.is_root dir then Memo.return None else Memo.exec memo dir
+ ;;
+ 
+-let packages () =
+-  let+ { packages; _ } = load () in
+-  packages
++let mask =
++  let memo =
++    Memo.lazy_ ~name:"dune_load-mask" ~cutoff:Only_packages.equal (fun () ->
++      let+ { mask; _ } = load () in
++      mask)
++  in
++  fun () -> Memo.Lazy.force memo
+ ;;
+ 
+-let dune_files context =
+-  let* t = load () in
+-  t.dune_files context
++let packages =
++  let memo =
++    Memo.lazy_
++      ~name:"dune_load-packages"
++      ~cutoff:(Package.Name.Map.equal ~equal:phys_equal)
++      (fun () ->
++         let+ { packages; _ } = load () in
++         packages)
++  in
++  fun () -> Memo.Lazy.force memo
+ ;;
+ 
+-let projects_by_root () =
+-  let+ t = load () in
+-  t.projects_by_root
++let dune_files =
++  let memo =
++    Memo.create
++      "dune_load-dune_files"
++      ~input:(module Context_name)
++      ~cutoff:(List.equal phys_equal)
++      (fun context ->
++         let* t = load () in
++         t.dune_files context)
++  in
++  Memo.exec memo
+ ;;
+ 
+-let projects () =
+-  let+ t = load () in
+-  t.projects
++let projects =
++  let memo =
++    Memo.lazy_
++      ~name:"dune_load-projects"
++      ~cutoff:(List.equal Dune_project.equal)
++      (fun () ->
++         let+ t = load () in
++         t.projects)
++  in
++  fun () -> Memo.Lazy.force memo
+ ;;
+diff --git a/src/dune_rules/install_rules.ml b/src/dune_rules/install_rules.ml
+index 9ab0fd9..5983bc4 100644
+--- a/src/dune_rules/install_rules.ml
++++ b/src/dune_rules/install_rules.ml
+@@ -673,6 +673,7 @@ end = struct
+     let memo =
+       Memo.create
+         ~input:(module Super_context.As_memo_key)
++        ~anchor:Obj.repr
+         "stanzas-to-entries"
+         stanzas_to_entries
+     in
+@@ -1148,6 +1149,7 @@ let packages =
+       "package-map"
+       f
+       ~input:(module Super_context.As_memo_key)
++        ~anchor:Obj.repr
+       ~cutoff:(Path.Build.Map.equal ~equal:Package.Id.Set.equal)
+   in
+   fun sctx -> Memo.exec memo sctx
+@@ -1183,6 +1185,7 @@ let symlinked_entries =
+   let memo =
+     Memo.create
+       ~input:(module Super_context.As_memo_key.And_package_name)
++      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
+       ~human_readable_description:(fun (_, pkg) ->
+         Pp.textf
+           "Computing installable artifacts for package %s"
+@@ -1438,6 +1441,7 @@ let gen_package_install_file_rules sctx (package : Package.t) =
+ let memo =
+   Memo.create
+     ~input:(module Super_context.As_memo_key.And_package_name)
++      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
+     ~human_readable_description:(fun (_, pkg) ->
+       Pp.textf
+         "Computing installable artifacts for package %s"
+@@ -1461,6 +1465,7 @@ let scheme sctx pkg = Memo.exec memo (sctx, pkg)
+ let scheme_per_ctx_memo =
+   Memo.create
+     ~input:(module Super_context.As_memo_key)
++        ~anchor:Obj.repr
+     "install-rule-scheme"
+     (fun sctx ->
+        Dune_load.packages ()
+diff --git a/src/dune_rules/odoc.ml b/src/dune_rules/odoc.ml
+index 35022e1..7fa70f3 100644
+--- a/src/dune_rules/odoc.ml
++++ b/src/dune_rules/odoc.ml
+@@ -1109,6 +1109,7 @@ let package_mlds =
+     Memo.create
+       "package-mlds"
+       ~input:(module Super_context.As_memo_key.And_package_name)
++      ~anchor:(fun (sctx, _) -> Obj.repr sctx)
+       (fun (sctx, pkg) ->
+          Rules.collect (fun () ->
+            let* mlds, warnings = mlds sctx pkg in
+diff --git a/src/memo/memo.ml b/src/memo/memo.ml
+index 39397f6..89ebfd1 100644
+--- a/src/memo/memo.ml
++++ b/src/memo/memo.ml
+@@ -73,9 +73,36 @@ module Id = Id.Make ()
+ (* We can get rid of this once we use the memoization system more pervasively
+    and all the dependencies are properly specified *)
+ module Caches = struct
++  (* Tables are held weakly: tables created inside memoized functions (e.g.
++     per library database) are recreated on every reload, and would otherwise
++     be kept alive here forever along with everything they reference. *)
++  type cleaner =
++    { alive : unit -> bool
++    ; clear : unit -> unit
++    }
++
+   let cleaners = ref []
+-  let register ~clear = cleaners := clear :: !cleaners
+-  let clear () = List.iter !cleaners ~f:(fun f -> f ())
++  let count = ref 0
++  let prune_at = ref 1024
++
++  let register (type a) (cache : a) ~(clear : a -> unit) =
++    let weak = Weak.create 1 in
++    Weak.set weak 0 (Some cache);
++    let cleaner =
++      { alive = (fun () -> Weak.check weak 0)
++      ; clear = (fun () -> Option.iter (Weak.get weak 0) ~f:clear)
++      }
++    in
++    cleaners := cleaner :: !cleaners;
++    incr count;
++    if !count >= !prune_at
++    then (
++      cleaners := List.filter !cleaners ~f:(fun c -> c.alive ());
++      count := List.length !cleaners;
++      prune_at := max 1024 (2 * !count))
++  ;;
++
++  let clear () = List.iter !cleaners ~f:(fun c -> c.clear ())
+ end
+ 
+ (* The user can wrap exceptions into the [Non_reproducible] constructor to tell
+@@ -1029,7 +1056,7 @@ let create_with_cache
+   : (i, o) Table.t
+   =
+   let spec = Spec.create ~name:(Some name) ~input ~cutoff ~human_readable_description f in
+-  Caches.register ~clear:(fun () ->
++  Caches.register cache ~clear:(fun cache ->
+     Store.clear cache;
+     invalidate_store cache);
+   { cache; spec }
+@@ -1052,12 +1079,17 @@ let create
+       (type i)
+       name
+       ~input:(module Input : Input with type t = i)
++      ?anchor
+       ?cutoff
+       ?human_readable_description
+       f
+   =
+   (* This mutable table is safe: the implementation tracks all dependencies. *)
+-  let cache = Store.of_table (Stdune.Table.create (module Input) 2) in
++  let cache =
++    match anchor with
++    | None -> Store.of_table (Stdune.Table.create (module Input) 2)
++    | Some anchor -> Store.anchored (module Input) ~anchor
++  in
+   let input = (module Input : Store_intf.Input with type t = i) in
+   create_with_cache name ~cache ~input ~cutoff ~human_readable_description f
+ ;;
+diff --git a/src/memo/memo.mli b/src/memo/memo.mli
+index b059828..8b9be59 100644
+--- a/src/memo/memo.mli
++++ b/src/memo/memo.mli
+@@ -232,6 +232,7 @@ end
+ val create
+   :  string
+   -> input:(module Input with type t = 'i)
++  -> ?anchor:('i -> Obj.t)
+   -> ?cutoff:('o -> 'o -> bool)
+   -> ?human_readable_description:('i -> User_message.Style.t Pp.t)
+   -> ('i -> 'o t)
+diff --git a/src/memo/store.ml b/src/memo/store.ml
+index 05ce29b..6e6c572 100644
+--- a/src/memo/store.ml
++++ b/src/memo/store.ml
+@@ -36,3 +36,93 @@ let of_table (type k v) (table : (k, v) Table.t) : (k, v) t =
+     let iter = Table.iter
+   end)
+ ;;
++
++let anchored
++      (type k v)
++      (module K : Table.Key with type t = k)
++      ~(anchor : k -> Obj.t)
++  : (k, v) t
++  =
++  (module struct
++    type key = k
++    type value = v
++
++    type entry =
++      { anchor : Obj.t Weak.t
++      ; data : (Obj.t, k * v) Ephemeron.K1.t
++      }
++
++    type t =
++      { buckets : (int, entry list) Stdlib.Hashtbl.t
++      ; mutable sets : int
++      ; mutable prune_at : int
++      }
++
++    let store = { buckets = Stdlib.Hashtbl.create 16; sets = 0; prune_at = 1024 }
++    let alive e = Weak.check e.anchor 0
++
++    let value e =
++      match Weak.get e.anchor 0 with
++      | None -> None
++      | Some a -> Ephemeron.K1.query e.data a
++    ;;
++
++    let matching e key a =
++      match Weak.get e.anchor 0 with
++      | Some a' when a' == a ->
++        (match Ephemeron.K1.query e.data a with
++         | Some (k', v) when K.equal k' key -> Some v
++         | Some _ | None -> None)
++      | Some _ | None -> None
++    ;;
++
++    let find t key =
++      match Stdlib.Hashtbl.find_opt t.buckets (K.hash key) with
++      | None -> None
++      | Some entries ->
++        let a = anchor key in
++        Stdlib.List.find_map (fun e -> matching e key a) entries
++    ;;
++
++    let prune t =
++      Stdlib.Hashtbl.filter_map_inplace
++        (fun _ entries ->
++           match Stdlib.List.filter alive entries with
++           | [] -> None
++           | entries -> Some entries)
++        t.buckets
++    ;;
++
++    let set t key v =
++      let a = anchor key in
++      let weak = Weak.create 1 in
++      Weak.set weak 0 (Some a);
++      let entry = { anchor = weak; data = Ephemeron.K1.make a (key, v) } in
++      let h = K.hash key in
++      let others =
++        match Stdlib.Hashtbl.find_opt t.buckets h with
++        | None -> []
++        | Some entries ->
++          Stdlib.List.filter
++            (fun e -> alive e && Option.is_none (matching e key a))
++            entries
++      in
++      Stdlib.Hashtbl.replace t.buckets h (entry :: others);
++      t.sets <- t.sets + 1;
++      if t.sets >= t.prune_at
++      then (
++        prune t;
++        t.sets <- 0;
++        t.prune_at <- max 1024 (Stdlib.Hashtbl.length t.buckets))
++    ;;
++
++    let clear t = Stdlib.Hashtbl.reset t.buckets
++
++    let iter t ~f =
++      Stdlib.Hashtbl.iter
++        (fun _ entries ->
++           Stdlib.List.iter (fun e -> Option.iter (value e) ~f:(fun (_, v) -> f v)) entries)
++        t.buckets
++    ;;
++  end)
++;;
+diff --git a/src/memo/store.mli b/src/memo/store.mli
+index 7a70e2c..ba97aee 100644
+--- a/src/memo/store.mli
++++ b/src/memo/store.mli
+@@ -8,3 +8,9 @@ val clear : ('a, 'b) t -> unit
+ val find : ('a, 'b) t -> 'a -> 'b option
+ val iter : ('a, 'b) t -> f:('b -> unit) -> unit
+ val of_table : ('a, 'b) Table.t -> ('a, 'b) t
++
++(** Entries live only as long as [anchor key] (a heap block) is reachable
++    from outside the store. For keys holding values that are recreated, rather
++    than reused, when the build is reloaded (rules, super contexts): stale
++    entries are dropped instead of accumulating forever. *)
++val anchored : (module Table.Key with type t = 'a) -> anchor:('a -> Obj.t) -> ('a, 'b) t
+diff --git a/src/source/only_packages.ml b/src/source/only_packages.ml
+index 07c04b1..9e80213 100644
+--- a/src/source/only_packages.ml
++++ b/src/source/only_packages.ml
+@@ -37,6 +37,8 @@ end
+ 
+ type t = Package.t Package.Name.Map.t option
+ 
++let equal = Option.equal (Package.Name.Map.equal ~equal:phys_equal)
++
+ let enumerate = function
+   | None -> `All
+   | Some m -> `Set (Package.Name.Set.of_keys m)
+diff --git a/src/source/only_packages.mli b/src/source/only_packages.mli
+index 3299c18..fa214cb 100644
+--- a/src/source/only_packages.mli
++++ b/src/source/only_packages.mli
+@@ -19,6 +19,7 @@ end
+ 
+ type t
+ 
++val equal : t -> t -> bool
+ val enumerate : t -> [ `Set of Package.Name.Set.t | `All ]
+ val mem : t -> Package.Name.t -> bool
+ val mem_all : t -> bool

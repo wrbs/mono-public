@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 089753d..9ce8295 100644
+--- a/dune-project
++++ b/dune-project
+@@ -3,7 +3,7 @@
+ (version 0.10.1)
+ 
+ (formatting disabled)
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (maintainers
+  "root@ygrek.org"

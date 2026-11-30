@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index f2ca46c..c3baebd 100644
+--- a/dune-project
++++ b/dune-project
+@@ -11,7 +11,7 @@
+ (source (github ocaml-dune/csexp))
+ (documentation "https://ocaml-dune.github.io/csexp/")
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (package
+  (name csexp)

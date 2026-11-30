@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 34e538e..f633a8e 100644
+--- a/dune-project
++++ b/dune-project
+@@ -3,7 +3,7 @@
+ (name pcre)
+ (version 8.0.5)
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (source
+  (github mmottl/pcre-ocaml))

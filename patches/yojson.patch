@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index d8b3308..3e2312b 100644
+--- a/dune-project
++++ b/dune-project
+@@ -2,7 +2,7 @@
+ (name yojson)
+ (version 2.2.2)
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ (source (github ocaml-community/yojson))
+ (license BSD-3-Clause)
+ 

@@ -1,0 +1,6 @@
+(library
+ (name wisc_asm)
+ (libraries core wisc unstring unstring_id parse grace)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane unstring.ppx)))

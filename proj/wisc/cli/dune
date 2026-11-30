@@ -1,0 +1,6 @@
+(library
+ (name wisc_cli)
+ (libraries core async wisc wisc_hw wisc_asm hardcaml_hobby_boards expectree)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

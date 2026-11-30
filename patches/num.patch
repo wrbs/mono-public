@@ -1,0 +1,13 @@
+diff --git a/toplevel/num_top.ml b/toplevel/num_top.ml
+index f98c93f..17b1545 100644
+--- a/toplevel/num_top.ml
++++ b/toplevel/num_top.ml
+@@ -25,7 +25,7 @@ let printers = [
+ 
+ let install_num_printer s =
+   Topdirs.dir_install_printer Format.err_formatter
+-                              (Ldot(Lident "Num_top_printers", s))
++                              (Ldot(Location.mknoloc (Lident "Num_top_printers"), Location.mknoloc s))
+ 
+ let _ =
+   List.iter install_num_printer printers

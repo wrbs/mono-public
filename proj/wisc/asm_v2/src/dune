@@ -1,0 +1,6 @@
+(library
+ (name wisc_asm_v2)
+ (libraries core wisc grace grace.ansi_renderer parse core_unix)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

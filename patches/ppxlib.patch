@@ -1,0 +1,122 @@
+diff --git a/dune-project b/dune-project
+index 42c1254..07799c9 100644
+--- a/dune-project
++++ b/dune-project
+@@ -4,7 +4,7 @@
+ (allow_approximate_merlin)
+ (implicit_transitive_deps false)
+ (cram enable)
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (source (github ocaml-ppx/ppxlib))
+ (license MIT)
+diff --git a/dune-project.orig a/dune-project.orig
+deleted file mode 100644
+index 3f2c54a..0000000
+--- a/dune-project.orig
++++ /dev/null
+@@ -1,55 +0,0 @@
+-(lang dune 2.7)
+-(name ppxlib)
+-(using cinaps 1.0)
+-(allow_approximate_merlin)
+-(implicit_transitive_deps false)
+-(cram enable)
+-(generate_opam_files true)
+-
+-(source (github ocaml-ppx/ppxlib))
+-(license MIT)
+-(authors "Jane Street Group, LLC <opensource@janestreet.com>")
+-(maintainers "opensource@janestreet.com")
+-(documentation "https://ocaml-ppx.github.io/ppxlib/")
+-
+-(package
+- (name ppxlib)
+- (depends
+-  (ocaml (and (and (>= 4.04.1) (< 5.2.0)) (<> 5.1.0~alpha1)))
+-  (ocaml-compiler-libs (>= v0.11.0))
+-  (ppx_derivers (>= 1.0))
+-  (sexplib0 (>= v0.12))
+-  (sexplib0 (and :with-test (>= "v0.15"))) ; Printexc.register_printer in sexplib0 changed
+-  stdlib-shims
+-  ppxlib_ast
+-  ppxlib_jane
+-  (ocamlfind :with-test)
+-  (re (and :with-test (>= 1.9.0)))
+-  (cinaps (and :with-test (>= v0.12.1))))
+- (conflicts
+-  (ocaml-migrate-parsetree (< 2.0.0))
+-  base-effects)
+- (synopsis "Standard infrastructure for ppx rewriters")
+- (description "Ppxlib is the standard infrastructure for ppx rewriters
+-and other programs that manipulate the in-memory representation of
+-OCaml programs, a.k.a the \"Parsetree\".
+-
+-It also comes bundled with two ppx rewriters that are commonly used to
+-write tools that manipulate and/or generate Parsetree values;
+-`ppxlib.metaquot` which allows to construct Parsetree values using the
+-OCaml syntax directly and `ppxlib.traverse` which provides various
+-ways of automatically traversing values of a given type, in particular
+-allowing to inject a complex structured value into generated code.
+-"))
+-
+-(package
+- (name ppxlib-bench)
+- (synopsis "Run ppxlib benchmarks")
+- (description "Third-party code in benchmarks depends on later versions of the ocaml
+-than ppxlib itself. Also the benchmark runner has dependencies that ppxlib doesn't
+-have.")
+- (depends
+-  (ocaml (>= 4.04.1))
+-  (ppxlib (= :version))
+-  base
+-  yojson))
+diff --git a/src/dune.orig a/src/dune.orig
+deleted file mode 100644
+index a986fbe..0000000
+--- a/src/dune.orig
++++ /dev/null
+@@ -1,42 +0,0 @@
+-(library
+- (name ppxlib)
+- (public_name ppxlib)
+- (libraries
+-  (re_export ppxlib_ast)
+-  compiler-libs.common
+-  ocaml-compiler-libs.common
+-  ocaml-compiler-libs.shadow
+-  astlib
+-  ppxlib_print_diff
+-  ppx_derivers
+-  ppxlib_jane
+-  ppxlib_traverse_builtins
+-  stdppx
+-  stdlib-shims
+-  sexplib0)
+- (flags
+-  (:standard -safe-string -open Ocaml_shadow))
+- (ppx.driver
+-  (main Ppxlib.Driver.standalone)
+-  (flags
+-   (-corrected-suffix %{corrected-suffix} -diff-cmd - -dump-ast))
+-  (lint_flags
+-   (-corrected-suffix %{corrected-suffix} -diff-cmd - -null))))
+-
+-(cinaps
+- (files *.ml *.mli)
+- (libraries ppxlib_cinaps_helpers))
+-
+-(rule
+- (targets ast_pattern_generated.ml)
+- (deps gen/gen_ast_pattern.exe)
+- (action
+-  (run ./gen/gen_ast_pattern.exe %{lib:ppxlib.ast:ast.ml})))
+-
+-(rule
+- (targets ast_builder_generated.ml)
+- (deps gen/gen_ast_builder.exe)
+- (action
+-  (run ./gen/gen_ast_builder.exe %{lib:ppxlib.ast:ast.ml})))
+-
+-(ocamllex skip_hash_bang)

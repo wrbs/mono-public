@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 434cd83..b0a851c 100644
+--- a/dune-project
++++ b/dune-project
+@@ -2,7 +2,7 @@
+ (name tyxml)
+ (version 5.0.0)
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (maintainers "Ocsigen team <dev@ocsigen.org>")
+ (authors "Ocsigen team <dev@ocsigen.org>")

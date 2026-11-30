@@ -1,0 +1,14 @@
+diff --git a/rtl/top.ml b/rtl/top.ml
+index 3317b96..4244c70 100644
+--- a/rtl/top.ml
++++ b/rtl/top.ml
+@@ -137,8 +137,7 @@ module Make (Config : Config.S) = struct
+         ~scope
+         ~showahead:true
+         ~capacity:(Conv.latency + 2)
+-        ~clock
+-        ~clear
++        ~clocking:{ Clocking.clock; clear }
+         ~wr:output_element.valid
+         ~d
+         ~rd:fifo_rd_enable

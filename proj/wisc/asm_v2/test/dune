@@ -1,0 +1,6 @@
+(library
+ (name test_wisc_asm)
+ (libraries core wisc_asm_v2 expectree)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

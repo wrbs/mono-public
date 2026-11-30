@@ -1,0 +1,6 @@
+(rule
+ (alias default)
+ (targets wisc.v wisc.xdc)
+ (mode promote)
+ (action
+  (run %{exe:../bin/main.exe} fpga build -dir .)))

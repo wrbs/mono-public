@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index 0c2184d..23614f9 100644
+--- a/dune-project
++++ b/dune-project
+@@ -10,7 +10,7 @@
+ (source (github ocaml-dune/pp))
+ (documentation "https://ocaml-dune.github.io/pp/")
+ 
+-(generate_opam_files true)
++; (generate_opam_files true)
+ 
+ (package
+  (name pp)

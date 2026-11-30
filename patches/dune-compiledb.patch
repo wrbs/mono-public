@@ -1,0 +1,13 @@
+diff --git a/dune-project b/dune-project
+index a0f96fd..3f96d59 100644
+--- a/dune-project
++++ b/dune-project
+@@ -2,7 +2,7 @@
+ (cram enable)
+ (implicit_transitive_deps false)
+ 
+-(generate_opam_files)
++; (generate_opam_files)
+ (name dune-compiledb)
+ (version 0.6.0)
+ (source (github edwintorok/dune-compiledb))
